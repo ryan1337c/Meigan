@@ -27,6 +27,10 @@ final class IdentifyMeasurementMode: MeasurementModeBehavior {
     /// objects can still sustain their tracks.
     private let maxTrackedDetections = 15
     private let maxDisplayedDetections = 10
+    /// Per-frame box updates smaller than this (points) aren't published.
+    private static let minPublishMovement: CGFloat = 0.5
+    /// Depth assumed for a box's world anchor when the raycast finds no surface (metres).
+    private static let fallbackAnchorDistance: Float = 1
 
     init(host: ARSceneView.Coordinator) {
         self.host = host
@@ -56,6 +60,7 @@ final class IdentifyMeasurementMode: MeasurementModeBehavior {
         }
 
         let now = CACurrentMediaTime()
+        publishPredictedDetections(at: now, camera: Self.cameraSnapshot(of: frame, in: arView), host: host)
         guard now - lastRunTime >= minInterval else { return }
         lastRunTime = now
 
@@ -65,11 +70,16 @@ final class IdentifyMeasurementMode: MeasurementModeBehavior {
         // Read on the main/scene-update thread; passed into the background mapping closure.
         let safeAreaInsets = arView.safeAreaInsets
         let pixelBuffer = frame.capturedImage
+        // Same clock as CACurrentMediaTime(); lets the tracker project boxes past detection latency.
+        let frameTimestamp = frame.timestamp
         pipelineDebugFrameID += 1
         let debugFrameID = pipelineDebugFrameID
 
         let generation = detectionGeneration
         let camWorldForScoring = camWorld
+        let frameCamera = IdentifyCameraSnapshot(
+            camera: frame.camera, orientation: uiOrientation, viewportSize: viewport
+        )
         detector.detect(
             pixelBuffer: pixelBuffer,
             orientation: cgOrientation,
@@ -99,18 +109,64 @@ final class IdentifyMeasurementMode: MeasurementModeBehavior {
                     to: self.tracker.suppressOverlaps(mapped),
                     drawableRect: drawableRect,
                     camWorld: camWorldForScoring,
+                    frameCamera: frameCamera,
                     arView: arView
                 )
 
                 let topScored = self.topDetections(scored, limit: self.maxTrackedDetections)
 
                 let displayed = self.topDetections(
-                    self.tracker.update(with: topScored),
+                    self.tracker.update(
+                        with: topScored,
+                        frameTimestamp: frameTimestamp,
+                        displayTimestamp: CACurrentMediaTime(),
+                        visibleRect: drawableRect,
+                        frameCamera: frameCamera,
+                        displayCamera: Self.cameraSnapshot(of: arView.session.currentFrame, in: arView)
+                    ),
                     limit: self.maxDisplayedDetections
                 )
                 host.identifyDetections = displayed
                 self.hasPublishedDetections = !displayed.isEmpty
             }
+        }
+    }
+
+    /// Moves published boxes along their tracked velocity every AR frame, so they glide
+    /// between ~10 Hz detections instead of jumping when each one lands.
+    private func publishPredictedDetections(
+        at now: TimeInterval,
+        camera: IdentifyCameraSnapshot?,
+        host: ARSceneView.Coordinator
+    ) {
+        guard hasPublishedDetections, host.currentMode === self, !host.isCoachingActive else { return }
+        let predicted = topDetections(
+            tracker.predictedDetections(at: now, camera: camera),
+            limit: maxDisplayedDetections
+        )
+        guard !predicted.isEmpty,
+              Self.hasVisiblyMoved(predicted, from: host.identifyDetections) else { return }
+        host.identifyDetections = predicted
+    }
+
+    private static func cameraSnapshot(of frame: ARFrame?, in arView: ARView) -> IdentifyCameraSnapshot? {
+        guard let frame else { return nil }
+        return IdentifyCameraSnapshot(
+            camera: frame.camera,
+            orientation: interfaceOrientation(in: arView),
+            viewportSize: arView.bounds.size
+        )
+    }
+
+    /// Skips SwiftUI updates when nothing moved more than `minPublishMovement`.
+    private static func hasVisiblyMoved(_ new: [IdentifyDetection], from old: [IdentifyDetection]) -> Bool {
+        guard new.count == old.count else { return true }
+        return zip(new, old).contains { a, b in
+            a.id != b.id || a.label != b.label || a.confidence != b.confidence || a.opacity != b.opacity
+                || abs(a.viewRect.minX - b.viewRect.minX) > minPublishMovement
+                || abs(a.viewRect.minY - b.viewRect.minY) > minPublishMovement
+                || abs(a.viewRect.width - b.viewRect.width) > minPublishMovement
+                || abs(a.viewRect.height - b.viewRect.height) > minPublishMovement
         }
     }
 
@@ -130,45 +186,34 @@ final class IdentifyMeasurementMode: MeasurementModeBehavior {
         ).insetBy(dx: extraInset, dy: extraInset)
     }
 
-    // Distance from camera frame to target in meters.
+    // Distance from camera to the nearest visible surface under `screenPoint`, in meters.
+    // Reuses the reticle's nearest-surface raycast (LiDAR mesh + existing plane + estimated
+    // plane, closest hit wins) so a box on a table doesn't raycast through to the floor.
     private func raycastDistance(
         from screenPoint: CGPoint,
         camWorld: SIMD3<Float>,
         arView: ARView
     ) -> Float? {
-        let query: ARRaycastQuery?
-        if let q = arView.makeRaycastQuery(from: screenPoint, allowing: .existingPlaneGeometry, alignment: .any) {
-            query = q
-        } else {
-            query = arView.makeRaycastQuery(from: screenPoint, allowing: .estimatedPlane, alignment: .any)
-        }
-        guard let query, let hit = arView.session.raycast(query).first else { return nil }
-        let hitPos = SIMD3<Float>(
-            hit.worldTransform.columns.3.x,
-            hit.worldTransform.columns.3.y,
-            hit.worldTransform.columns.3.z
-        )
-        return simd_distance(hitPos, camWorld)
+        guard let hit = host?.raycastReticle(from: screenPoint, cameraPosition: camWorld, in: arView)
+        else { return nil }
+        return simd_distance(hit.position, camWorld)
     }
 
     private func applyScores(
         to detections: [IdentifyDetection],
         drawableRect: CGRect,
         camWorld: SIMD3<Float>,
+        frameCamera: IdentifyCameraSnapshot,
         arView: ARView
     ) -> [IdentifyDetection] {
         detections.map { det in
+            let center = CGPoint(x: det.viewRect.midX, y: det.viewRect.midY)
             let centrality = IdentifyScoring.centrality(viewRect: det.viewRect, drawableRect: drawableRect)
-            let proximity: CGFloat
-            if let meters = raycastDistance(
-                from: CGPoint(x: det.viewRect.midX, y: det.viewRect.midY),
-                camWorld: camWorld,
-                arView: arView
-            ) {
-                proximity = IdentifyScoring.proximity(distanceMeters: meters)
-            } else {
-                proximity = 0
-            }
+            let meters = raycastDistance(from: center, camWorld: camWorld, arView: arView)
+            let proximity = meters.map { IdentifyScoring.proximity(distanceMeters: $0) } ?? 0
+            // Without a surface hit, a 1 m guess still tracks camera rotation exactly; only
+            // sideways camera translation is off, and the next detection corrects it.
+            let anchor = frameCamera.worldPoint(at: center, distance: meters ?? Self.fallbackAnchorDistance)
             let score = IdentifyScoring.score(
                 confidence: det.confidence,
                 centrality: centrality,
@@ -181,7 +226,8 @@ final class IdentifyMeasurementMode: MeasurementModeBehavior {
                 viewRect: det.viewRect,
                 centralityNormalized: centrality,
                 proximityNormalized: proximity,
-                score: score
+                score: score,
+                anchorWorld: anchor
             )
         }
     }

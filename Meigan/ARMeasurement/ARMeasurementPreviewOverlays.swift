@@ -163,9 +163,20 @@ struct FlattenDetectionPreviewSheet: View {
 
 struct IdentifyAnnotationOverlay: View {
     let detections: [IdentifyDetection]
+    /// Debug: also outline each detector's unfiltered box in thin red.
+    var showsRawBoxes = false
 
     var body: some View {
         ZStack(alignment: .topLeading) {
+            if showsRawBoxes {
+                ForEach(detections.filter { $0.rawViewRect != nil }) { d in
+                    let raw = d.rawViewRect ?? .zero
+                    Rectangle()
+                        .stroke(Color.red, lineWidth: 1)
+                        .frame(width: raw.width, height: raw.height)
+                        .position(x: raw.midX, y: raw.midY)
+                }
+            }
             ForEach(detections) { d in
                 ZStack(alignment: .topLeading) {
                     Rectangle()
@@ -181,6 +192,7 @@ struct IdentifyAnnotationOverlay: View {
                         .offset(y: -16)
                 }
                 .position(x: d.viewRect.midX, y: d.viewRect.midY)
+                .opacity(d.opacity)
             }
         }
         .allowsHitTesting(false)   // so footer/buttons stay tappable

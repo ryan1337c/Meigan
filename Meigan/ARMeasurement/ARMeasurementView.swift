@@ -196,7 +196,7 @@ struct ARMeasurementView: View {
                     }
 
                     if selectedFeature == .identify, !isCoachingActive {
-                        IdentifyAnnotationOverlay(detections: identifyDetections)
+                        IdentifyOverlay(detections: identifyDetections)
                     }
 
                     OverlaysView(
