@@ -41,7 +41,6 @@ struct ARSceneView: UIViewRepresentable {
     @Binding var flattenShapeFindings: [FlattenShapeFinding]
     @Binding var flattenDetectionPreviewImage: UIImage?
     @Binding var isFlattenScanActive: Bool
-    @Binding var flattenScanSigmas: [Float]
     @Binding var flattenScanCornersReady: Bool
     @Binding var hapticFeedbackEnabled: Bool
     @Binding var placementWarningMessage: String
@@ -76,7 +75,6 @@ struct ARSceneView: UIViewRepresentable {
         @Binding var flattenShapeFindings: [FlattenShapeFinding]
         @Binding var flattenDetectionPreviewImage: UIImage?
         @Binding var isFlattenScanActive: Bool
-        @Binding var flattenScanSigmas: [Float]
         @Binding var flattenScanCornersReady: Bool
         @Binding var hapticFeedbackEnabled: Bool
         @Binding var placementWarningMessage: String
@@ -305,7 +303,6 @@ struct ARSceneView: UIViewRepresentable {
             flattenShapeFindings: Binding<[FlattenShapeFinding]>,
             flattenDetectionPreviewImage: Binding<UIImage?>,
             isFlattenScanActive: Binding<Bool>,
-            flattenScanSigmas: Binding<[Float]>,
             flattenScanCornersReady: Binding<Bool>,
             hapticFeedbackEnabled: Binding<Bool>,
             placementWarningMessage: Binding<String>,
@@ -331,7 +328,6 @@ struct ARSceneView: UIViewRepresentable {
             _flattenShapeFindings = flattenShapeFindings
             _flattenDetectionPreviewImage = flattenDetectionPreviewImage
             _isFlattenScanActive = isFlattenScanActive
-            _flattenScanSigmas = flattenScanSigmas
             _flattenScanCornersReady = flattenScanCornersReady
             _hapticFeedbackEnabled = hapticFeedbackEnabled
             _placementWarningMessage = placementWarningMessage
@@ -366,7 +362,6 @@ struct ARSceneView: UIViewRepresentable {
             flattenShapeFindings: $flattenShapeFindings,
             flattenDetectionPreviewImage: $flattenDetectionPreviewImage,
             isFlattenScanActive: $isFlattenScanActive,
-            flattenScanSigmas: $flattenScanSigmas,
             flattenScanCornersReady: $flattenScanCornersReady,
             hapticFeedbackEnabled: $hapticFeedbackEnabled,
             placementWarningMessage: $placementWarningMessage,
@@ -473,7 +468,6 @@ struct ARSceneView: UIViewRepresentable {
         flattenShapeFindings: .constant([]),
         flattenDetectionPreviewImage: .constant(nil),
         isFlattenScanActive: .constant(false),
-        flattenScanSigmas: .constant([]),
         flattenScanCornersReady: .constant(false),
         hapticFeedbackEnabled: .constant(true),
         placementWarningMessage: .constant(""),

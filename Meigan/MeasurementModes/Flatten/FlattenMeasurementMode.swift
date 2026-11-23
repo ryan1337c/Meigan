@@ -154,7 +154,6 @@ final class FlattenMeasurementMode: MeasurementModeBehavior {
         host.flattenScanResultImage = nil
         host.flattenShapeFindings = []
         host.flattenDetectionPreviewImage = nil
-        host.flattenScanSigmas = []
         host.isFlattenScanActive = true
         host.flattenScanOccludesPlacementChrome = true
         host.suppressPlacementBannerChromeDuringFlattenPipelineHandoff()
@@ -234,7 +233,6 @@ final class FlattenMeasurementMode: MeasurementModeBehavior {
         host.flattenScanResultImage = nil
         host.flattenShapeFindings = []
         host.flattenDetectionPreviewImage = nil
-        host.flattenScanSigmas = []
         host.isFlattenScanActive = true
         host.flattenScanOccludesPlacementChrome = false
         host.clearFlattenLiveMeasurementAfterSuccessfulScan()
@@ -291,8 +289,7 @@ final class FlattenMeasurementMode: MeasurementModeBehavior {
                     return
                 }
 
-                let (analysis, outcome, warpedImage, shapeDetection) = result
-                host.flattenScanSigmas = analysis.singularValues
+                let (_, outcome, warpedImage, shapeDetection) = result
                 host.isFlattenScanActive = false
                 host.flattenScanOccludesPlacementChrome = false
                 host.flattenScanPreviewImage = nil
@@ -305,7 +302,7 @@ final class FlattenMeasurementMode: MeasurementModeBehavior {
                     host.flattenScanResultImage = warpedImage
                     host.flattenShapeFindings = shapeDetection.findings
                     host.flattenDetectionPreviewImage = shapeDetection.detectionPreviewImage
-                    host.showPlacementWarning(Self.scanCompleteMessage(sigmas: analysis.singularValues), kind: .instruction)
+                    host.showPlacementWarning("Scan complete.", kind: .instruction)
                 case .failure(let message):
                     host.showPlacementWarning(message, kind: .alert)
                 }
@@ -372,14 +369,8 @@ final class FlattenMeasurementMode: MeasurementModeBehavior {
             host.flattenScanOccludesPlacementChrome = false
             host.isFlattenScanActive = false
             host.flattenScanPreviewImage = nil
-            host.flattenScanSigmas = []
             host.showPlacementWarning(message, kind: .alert)
         }
-    }
-
-    private static func scanCompleteMessage(sigmas: [Float]) -> String {
-        let values = sigmas.map { String(format: "%.4f", $0) }.joined(separator: ", ")
-        return "Scan complete. sigmas: \(values)"
     }
 
     // MARK: - Corner bookkeeping

@@ -56,7 +56,6 @@ extension ARSceneView.Coordinator {
                 self.isFlattenScanActive = false
                 self.flattenScanPreviewImage = nil
                 self.flattenScanResultImage = nil
-                self.flattenScanSigmas = []
                 self.flattenShapeFindings = []
                 self.flattenDetectionPreviewImage = nil
             }
@@ -97,7 +96,6 @@ extension ARSceneView.Coordinator {
             self.flattenScanResultImage = nil
             self.flattenShapeFindings = []
             self.flattenDetectionPreviewImage = nil
-            self.flattenScanSigmas = []
             self.flattenScanCornersReady = false
         }
     }

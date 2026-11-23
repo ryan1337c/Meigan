@@ -58,7 +58,6 @@ struct ARMeasurementView: View {
     @State private var flattenShapeFindings: [FlattenShapeFinding] = []
     @State private var flattenDetectionPreviewImage: UIImage?
     @State private var isFlattenScanActive = false
-    @State private var flattenScanSigmas: [Float] = []
     @State private var flattenScanCornersReady = false
     @State private var sharePayload: SharePayload?
     @State private var placementWarningMessage = ""
@@ -178,7 +177,6 @@ struct ARMeasurementView: View {
                             flattenShapeFindings: $flattenShapeFindings,
                             flattenDetectionPreviewImage: $flattenDetectionPreviewImage,
                             isFlattenScanActive: $isFlattenScanActive,
-                            flattenScanSigmas: $flattenScanSigmas,
                             flattenScanCornersReady: $flattenScanCornersReady,
                             hapticFeedbackEnabled: $settings.hapticFeedbackEnabled,
                             placementWarningMessage: $placementWarningMessage,
