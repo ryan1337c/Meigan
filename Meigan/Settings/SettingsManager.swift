@@ -181,7 +181,8 @@ final class SettingsManager: ObservableObject {
         }
     }
 
-    struct UserSettings: Codable {
+    /// Plain Supabase row; nonisolated so it can be decoded off the main actor.
+    nonisolated struct UserSettings: Codable {
         let userId: UUID
         let firstName: String
         let lastName: String

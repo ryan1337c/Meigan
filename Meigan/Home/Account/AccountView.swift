@@ -127,8 +127,9 @@ struct AccountView: View {
                             } catch {
                                 if case FunctionsError.httpError(let code, let data) = error {
                                     print("Delete account HTTP \(code):", String(data: data, encoding: .utf8) ?? "unknown")
+                                } else {
+                                    print("Delete account failed: \(error)")
                                 }
-                                throw error
                             }
                         }
                     },

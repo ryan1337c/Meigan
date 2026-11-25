@@ -11,10 +11,17 @@ final class IdentifyMeasurementMode: MeasurementModeBehavior {
 
     private let detector = IdentifyDetector()
     private var lastRunTime: TimeInterval = 0
-    private let minInterval: TimeInterval = 0.1   // ~10 Hz
+    /// ~15 Hz. Profiled on iPad Air 5: ~4.5 ms Neural Engine + ~5 ms CPU per inference; the
+    /// detector drops frames while busy, so slower devices fall back to a lower rate on their own.
+    private let minInterval: TimeInterval = 1.0 / 15
     private var pipelineDebugFrameID = 0
 
     private let tracker = IdentifyTracker()
+    private let visionConfig = IdentifyTrackingConfig.standard.visionTracking
+    /// Follows the top few tracks between detections; nil when disabled in the config.
+    private let visionTracker: (any IdentifyVisionTracking)? =
+        IdentifyTrackingConfig.standard.visionTracking.isEnabled ? IdentifyVisionTracker() : nil
+    private var lastVisionTickTime: TimeInterval = 0
     /// Whether the last published list was non-empty; if the overlay is then cleared externally
     /// (e.g. Clear button), tracks are reset. Tentative tracks alone never count as published.
     private var hasPublishedDetections = false
@@ -61,6 +68,7 @@ final class IdentifyMeasurementMode: MeasurementModeBehavior {
 
         let now = CACurrentMediaTime()
         publishPredictedDetections(at: now, camera: Self.cameraSnapshot(of: frame, in: arView), host: host)
+        runVisionTick(frame: frame, arView: arView, now: now)
         guard now - lastRunTime >= minInterval else { return }
         lastRunTime = now
 
@@ -80,6 +88,10 @@ final class IdentifyMeasurementMode: MeasurementModeBehavior {
         let frameCamera = IdentifyCameraSnapshot(
             camera: frame.camera, orientation: uiOrientation, viewportSize: viewport
         )
+        // Vision trackers are seeded on the same frame the detector saw.
+        let visionFrame = visionTracker == nil ? nil : IdentifyImageViewMapping(
+            pixelBuffer: pixelBuffer, orientation: uiOrientation, viewport: viewport
+        ).map { IdentifyVisionFrame(pixelBuffer: pixelBuffer, orientation: cgOrientation, mapping: $0) }
         detector.detect(
             pixelBuffer: pixelBuffer,
             orientation: cgOrientation,
@@ -122,12 +134,14 @@ final class IdentifyMeasurementMode: MeasurementModeBehavior {
                         displayTimestamp: CACurrentMediaTime(),
                         visibleRect: drawableRect,
                         frameCamera: frameCamera,
-                        displayCamera: Self.cameraSnapshot(of: arView.session.currentFrame, in: arView)
+                        displayCamera: Self.cameraSnapshot(of: arView.session.currentFrame, in: arView),
+                        visionTrackedIDs: self.visionTracker?.activeTrackIDs ?? []
                     ),
                     limit: self.maxDisplayedDetections
                 )
                 host.identifyDetections = displayed
                 self.hasPublishedDetections = !displayed.isEmpty
+                self.syncVisionTracker(on: visionFrame, visibleRect: drawableRect)
             }
         }
     }
@@ -147,6 +161,65 @@ final class IdentifyMeasurementMode: MeasurementModeBehavior {
         guard !predicted.isEmpty,
               Self.hasVisiblyMoved(predicted, from: host.identifyDetections) else { return }
         host.identifyDetections = predicted
+    }
+
+    // MARK: - Vision tracking
+
+    /// Runs one Vision tracking step (at most every `trackingInterval`, never overlapping) and
+    /// folds its boxes into the tracker, so followed boxes get fresh measurements between detections.
+    private func runVisionTick(frame: ARFrame, arView: ARView, now: TimeInterval) {
+        guard let visionTracker, hasPublishedDetections, !visionTracker.isTickInFlight,
+              now - lastVisionTickTime >= visionConfig.trackingInterval else { return }
+        let orientation = Self.interfaceOrientation(in: arView)
+        let viewport = arView.bounds.size
+        guard let mapping = IdentifyImageViewMapping(
+            pixelBuffer: frame.capturedImage, orientation: orientation, viewport: viewport
+        ) else { return }
+        lastVisionTickTime = now
+
+        let visionFrame = IdentifyVisionFrame(pixelBuffer: frame.capturedImage,
+                                              orientation: Self.cgOrientation(for: orientation),
+                                              mapping: mapping)
+        let frameCamera = IdentifyCameraSnapshot(camera: frame.camera, orientation: orientation,
+                                                 viewportSize: viewport)
+        let frameTimestamp = frame.timestamp
+        let generation = detectionGeneration
+        visionTracker.track(visionFrame) { [weak self] measurements in
+            guard let self, !measurements.isEmpty, generation == self.detectionGeneration,
+                  let host = self.host, let arView = host.arView,
+                  host.currentMode === self, !host.isCoachingActive else { return }
+            let updated = self.tracker.applyVisionMeasurements(
+                measurements,
+                frameTimestamp: frameTimestamp,
+                displayTimestamp: CACurrentMediaTime(),
+                frameCamera: frameCamera,
+                displayCamera: Self.cameraSnapshot(of: arView.session.currentFrame, in: arView)
+            )
+            let displayed = self.topDetections(updated, limit: self.maxDisplayedDetections)
+            if !displayed.isEmpty { host.identifyDetections = displayed }
+        }
+    }
+
+    /// After a detection frame: picks which tracks Vision follows and re-seeds the ones the
+    /// detector just saw.
+    private func syncVisionTracker(on frame: IdentifyVisionFrame?, visibleRect: CGRect) {
+        guard let visionTracker, let frame else { return }
+        let selected = IdentifyVisionTrackSelection.select(
+            tracker.visionCandidates(speedSampleInterval: visionConfig.speedSampleInterval),
+            active: visionTracker.activeTrackIDs,
+            referenceArea: visibleRect.width * visibleRect.height,
+            config: visionConfig
+        )
+        // A still object keeps its filtered size; only the center comes from the detector, so
+        // each re-seed doesn't make the box breathe.
+        let steadiness = IdentifySizeSteadiness(config: IdentifyTrackingConfig.standard.sizeSteadiness)
+        var seeds: [UUID: CGRect] = [:]
+        for candidate in selected {
+            seeds[candidate.id] = candidate.detectedRect.map {
+                steadiness.seedRect(detected: $0, filtered: candidate.viewRect, centerSpeed: candidate.speed)
+            }
+        }
+        visionTracker.sync(selected: Set(selected.map(\.id)), seeds: seeds, on: frame)
     }
 
     private static func cameraSnapshot(of frame: ARFrame?, in arView: ARView) -> IdentifyCameraSnapshot? {
@@ -245,6 +318,7 @@ final class IdentifyMeasurementMode: MeasurementModeBehavior {
 
     func resetTracks() {
         tracker.reset()
+        visionTracker?.reset()
         hasPublishedDetections = false
         detectionGeneration += 1
     }
@@ -266,20 +340,10 @@ final class IdentifyMeasurementMode: MeasurementModeBehavior {
     ) -> [IdentifyDetection] {
         guard viewport.width > 0, viewport.height > 0 else { return [] }
 
-        let orientedSize = Self.orientedImageSize(
-            of: frame.capturedImage,
-            orientation: orientation
-        )
-        guard orientedSize.width > 0, orientedSize.height > 0 else { return [] }
-
-        // ARView renders the camera as aspect-fill: scale so the image covers the
-        // viewport, then center (cropping the overflow on the longer axis).
-        let scale = max(viewport.width / orientedSize.width,
-                        viewport.height / orientedSize.height)
-        let displayedWidth = orientedSize.width * scale
-        let displayedHeight = orientedSize.height * scale
-        let offsetX = (viewport.width - displayedWidth) / 2
-        let offsetY = (viewport.height - displayedHeight) / 2
+        // ARView renders the camera aspect-fill; the mapping applies that scale and crop.
+        guard let mapping = IdentifyImageViewMapping(
+            pixelBuffer: frame.capturedImage, orientation: orientation, viewport: viewport
+        ) else { return [] }
 
         // Drawable region = viewport minus the system safe-area insets (status bar / notch /
         // home indicator chrome), shrunk further by `safeZoneExtraInset`. The portion of a box
@@ -292,13 +356,7 @@ final class IdentifyMeasurementMode: MeasurementModeBehavior {
 
         let debugIndex = raw.indices.max(by: { raw[$0].confidence < raw[$1].confidence })
         return raw.enumerated().compactMap { idx, d -> IdentifyDetection? in
-            let box = d.boxNormalized
-            let viewRect = CGRect(
-                x: box.minX * displayedWidth + offsetX,
-                y: box.minY * displayedHeight + offsetY,
-                width: box.width * displayedWidth,
-                height: box.height * displayedHeight
-            )
+            let viewRect = mapping.viewRect(fromNormalized: d.boxNormalized)
 
             // Drop any box that isn't entirely inside the drawable region: a partly off-screen or
             // chrome-covered box means the object isn't fully in view.
@@ -318,22 +376,6 @@ final class IdentifyMeasurementMode: MeasurementModeBehavior {
             return IdentifyDetection(id: UUID(), label: d.label,
                                      confidence: d.confidence, viewRect: viewRect,
                                      centralityNormalized: 0, proximityNormalized: 0, score: 0)
-        }
-    }
-
-    /// Upright image dimensions for the given interface orientation. `capturedImage`
-    /// is sensor-native (landscape), so portrait orientations swap width/height.
-    private static func orientedImageSize(
-        of pixelBuffer: CVPixelBuffer,
-        orientation: UIInterfaceOrientation
-    ) -> CGSize {
-        let width = CGFloat(CVPixelBufferGetWidth(pixelBuffer))
-        let height = CGFloat(CVPixelBufferGetHeight(pixelBuffer))
-        switch orientation {
-        case .portrait, .portraitUpsideDown:
-            return CGSize(width: height, height: width)
-        default:
-            return CGSize(width: width, height: height)
         }
     }
 

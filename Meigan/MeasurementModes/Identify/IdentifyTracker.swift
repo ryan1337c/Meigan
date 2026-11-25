@@ -24,7 +24,10 @@ final class IdentifyTracker {
     init(config: IdentifyTrackingConfig = .standard, makeFilter: BoxFilterFactory? = nil) {
         self.config = config
         let kalman = config.kalman
-        self.makeFilter = makeFilter ?? { IdentifyKalmanBoxFilter(rect: $0, config: kalman) }
+        let steadiness = config.sizeSteadiness
+        self.makeFilter = makeFilter ?? {
+            IdentifyKalmanBoxFilter(rect: $0, config: kalman, steadiness: steadiness)
+        }
     }
 
     // MARK: - Actions
@@ -54,13 +57,17 @@ final class IdentifyTracker {
     ///   - visibleRect: the drawable area; coasting boxes that leave it are dropped.
     ///   - frameCamera: camera pose of the frame the detections came from.
     ///   - displayCamera: camera pose now; boxes are shifted by the camera motion since the frame.
+    ///   - visionTrackedIDs: tracks Vision is following. Their boxes come from Vision's fresher
+    ///     measurements (Vision is re-seeded from this frame), so the detection only updates
+    ///     label and presence, and a miss doesn't slow the box down.
     func update(
         with detections: [IdentifyDetection],
         frameTimestamp: TimeInterval,
         displayTimestamp: TimeInterval,
         visibleRect: CGRect,
         frameCamera: (any IdentifyViewProjecting)? = nil,
-        displayCamera: (any IdentifyViewProjecting)? = nil
+        displayCamera: (any IdentifyViewProjecting)? = nil,
+        visionTrackedIDs: Set<UUID> = []
     ) -> [IdentifyDetection] {
         let shownBefore = shownRects(at: displayTimestamp, camera: displayCamera)
         followCamera(to: frameCamera)
@@ -73,11 +80,12 @@ final class IdentifyTracker {
 
         for (trackIndex, var track) in tracks.enumerated() {
             if let detectionIndex = matches[trackIndex] {
-                apply(detections[detectionIndex], to: &track)
+                apply(detections[detectionIndex], to: &track,
+                      correctsBox: !visionTrackedIDs.contains(track.id))
                 matchedDetectionIndices.insert(detectionIndex)
                 updatedTracks.append(track)
             } else {
-                coast(&track)
+                coast(&track, dampsVelocity: !visionTrackedIDs.contains(track.id))
                 if shouldKeepCoasting(track, visibleRect: visibleRect) {
                     updatedTracks.append(track)
                     coastingTracks.append(track)
@@ -110,6 +118,42 @@ final class IdentifyTracker {
             let target = targetRect(of: track, lead: lead, camera: camera)
             let shown = track.correctionBlend?.apply(to: target, at: displayTimestamp) ?? target
             return output(for: track, rect: shown)
+        }
+    }
+
+    /// Folds Vision tracker boxes measured on `frameTimestamp`'s frame into their tracks and
+    /// returns the confirmed tracks, like `update`. Tracks without a measurement are only advanced
+    /// in time: misses and presence are judged by the detector alone.
+    func applyVisionMeasurements(
+        _ measurements: [UUID: CGRect],
+        frameTimestamp: TimeInterval,
+        displayTimestamp: TimeInterval,
+        frameCamera: (any IdentifyViewProjecting)? = nil,
+        displayCamera: (any IdentifyViewProjecting)? = nil
+    ) -> [IdentifyDetection] {
+        let shownBefore = shownRects(at: displayTimestamp, camera: displayCamera)
+        followCamera(to: frameCamera)
+        predictTracks(to: frameTimestamp)
+        for index in tracks.indices {
+            if let rect = measurements[tracks[index].id] {
+                tracks[index].filter.correct(with: rect)
+            }
+        }
+        easeCorrections(from: shownBefore, at: displayTimestamp, camera: displayCamera)
+        return predictedDetections(at: displayTimestamp, camera: displayCamera)
+    }
+
+    /// Confirmed tracks with what Vision-tracker selection needs: box, speed, score, and the
+    /// latest detector box (nil when the last detection frame missed the track).
+    func visionCandidates(speedSampleInterval: TimeInterval) -> [IdentifyVisionCandidate] {
+        confirmedTracks.map { track in
+            let rect = track.viewRect
+            let ahead = track.filter.projected(by: speedSampleInterval)
+            let speed = speedSampleInterval > 0
+                ? hypot(ahead.midX - rect.midX, ahead.midY - rect.midY) / CGFloat(speedSampleInterval)
+                : 0
+            return IdentifyVisionCandidate(id: track.id, viewRect: rect, speed: speed,
+                                           score: track.score, detectedRect: track.rawRect)
         }
     }
 
@@ -169,9 +213,15 @@ final class IdentifyTracker {
 
     // MARK: - Lifecycle
 
+    /// Advances every track to `frameTimestamp`. A frame older than the current state (a detection
+    /// landing after a newer Vision step) is not predicted backwards.
     private func predictTracks(to frameTimestamp: TimeInterval) {
-        defer { lastFrameTimestamp = frameTimestamp }
-        guard let last = lastFrameTimestamp else { return }
+        guard let last = lastFrameTimestamp else {
+            lastFrameTimestamp = frameTimestamp
+            return
+        }
+        guard frameTimestamp >= last else { return }
+        lastFrameTimestamp = frameTimestamp
         let dt = min(max(frameTimestamp - last, config.coasting.minFrameInterval),
                      config.coasting.maxFrameInterval)
         for index in tracks.indices {
@@ -194,7 +244,7 @@ final class IdentifyTracker {
         )
     }
 
-    private func apply(_ det: IdentifyDetection, to track: inout IdentifyTrack) {
+    private func apply(_ det: IdentifyDetection, to track: inout IdentifyTrack, correctsBox: Bool = true) {
         let previousLabel = track.label
         updateLabel(of: &track, with: det)
 
@@ -205,7 +255,7 @@ final class IdentifyTracker {
             confidence: det.confidence,
             labelConfidence: det.label == track.label ? det.confidence : nil
         )
-        track.filter.correct(with: det.viewRect)
+        if correctsBox { track.filter.correct(with: det.viewRect) }
         track.missFrames = 0
         track.hitCount += 1
         track.centralityNormalized = det.centralityNormalized
@@ -215,11 +265,11 @@ final class IdentifyTracker {
         track.rawRect = det.viewRect
     }
 
-    private func coast(_ track: inout IdentifyTrack) {
+    private func coast(_ track: inout IdentifyTrack, dampsVelocity: Bool = true) {
         track.missFrames += 1
         track.rawRect = nil
         track.presence.registerMiss()
-        track.filter.dampVelocity(by: config.coasting.velocityDamping)
+        if dampsVelocity { track.filter.dampVelocity(by: config.coasting.velocityDamping) }
     }
 
     private func shouldKeepCoasting(_ track: IdentifyTrack, visibleRect: CGRect) -> Bool {

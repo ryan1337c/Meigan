@@ -373,7 +373,8 @@ final class SubscriptionManager: ObservableObject {
 
     // MARK: - Profile Model
 
-    struct Profile: Equatable, Decodable {
+    /// Plain Supabase row; nonisolated so it can be decoded off the main actor.
+    nonisolated struct Profile: Equatable, Decodable {
         let firstName: String
         let lastName: String
 

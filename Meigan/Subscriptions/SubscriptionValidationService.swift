@@ -11,7 +11,7 @@ enum SubscriptionValidationService {
         struct Body: Encodable { let signedTransaction: String }
 
         // Define structs for both success and error scenarios
-        struct SuccessResponse: Decodable {
+        nonisolated struct SuccessResponse: Decodable {
             let tier: String
             let expiresAt: String?
         }

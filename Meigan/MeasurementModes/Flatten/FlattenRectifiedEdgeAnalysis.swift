@@ -37,7 +37,7 @@ enum ShapeLengthKind: String, Equatable, Sendable {
 }
 
 /// A straight measurement line in warped pixel space (origin top-left).
-struct FlattenMeasureSegment: Equatable, Sendable {
+nonisolated struct FlattenMeasureSegment: Equatable, Sendable {
     let start: CGPoint
     let end: CGPoint
 

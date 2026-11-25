@@ -110,6 +110,13 @@ struct ConstantVelocityKalman1D {
         rate *= factor
     }
 
+    /// Treats the current value as measured and stops the rate: the quantity is known not to be
+    /// changing. Keeps the covariance bounded, unlike skipping the update.
+    mutating func hold() {
+        correct(with: value)
+        rate = 0
+    }
+
     mutating func shift(by offset: CGFloat) {
         value += offset
     }
@@ -135,52 +142,81 @@ struct ConstantVelocityKalman1D {
 }
 
 /// Filters a box as four independent constant-velocity channels: center x/y, width, height.
+/// Width and height are filtered as logarithms, so smoothing, gating and the steadiness deadband
+/// are relative to the box size: ±4% jitter looks the same on a 50 pt box as on a 500 pt one.
 struct IdentifyKalmanBoxFilter: IdentifyBoxFiltering {
     private var centerX: ConstantVelocityKalman1D
     private var centerY: ConstantVelocityKalman1D
-    private var width: ConstantVelocityKalman1D
-    private var height: ConstantVelocityKalman1D
+    private var logWidth: ConstantVelocityKalman1D
+    private var logHeight: ConstantVelocityKalman1D
     private let minimumSide: CGFloat
+    private let sizeRateRetentionPerSecond: CGFloat
+    private let extrapolatesSize: Bool
+    private let steadiness: IdentifySizeSteadiness
 
-    init(rect: CGRect, config: IdentifyTrackingConfig.Kalman = .init()) {
-        func channel(_ value: CGFloat, _ q: CGFloat, _ r: CGFloat) -> ConstantVelocityKalman1D {
+    init(rect: CGRect, config: IdentifyTrackingConfig.Kalman = .init(),
+         steadiness: IdentifyTrackingConfig.SizeSteadiness = .init()) {
+        func channel(_ value: CGFloat, _ q: CGFloat, _ r: CGFloat, _ rateVariance: CGFloat) -> ConstantVelocityKalman1D {
             ConstantVelocityKalman1D(value: value, processNoise: q, measurementNoise: r,
-                                     initialRateVariance: config.initialRateVariance,
+                                     initialRateVariance: rateVariance,
                                      maneuverGateSigmas: config.maneuverGateSigmas,
                                      maneuverInflation: config.maneuverInflation,
                                      leadConfidenceThreshold: config.leadConfidenceThreshold,
                                      leadConfidenceSmoothing: config.leadConfidenceSmoothing)
         }
-        centerX = channel(rect.midX, config.positionProcessNoise, config.positionMeasurementNoise)
-        centerY = channel(rect.midY, config.positionProcessNoise, config.positionMeasurementNoise)
-        width = channel(rect.width, config.sizeProcessNoise, config.sizeMeasurementNoise)
-        height = channel(rect.height, config.sizeProcessNoise, config.sizeMeasurementNoise)
+        let position = (config.positionProcessNoise, config.positionMeasurementNoise, config.initialRateVariance)
+        let size = (config.logSizeProcessNoise, config.logSizeMeasurementNoise, config.logSizeInitialRateVariance)
+        centerX = channel(rect.midX, position.0, position.1, position.2)
+        centerY = channel(rect.midY, position.0, position.1, position.2)
+        logWidth = channel(Self.logSide(rect.width, minimum: config.minimumSide), size.0, size.1, size.2)
+        logHeight = channel(Self.logSide(rect.height, minimum: config.minimumSide), size.0, size.1, size.2)
         minimumSide = config.minimumSide
+        sizeRateRetentionPerSecond = config.sizeRateRetentionPerSecond
+        extrapolatesSize = config.extrapolatesSize
+        self.steadiness = IdentifySizeSteadiness(config: steadiness)
     }
 
     var rect: CGRect {
-        makeRect(centerX.value, centerY.value, width.value, height.value)
+        makeRect(centerX.value, centerY.value, exp(logWidth.value), exp(logHeight.value))
     }
+
+    /// Estimated speed of the box center, in points per second.
+    var centerSpeed: CGFloat { hypot(centerX.rate, centerY.rate) }
 
     mutating func predict(dt: TimeInterval) {
         centerX.predict(dt: dt)
         centerY.predict(dt: dt)
-        width.predict(dt: dt)
-        height.predict(dt: dt)
+        logWidth.predict(dt: dt)
+        logHeight.predict(dt: dt)
+        guard dt > 0 else { return }
+        // Keeps size velocity near zero so the size doesn't keep drifting between measurements.
+        let retention = pow(sizeRateRetentionPerSecond, CGFloat(dt))
+        logWidth.dampRate(by: retention)
+        logHeight.dampRate(by: retention)
     }
 
+    /// Position is always corrected. Size is held (no change, no growth rate) when the object is
+    /// still and the measured size is within the steadiness deadband (detector jitter); larger
+    /// changes pass through.
     mutating func correct(with measurement: CGRect) {
+        let holdsSize = steadiness.isJitter(current: rect.size, measured: measurement.size,
+                                            centerSpeed: centerSpeed)
         centerX.correct(with: measurement.midX)
         centerY.correct(with: measurement.midY)
-        width.correct(with: measurement.width)
-        height.correct(with: measurement.height)
+        guard !holdsSize else {
+            logWidth.hold()
+            logHeight.hold()
+            return
+        }
+        logWidth.correct(with: Self.logSide(measurement.width, minimum: minimumSide))
+        logHeight.correct(with: Self.logSide(measurement.height, minimum: minimumSide))
     }
 
     mutating func dampVelocity(by factor: CGFloat) {
         centerX.dampRate(by: factor)
         centerY.dampRate(by: factor)
-        width.dampRate(by: factor)
-        height.dampRate(by: factor)
+        logWidth.dampRate(by: factor)
+        logHeight.dampRate(by: factor)
     }
 
     /// Width and height are unaffected: camera motion is applied as a pure shift.
@@ -190,8 +226,13 @@ struct IdentifyKalmanBoxFilter: IdentifyBoxFiltering {
     }
 
     func projected(by lead: TimeInterval) -> CGRect {
-        makeRect(centerX.projected(by: lead), centerY.projected(by: lead),
-                 width.projected(by: lead), height.projected(by: lead))
+        let sizeLead = extrapolatesSize ? lead : 0
+        return makeRect(centerX.projected(by: lead), centerY.projected(by: lead),
+                        exp(logWidth.projected(by: sizeLead)), exp(logHeight.projected(by: sizeLead)))
+    }
+
+    private static func logSide(_ side: CGFloat, minimum: CGFloat) -> CGFloat {
+        log(max(side, minimum, 1))
     }
 
     private func makeRect(_ cx: CGFloat, _ cy: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {

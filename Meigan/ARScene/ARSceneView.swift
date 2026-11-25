@@ -402,6 +402,7 @@ struct ARSceneView: UIViewRepresentable {
         context.coordinator.appliedTrackingGuideShowThreshold = trackingGuideShowThreshold
         context.coordinator.setupRingEntity(in: arView)
         context.coordinator.setupMeasurementEntities(in: arView)
+        FlattenFillMaterial.prewarm(in: arView)
 
         let coachingOverlay = ARCoachingOverlayView()
         coachingOverlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]

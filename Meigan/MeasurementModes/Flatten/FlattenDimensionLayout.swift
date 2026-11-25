@@ -10,7 +10,7 @@
 import CoreGraphics
 
 /// Where one axis's dimension line is drawn, in view space.
-enum FlattenDimensionPlacement: Equatable, Sendable {
+nonisolated enum FlattenDimensionPlacement: Equatable, Sendable {
     /// Drawn on the measured chord itself.
     case interior(FlattenMeasureSegment)
     /// Drawn parallel to the chord past the object. Each extension line runs from a measured

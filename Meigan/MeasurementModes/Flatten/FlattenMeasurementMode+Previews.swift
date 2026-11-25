@@ -222,16 +222,7 @@ extension FlattenMeasurementMode {
 
         do {
             let mesh = try MeshResource.generate(from: [descriptor])
-            // iOS 17+ RealityKit can ignore `material.blending = .transparent(opacity:)`
-            // when the tint color is fully opaque; encode alpha directly on the tint so
-            // the fill is always translucent regardless of OS version.
-            let translucentTint = UIColor.systemTeal.withAlphaComponent(0.3)
-            var material = UnlitMaterial()
-            material.color = .init(tint: translucentTint)
-            material.blending = .transparent(opacity: .init(floatLiteral: 1.0))
-            if #available(iOS 18.0, *) {
-                material.faceCulling = .none
-            }
+            let material = FlattenFillMaterial.make()
             return ModelEntity(mesh: mesh, materials: [material])
         } catch {
             arPlacementLog.warning("makeFlattenFillEntity: mesh generation failed: \(error.localizedDescription, privacy: .public)")

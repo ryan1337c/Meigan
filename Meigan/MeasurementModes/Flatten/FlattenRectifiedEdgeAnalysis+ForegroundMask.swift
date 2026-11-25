@@ -374,25 +374,38 @@ extension FlattenRectifiedEdgeAnalysis {
         var labels = [Int32](repeating: 0, count: mask.count)
         var count: Int32 = 0
         var stack: [Int] = []
+        stack.reserveCapacity(min(mask.count, 4096))
 
-        for start in mask.indices where mask[start] && labels[start] == 0 {
-            count += 1
-            labels[start] = count
-            stack.append(start)
+        // Hot path: plain integer loops over raw buffers. Iterating `-1...1` ranges here
+        // stayed generic even in Release and dominated Flatten's CPU time in profiling.
+        mask.withUnsafeBufferPointer { maskBuffer in
+            labels.withUnsafeMutableBufferPointer { labelBuffer in
+                var start = 0
+                while start < maskBuffer.count {
+                    defer { start += 1 }
+                    guard maskBuffer[start], labelBuffer[start] == 0 else { continue }
+                    count += 1
+                    labelBuffer[start] = count
+                    stack.append(start)
 
-            while let index = stack.popLast() {
-                let x = index % width
-                let y = index / width
-                for dy in -1...1 {
-                    let ny = y + dy
-                    guard ny >= 0, ny < height else { continue }
-                    for dx in -1...1 {
-                        let nx = x + dx
-                        guard nx >= 0, nx < width else { continue }
-                        let neighbor = ny * width + nx
-                        if mask[neighbor], labels[neighbor] == 0 {
-                            labels[neighbor] = count
-                            stack.append(neighbor)
+                    while let index = stack.popLast() {
+                        let x = index % width
+                        let y = index / width
+                        let minX = x > 0 ? x - 1 : x
+                        let maxX = x < width - 1 ? x + 1 : x
+                        let maxY = y < height - 1 ? y + 1 : y
+                        var ny = y > 0 ? y - 1 : y
+                        while ny <= maxY {
+                            var neighbor = ny * width + minX
+                            let rowEnd = ny * width + maxX
+                            while neighbor <= rowEnd {
+                                if maskBuffer[neighbor], labelBuffer[neighbor] == 0 {
+                                    labelBuffer[neighbor] = count
+                                    stack.append(neighbor)
+                                }
+                                neighbor += 1
+                            }
+                            ny += 1
                         }
                     }
                 }

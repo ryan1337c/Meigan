@@ -10,9 +10,18 @@ struct IdentifyTrackingConfig {
         var positionProcessNoise: CGFloat = 30_000
         /// Measurement noise (variance) for box center x/y: roughly YOLO's per-frame jitter².
         var positionMeasurementNoise: CGFloat = 36
-        /// Box width/height change more slowly than position, so they get less process noise.
-        var sizeProcessNoise: CGFloat = 5_000
-        var sizeMeasurementNoise: CGFloat = 36
+        /// Width and height are filtered as logarithms, so their noise is relative to the box size
+        /// (in ln units², 0.03² ≈ 3% detector size jitter). Process noise is far lower than for
+        /// position so size barely drifts; the maneuver gate still passes a genuine change of
+        /// more than ~10% (object approaching) at once.
+        var logSizeProcessNoise: CGFloat = 0.02
+        var logSizeMeasurementNoise: CGFloat = 0.0009
+        var logSizeInitialRateVariance: CGFloat = 1
+        /// Fraction of the estimated size growth rate kept after one second. Near zero, so a
+        /// size change stops right after the measurements stop asking for it.
+        var sizeRateRetentionPerSecond: CGFloat = 0.3
+        /// Whether latency lead also extrapolates size. Off: only position is projected ahead.
+        var extrapolatesSize = false
         /// Initial uncertainty of a new track's velocity (variance).
         var initialRateVariance: CGFloat = 10_000
         /// Smallest box side the filter will output.
@@ -84,12 +93,51 @@ struct IdentifyTrackingConfig {
         var minimumScore: Float = 0.01
     }
 
+    struct VisionTracking {
+        /// Follow the top tracks with Vision's object tracker between detections.
+        /// false = detector + Kalman only (for A/B comparisons).
+        var isEnabled = true
+        /// Seconds between Vision tracking steps (30 Hz). Boxes still redraw every display frame
+        /// from the filter's prediction. Profiled on iPad Air 5: ~2.75 ms CPU per perform call, about
+        /// two thirds of it converting the camera frame, so this rate is the main cost lever.
+        var trackingInterval: TimeInterval = 1.0 / 30
+        /// Most tracks followed by Vision at once; the rest use detector + Kalman only. Extra boxes
+        /// share each frame conversion, so each one adds only ~0.2-0.5 ms per perform call.
+        var maxTrackedBoxes = 6
+        /// A tracker whose observation confidence falls below this is stopped.
+        var minimumObservationConfidence: Float = 0.3
+        /// A tracker is stopped once less than this fraction of its box is inside the image.
+        var minimumVisibleFraction: CGFloat = 0.5
+        // Selection priority = track score + speedWeight·motion + areaWeight·size (+ incumbentBonus).
+        /// Priority added for a box moving at `speedNormalization` points/s or faster.
+        var speedWeight: CGFloat = 0.5
+        var speedNormalization: CGFloat = 300
+        /// Priority added for a box covering the whole visible area, scaled by its area fraction.
+        var areaWeight: CGFloat = 0.3
+        /// Bonus for tracks Vision already follows, so the selection doesn't churn trackers.
+        var incumbentBonus: CGFloat = 0.1
+        /// Look-ahead used to read each track's speed from its filter.
+        var speedSampleInterval: TimeInterval = 0.1
+    }
+
+    struct SizeSteadiness {
+        /// Hold a still object's size against small detector size jitter (filter updates and
+        /// Vision re-seeds). false = previous behaviour, for A/B comparisons.
+        var isEnabled = true
+        /// Center speed (points/s) below which a track counts as stationary.
+        var stationarySpeed: CGFloat = 20
+        /// Per-side relative size difference treated as jitter while stationary (0.04 = 4%).
+        var relativeDeadband: CGFloat = 0.04
+    }
+
     var kalman = Kalman()
     var presence = Presence()
     var coasting = Coasting()
     var display = Display()
     var association = Association()
     var labels = Labels()
+    var sizeSteadiness = SizeSteadiness()
+    var visionTracking = VisionTracking()
 
     static let standard = IdentifyTrackingConfig()
 }
