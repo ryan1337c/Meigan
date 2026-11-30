@@ -11,11 +11,12 @@ enum ARFooterFeature: String {
     case ruler
     case flatten
     case identify
+    case design
 
-    /// Pro-only modes. Ruler stays available on the free tier.
+    /// Pro-only modes. Ruler and Design stay available on the free tier.
     var isProFeature: Bool {
         switch self {
-        case .ruler:
+        case .ruler, .design:
             return false
         case .flatten, .identify:
             return true
@@ -27,6 +28,7 @@ enum ARFooterFeature: String {
         case .ruler:    return "Ruler"
         case .flatten:  return "Flatten"
         case .identify: return "Identify"
+        case .design:   return "Design"
         }
     }
 }
@@ -75,6 +77,18 @@ struct ARApplicationFooter: View {
                 isLocked: lockedFeatures.contains(.identify)
             ) {
                 onSelectFeature(.identify)
+            }
+            .frame(maxWidth: .infinity)
+            .disabled(interactionLockedDuringFlattenScan)
+            .opacity(interactionLockedDuringFlattenScan ? 0.45 : 1)
+
+            footerFeatureButton(
+                title: "Design",
+                systemImage: "cube",
+                isSelected: selectedFeature == .design,
+                isLocked: lockedFeatures.contains(.design)
+            ) {
+                onSelectFeature(.design)
             }
             .frame(maxWidth: .infinity)
             .disabled(interactionLockedDuringFlattenScan)

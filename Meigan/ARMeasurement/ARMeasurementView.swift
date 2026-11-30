@@ -74,6 +74,7 @@ struct ARMeasurementView: View {
     @State private var trackingGuideMessage: String = ""
     @State private var trackingGuideKind: PlacementBannerKind = .instruction
     @State private var identifyDetections: [IdentifyDetection] = []
+    @State var designState = DesignModeState()
 
     // Simple trigger to recreate/reset the AR view
     @State private var arSessionResetID = UUID()
@@ -86,7 +87,7 @@ struct ARMeasurementView: View {
             return markCount > 0
         case .flatten:
             return flattenSegmentCount > 0
-        case .identify:
+        case .identify, .design:
             return false
         }
     }
@@ -217,6 +218,7 @@ struct ARMeasurementView: View {
                         isGuest: appSession.isGuest,
                         hasPinnedPoints: hasPinnedMeasurementPoints,
                         lockedFeatures: lockedFeatures,
+                        canPlaceDesignItem: designState.canPlace(),
                         onBack: { dismiss() },
                         onStartScan: {
                             flattenScanToken += 1
@@ -226,6 +228,7 @@ struct ARMeasurementView: View {
                             if lockedFeatures.contains(feature) {
                                 handleLockedFeatureTap(feature)
                             } else {
+                                prepareDesignModeIfNeeded(for: feature, settingsUnitRaw: settings.measurementUnit)
                                 selectedFeature = feature
                             }
                         },
@@ -247,26 +250,23 @@ struct ARMeasurementView: View {
                                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                             }
                         },
+                        onPlaceDesignItem: handleDesignPlaceTap,
                         onClearMarks: {
                             clearMarksToken += 1
                             measurementReadout = "—"
                             markCount = 0
                         },
-                        onAccount: {
-                            showAccount = true
-                        },
-                        onSettings: {
-                            showSettings = true
-                        },
-                        onLogOut: {
-                            appSession.logOut()
-                        },
+                        onAccount: { showAccount = true },
+                        onSettings: { showSettings = true },
+                        onLogOut: { appSession.logOut() },
                         onFooterHeightChange: { height in
                             let clamped = max(0, height)
                             guard abs(clamped - flattenFooterHeight) > 0.5 else { return }
                             flattenFooterHeight = clamped
                         }
                     )
+
+                    designModeOverlay(isSelected: selectedFeature == .design, isCoachingActive: isCoachingActive, footerHeight: flattenFooterHeight)
 
                     if let preview = screenshotPreviewImage {
                         ScreenshotPreviewOverlay(

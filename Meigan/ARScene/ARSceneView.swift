@@ -146,9 +146,11 @@ struct ARSceneView: UIViewRepresentable {
         lazy var rulerMode: RulerMeasurementMode = RulerMeasurementMode(host: self)
         lazy var flattenMode: FlattenMeasurementMode = FlattenMeasurementMode(host: self)
         lazy var identifyMode: IdentifyMeasurementMode = IdentifyMeasurementMode(host: self)
+        lazy var designMode: DesignMeasurementMode = DesignMeasurementMode(host: self)
         var currentMode: MeasurementModeBehavior {
             if isFlattenMode { return flattenMode }
             if isIdentifyMode { return identifyMode }
+            if isDesignMode { return designMode }
             return rulerMode
         }
 

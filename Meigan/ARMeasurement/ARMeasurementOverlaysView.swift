@@ -31,11 +31,13 @@ struct OverlaysView: View {
     let isGuest: Bool
     let hasPinnedPoints: Bool
     let lockedFeatures: Set<ARFooterFeature>
+    let canPlaceDesignItem: Bool
     let onBack: () -> Void
     let onStartScan: () -> Void
     let onSelectFeature: (ARFooterFeature) -> Void
     let onScreenshot: () -> Void
     let onPlaceMark: () -> Void
+    let onPlaceDesignItem: () -> Void
     let onClearMarks: () -> Void
     let onAccount: () -> Void
     let onSettings: () -> Void
@@ -55,7 +57,7 @@ struct OverlaysView: View {
     }
 
     private var hintText: String {
-        if selectedFeature == .identify {
+        if selectedFeature == .identify || selectedFeature == .design {
             return ""
         }
         if selectedFeature == .flatten && flattenRelocationActive {
@@ -151,7 +153,7 @@ struct OverlaysView: View {
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.regular)
-                        .disabled(isFlattenScanActive)
+                        .disabled(isFlattenScanActive || (selectedFeature == .design && !hasPinnedPoints))
                         .opacity(isFlattenScanActive ? 0.45 : 1)
                     }
                     .padding(.horizontal, 16)
@@ -266,7 +268,9 @@ struct OverlaysView: View {
 
     @ViewBuilder
     private var placeMarkButton: some View {
-        if selectedFeature != .identify {
+        if selectedFeature == .design {
+            designPlaceButton
+        } else if selectedFeature != .identify {
             Button {
                 onPlaceMark()
             } label: {
@@ -279,6 +283,35 @@ struct OverlaysView: View {
             .disabled(!canPlaceMark)
             .opacity(canPlaceMark ? 1 : 0.45)
         }
+    }
+
+    private var designPlaceButton: some View {
+        Button {
+            onPlaceDesignItem()
+        } label: {
+            Label("Place", systemImage: "plus.circle.fill")
+                .labelStyle(.titleAndIcon)
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 28)
+                .padding(.vertical, 16)
+                .background(
+                    Capsule()
+                        .fill(canPlaceDesignItem ? Color.accentColor : Color.white.opacity(0.2))
+                )
+                .overlay(
+                    Capsule()
+                        .strokeBorder(
+                            Color.white.opacity(canPlaceDesignItem ? 0.25 : 0.3),
+                            lineWidth: 1
+                        )
+                )
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canPlaceDesignItem)
+        .opacity(canPlaceDesignItem ? 1 : 0.55)
+        .accessibilityLabel("Place")
     }
 
     private var screenshotButton: some View {
