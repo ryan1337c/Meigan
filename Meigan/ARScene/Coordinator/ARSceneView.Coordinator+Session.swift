@@ -119,10 +119,13 @@ extension ARSceneView.Coordinator {
         lastRawTargetPos = nil
         smoothedTargetSpeed = 0
         lastReticleDepthMeters = nil
+        latestReticleWorldPosition = nil
+        latestReticleSurfaceNormal = nil
         consecutiveMisses = 0
         consecutiveHits = 0
         lastAutolockedPinWorld = nil
         latestPinAutolockWorld = nil
+        onRingHiddenForDesign()
         // Keep the SwiftUI dot in lockstep with the ring: whenever the ring is force-hidden,
         // the dot (and the + button) must not claim a valid target.
         DispatchQueue.main.async { self.hasValidTarget = false }

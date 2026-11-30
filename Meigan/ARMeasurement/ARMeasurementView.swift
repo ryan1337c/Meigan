@@ -26,7 +26,7 @@ private struct SharePayload: Identifiable {
 
 struct ARMeasurementView: View {
     @EnvironmentObject private var appSession: AppSession
-    @EnvironmentObject private var settings: SettingsManager
+    @EnvironmentObject var settings: SettingsManager
     @EnvironmentObject private var subscriptions: SubscriptionManager
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
@@ -42,13 +42,13 @@ struct ARMeasurementView: View {
     @State private var showUpgradePaywall = false
     @State private var isCoachingActive = false
     @State private var isRelocalizing = false
-    @State private var hasValidTarget = false
+    @State var hasValidTarget = false
 
     @State private var measurementReadout = "—"
     @State private var markCount = 0
     @State private var flattenSegmentCount = 0
     @State private var selectedFeature: ARFooterFeature = .ruler
-    @State private var placeMarkToken = 0
+    @State var placeMarkToken = 0
     @State private var clearMarksToken = 0
     @State private var screenshotToken = 0
     @State private var flattenScanToken = 0
@@ -57,7 +57,7 @@ struct ARMeasurementView: View {
     @State private var flattenScanResultImage: UIImage?
     @State private var flattenShapeFindings: [FlattenShapeFinding] = []
     @State private var flattenDetectionPreviewImage: UIImage?
-    @State private var isFlattenScanActive = false
+    @State var isFlattenScanActive = false
     @State private var flattenScanCornersReady = false
     @State private var sharePayload: SharePayload?
     @State private var placementWarningMessage = ""
@@ -71,7 +71,7 @@ struct ARMeasurementView: View {
     /// Consecutive `.limited` frames before showing the tracking guide (~6 ≈ 100 ms at 60 fps).
     @State private var trackingGuideShowThreshold = 6
     @State private var activeTrackingReason: ARCamera.TrackingState.Reason? = nil
-    @State private var trackingGuideMessage: String = ""
+    @State var trackingGuideMessage: String = ""
     @State private var trackingGuideKind: PlacementBannerKind = .instruction
     @State private var identifyDetections: [IdentifyDetection] = []
     @State var designState = DesignModeState()
@@ -87,8 +87,10 @@ struct ARMeasurementView: View {
             return markCount > 0
         case .flatten:
             return flattenSegmentCount > 0
-        case .identify, .design:
+        case .identify:
             return false
+        case .design:
+            return designState.sceneStatus.placedItemCount > 0
         }
     }
 
@@ -189,7 +191,8 @@ struct ARMeasurementView: View {
                             activeTrackingReason: $activeTrackingReason,
                             trackingGuideMessage: $trackingGuideMessage,
                             trackingGuideKind: $trackingGuideKind,
-                            identifyDetections: $identifyDetections
+                            identifyDetections: $identifyDetections,
+                            designDimensions: designState.validatedDimensions(), designSceneStatus: $designState.sceneStatus
                         )
                         .id(arSessionResetID)
                     } else {
@@ -218,7 +221,7 @@ struct ARMeasurementView: View {
                         isGuest: appSession.isGuest,
                         hasPinnedPoints: hasPinnedMeasurementPoints,
                         lockedFeatures: lockedFeatures,
-                        canPlaceDesignItem: designState.canPlace(),
+                        canPlaceDesignItem: canPlaceDesignItem, designGuideText: designGuideText,
                         onBack: { dismiss() },
                         onStartScan: {
                             flattenScanToken += 1

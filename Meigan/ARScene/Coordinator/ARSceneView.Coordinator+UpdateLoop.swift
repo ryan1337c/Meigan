@@ -182,6 +182,10 @@ extension ARSceneView.Coordinator {
                 self.lineMidHoverDotEntity?.isEnabled = false
             }
 
+            if self.isDesignMode {
+                self.updateDesignPlacedBillboards(camWorld: camForLabel, camUp: camUp)
+            }
+
             let camPos = SIMD3<Float>(
                 currentFrame.camera.transform.columns.3.x,
                 currentFrame.camera.transform.columns.3.y,
@@ -303,6 +307,9 @@ extension ARSceneView.Coordinator {
             // cull the whole ring while the dot stays visible. Always face the camera hemisphere.
             if simd_dot(rawNormal, camPos - targetPos) < 0 {
                 rawNormal = -rawNormal
+            }
+            if !isHeldMiss {
+                self.latestReticleSurfaceNormal = rawNormal
             }
             let normal: SIMD3<Float>
             if let prevN = self.smoothNormal {

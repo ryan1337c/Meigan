@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 extension ARMeasurementView {
     @ViewBuilder
@@ -22,7 +23,30 @@ extension ARMeasurementView {
         designState.seedInitialUnitIfNeeded(from: unit)
     }
 
+    var canPlaceDesignItem: Bool {
+        let noTrackingGuide = trackingGuideMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return designState.canPlace()
+            && designState.sceneStatus.hasValidSurface
+            && !designState.sceneStatus.isAtLimit
+            && noTrackingGuide
+            && !isFlattenScanActive
+    }
+
+    var designGuideText: String {
+        if designState.sceneStatus.isAtLimit {
+            return "Maximum of \(DesignSession.defaultMaxCount) items placed — tap Clear to start over"
+        }
+        if designState.canPlace(), hasValidTarget, !designState.sceneStatus.hasValidSurface {
+            return "Aim at a flat horizontal surface"
+        }
+        return ""
+    }
+
     func handleDesignPlaceTap() {
-        // Pass 1: Place button is enabled when dimensions are valid; Design Item placement is Pass 2.
+        guard canPlaceDesignItem else { return }
+        placeMarkToken += 1
+        if settings.hapticFeedbackEnabled {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        }
     }
 }

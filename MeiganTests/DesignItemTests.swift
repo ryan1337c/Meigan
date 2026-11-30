@@ -1,0 +1,100 @@
+import Foundation
+import Testing
+import simd
+@testable import Meigan
+
+struct DesignItemTests {
+    // MARK: - Horizontal upward surface eligibility
+
+    @Test func acceptsUpwardHorizontalNormalsWithinTolerance() {
+        #expect(DesignItem.isHorizontalUpwardSurface(normal: SIMD3<Float>(0, 1, 0)))
+        // ~20 degrees tilted from vertical: cos(20°) ≈ 0.9397 >= 0.85
+        let tilted = simd_normalize(SIMD3<Float>(0.34, 0.94, 0))
+        #expect(DesignItem.isHorizontalUpwardSurface(normal: tilted))
+        // Unnormalized upward vector should still be accepted
+        #expect(DesignItem.isHorizontalUpwardSurface(normal: SIMD3<Float>(0, 3, 0)))
+    }
+
+    @Test func rejectsWallsCeilingsSteepSlopesAndDegenerateNormals() {
+        // Wall
+        #expect(!DesignItem.isHorizontalUpwardSurface(normal: SIMD3<Float>(1, 0, 0)))
+        #expect(!DesignItem.isHorizontalUpwardSurface(normal: SIMD3<Float>(0, 0, -1)))
+        // Ceiling
+        #expect(!DesignItem.isHorizontalUpwardSurface(normal: SIMD3<Float>(0, -1, 0)))
+        // 45-degree slope: cos(45°) ≈ 0.707 < 0.85
+        let slope45 = simd_normalize(SIMD3<Float>(1, 1, 0))
+        #expect(!DesignItem.isHorizontalUpwardSurface(normal: slope45))
+        // Zero / NaN
+        #expect(!DesignItem.isHorizontalUpwardSurface(normal: .zero))
+        #expect(!DesignItem.isHorizontalUpwardSurface(normal: SIMD3<Float>(.nan, 1, 0)))
+    }
+
+    // MARK: - Camera-facing preview yaw
+
+    @Test func previewYawAlignsFrontFaceTowardCamera() {
+        let target = SIMD3<Float>(0, 0, 0)
+
+        // Camera along +Z -> front (+Z) faces +Z -> yaw = 0
+        let yawFromPosZ = DesignItem.previewYawFacingCamera(
+            cameraPosition: SIMD3<Float>(0, 1.2, 2.0),
+            targetPosition: target
+        )
+        #expect(abs(yawFromPosZ) < 1e-4)
+
+        // Camera along +X -> front (+Z) rotates +π/2 around +Y to face +X
+        let yawFromPosX = DesignItem.previewYawFacingCamera(
+            cameraPosition: SIMD3<Float>(2.0, 1.0, 0),
+            targetPosition: target
+        )
+        #expect(abs(yawFromPosX - Float.pi / 2) < 1e-4)
+
+        // Camera along -Z -> front (+Z) rotates ±π around +Y to face -Z
+        let yawFromNegZ = DesignItem.previewYawFacingCamera(
+            cameraPosition: SIMD3<Float>(0, 1.0, -2.0),
+            targetPosition: target
+        )
+        #expect(abs(abs(yawFromNegZ) - Float.pi) < 1e-4)
+    }
+
+    @Test func previewYawReturnsZeroWhenCameraDirectlyAboveTarget() {
+        let yaw = DesignItem.previewYawFacingCamera(
+            cameraPosition: SIMD3<Float>(1, 2, 3),
+            targetPosition: SIMD3<Float>(1, 0, 3)
+        )
+        #expect(yaw == 0)
+    }
+
+    // MARK: - Pose & edge label segments
+
+    @Test func centerPositionOffsetsBaseByHalfHeightAlongWorldUp() throws {
+        let dims = try #require(DesignDimensions(widthMeters: 1.0, depthMeters: 0.6, heightMeters: 0.8))
+        let item = DesignItem(
+            kind: .box,
+            dimensions: dims,
+            basePosition: SIMD3<Float>(2, 0.5, -1),
+            yaw: 0,
+            planeNormal: SIMD3<Float>(0, 1, 0)
+        )
+        #expect(simd_distance(item.centerPosition, SIMD3<Float>(2, 0.9, -1)) < 1e-5)
+    }
+
+    @Test func edgeLabelSegmentsMatchItemDimensionsAndOrientation() throws {
+        let dims = try #require(DesignDimensions(widthMeters: 1.2, depthMeters: 0.5, heightMeters: 0.8))
+        let item = DesignItem(
+            kind: .box,
+            dimensions: dims,
+            basePosition: SIMD3<Float>(1, 0, 2),
+            yaw: Float.pi / 2,
+            planeNormal: SIMD3<Float>(0, 1, 0)
+        )
+
+        let segments = item.edgeLabelSegments
+        #expect(abs(simd_distance(segments.width.start, segments.width.end) - 1.2) < 1e-5)
+        #expect(abs(simd_distance(segments.depth.start, segments.depth.end) - 0.5) < 1e-5)
+        #expect(abs(simd_distance(segments.height.start, segments.height.end) - 0.8) < 1e-5)
+
+        // Height edge runs vertically from base Y to base Y + height
+        #expect(abs(segments.height.start.y - 0) < 1e-5)
+        #expect(abs(segments.height.end.y - 0.8) < 1e-5)
+    }
+}

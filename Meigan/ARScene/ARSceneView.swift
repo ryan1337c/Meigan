@@ -54,6 +54,8 @@ struct ARSceneView: UIViewRepresentable {
     @Binding var trackingGuideMessage: String
     @Binding var trackingGuideKind: PlacementBannerKind
     @Binding var identifyDetections: [IdentifyDetection]
+    var designDimensions: DesignDimensions?
+    @Binding var designSceneStatus: DesignSceneStatus
 
     class Coordinator: NSObject, ARCoachingOverlayViewDelegate, ARSessionDelegate {
         @Binding var isCoachingActive: Bool
@@ -86,12 +88,15 @@ struct ARSceneView: UIViewRepresentable {
         @Binding var trackingGuideMessage: String
         @Binding var trackingGuideKind: PlacementBannerKind
         @Binding var identifyDetections: [IdentifyDetection]
+        @Binding var designSceneStatus: DesignSceneStatus
 
         var ringAnchor: AnchorEntity?
         var ringEntity: ModelEntity?
 
-        /// Last smoothed reticle position for placing marks (world space).
+        /// Last reticle position and surface normal for placing marks / Design Items (world space).
         var latestReticleWorldPosition: SIMD3<Float>?
+        var latestReticleSurfaceNormal: SIMD3<Float>?
+        let designCoordinatorState = DesignCoordinatorState()
 
         // Measurement visuals (world anchor at origin)
         var measurementAnchor: AnchorEntity?
@@ -314,7 +319,8 @@ struct ARSceneView: UIViewRepresentable {
             activeTrackingReason: Binding<ARCamera.TrackingState.Reason?>,
             trackingGuideMessage: Binding<String>,
             trackingGuideKind: Binding<PlacementBannerKind>,
-            identifyDetections: Binding<[IdentifyDetection]>
+            identifyDetections: Binding<[IdentifyDetection]>,
+            designSceneStatus: Binding<DesignSceneStatus>
         ) {
             _isCoachingActive = isCoachingActive
             _isRelocalizing = isRelocalizing
@@ -340,6 +346,7 @@ struct ARSceneView: UIViewRepresentable {
             _trackingGuideMessage = trackingGuideMessage
             _trackingGuideKind = trackingGuideKind
             _identifyDetections = identifyDetections
+            _designSceneStatus = designSceneStatus
         }
 
         deinit {
@@ -373,7 +380,8 @@ struct ARSceneView: UIViewRepresentable {
             activeTrackingReason: $activeTrackingReason,
             trackingGuideMessage: $trackingGuideMessage,
             trackingGuideKind: $trackingGuideKind,
-            identifyDetections: $identifyDetections
+            identifyDetections: $identifyDetections,
+            designSceneStatus: $designSceneStatus
         )
     }
 
@@ -404,6 +412,7 @@ struct ARSceneView: UIViewRepresentable {
         context.coordinator.appliedTrackingGuideShowThreshold = trackingGuideShowThreshold
         context.coordinator.setupRingEntity(in: arView)
         context.coordinator.setupMeasurementEntities(in: arView)
+        context.coordinator.setupDesignRenderer(in: arView)
         FlattenFillMaterial.prewarm(in: arView)
 
         let coachingOverlay = ARCoachingOverlayView()
@@ -438,6 +447,7 @@ struct ARSceneView: UIViewRepresentable {
         context.coordinator.appliedIdentifyDetections = identifyDetections
         context.coordinator.appliedTrackingGuideShowThreshold = trackingGuideShowThreshold
         context.coordinator.syncMeasurementModeFromSwiftUI(measurementModeRaw)
+        context.coordinator.syncDesignDimensionsFromSwiftUI(designDimensions)
         context.coordinator.syncPlaceAndClearTokensIfNeeded(placeToken: placeMarkToken, clearToken: clearMarksToken)
         context.coordinator.syncScreenshotTokenIfNeeded(token: screenshotToken)
         context.coordinator.syncFlattenScanTokenIfNeeded(token: flattenScanToken)
@@ -482,6 +492,7 @@ struct ARSceneView: UIViewRepresentable {
         activeTrackingReason: .constant(nil),
         trackingGuideMessage: .constant(""),
         trackingGuideKind: .constant(.instruction),
-        identifyDetections: .constant([])
+        identifyDetections: .constant([]),
+        designDimensions: nil, designSceneStatus: .constant(DesignSceneStatus())
     )
 }

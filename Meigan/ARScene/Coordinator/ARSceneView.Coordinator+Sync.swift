@@ -121,6 +121,7 @@ extension ARSceneView.Coordinator {
         let unit = MeasurementUnit.from(storage: raw)
 
         rebuildCommittedSegmentLabelEntities()
+        rebuildDesignItemLabels(unit: unit)
         if draftSegmentStart != nil, let start = draftSegmentStart, let b = latestReticleWorldPosition {
             let len = simd_distance(b, start)
             guard len > 1e-5 else { return }

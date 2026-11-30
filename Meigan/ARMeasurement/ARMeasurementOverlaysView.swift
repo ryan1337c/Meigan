@@ -32,6 +32,7 @@ struct OverlaysView: View {
     let hasPinnedPoints: Bool
     let lockedFeatures: Set<ARFooterFeature>
     let canPlaceDesignItem: Bool
+    let designGuideText: String
     let onBack: () -> Void
     let onStartScan: () -> Void
     let onSelectFeature: (ARFooterFeature) -> Void
@@ -82,6 +83,9 @@ struct OverlaysView: View {
         }
         if !placementWarningMessage.isEmpty {
             return placementWarningMessage
+        }
+        if selectedFeature == .design, !designGuideText.isEmpty {
+            return designGuideText
         }
         if selectedFeature == .flatten,
            flattenSegmentCount >= 3,

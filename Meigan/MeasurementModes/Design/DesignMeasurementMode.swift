@@ -2,13 +2,13 @@
 //  DesignMeasurementMode.swift
 //  Meigan
 //
-//  AR mode behavior for Design Mode. Pass 1 keeps the live reticle active and
-//  defers Design Item ghosting and placement to Pass 2.
+//  AR mode behavior for Design Mode: live ghost preview on horizontal upward surfaces
+//  and placing sized Design Items with billboarded W/D/H edge labels.
 //
 
 import CoreGraphics
-import simd
 import RealityKit
+import simd
 
 final class DesignMeasurementMode: MeasurementModeBehavior {
     weak var host: ARSceneView.Coordinator?
@@ -36,10 +36,57 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
         camWorld: SIMD3<Float>,
         camUp: SIMD3<Float>
     ) {
-        // Pass 2: render ghost Design Item preview aligned to surface reticle.
+        guard let host else { return }
+        let state = host.designCoordinatorState
+        let isHorizontal = host.hasHorizontalDesignSurface
+        host.publishDesignSceneStatus(hasValidSurface: isHorizontal)
+
+        guard isHorizontal,
+              let dimensions = state.appliedDimensions,
+              state.session.canPlace,
+              let renderer = state.renderer
+        else {
+            state.renderer?.hidePreview()
+            return
+        }
+
+        let yaw = DesignItem.previewYawFacingCamera(
+            cameraPosition: camWorld,
+            targetPosition: reticleWorld
+        )
+        state.lastPreviewYaw = yaw
+        renderer.updatePreview(
+            dimensions: dimensions,
+            basePosition: reticleWorld,
+            yaw: yaw,
+            visualState: .normal,
+            cameraWorld: camWorld,
+            cameraUp: camUp
+        )
     }
 
     func placeMark(at reticleWorld: SIMD3<Float>) {
-        // Pass 2: commit a DesignItem at `reticleWorld` using validated DesignDimensions.
+        guard let host else { return }
+        let state = host.designCoordinatorState
+        guard let dimensions = state.appliedDimensions,
+              state.session.canPlace,
+              let normal = host.latestReticleSurfaceNormal,
+              DesignItem.isHorizontalUpwardSurface(normal: normal)
+        else { return }
+
+        guard let item = state.session.place(
+            kind: .box,
+            dimensions: dimensions,
+            basePosition: reticleWorld,
+            yaw: state.lastPreviewYaw,
+            planeNormal: normal
+        ) else { return }
+
+        let unit = MeasurementUnit.from(storage: host.measurementUnitRaw)
+        state.renderer?.addPlacedItem(item, unit: unit, visualState: .normal)
+        if state.session.isAtLimit {
+            state.renderer?.hidePreview()
+        }
+        host.publishDesignSceneStatus(hasValidSurface: true)
     }
 }

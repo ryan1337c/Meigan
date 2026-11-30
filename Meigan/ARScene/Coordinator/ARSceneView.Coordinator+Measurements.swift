@@ -45,6 +45,7 @@ extension ARSceneView.Coordinator {
 
     func clearAllMeasurements() {
         identifyMode.resetTracks()
+        clearDesignSessionAndVisuals()
         if !identifyDetections.isEmpty {
             DispatchQueue.main.async { self.identifyDetections = [] }
         }

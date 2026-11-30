@@ -8,6 +8,16 @@
 
 import Foundation
 
+/// Coordinator-reported placement status for Design Mode, consumed by SwiftUI chrome.
+nonisolated struct DesignSceneStatus: Equatable, Sendable {
+    var placedItemCount: Int = 0
+    var hasValidSurface: Bool = false
+
+    var isAtLimit: Bool {
+        placedItemCount >= DesignSession.defaultMaxCount
+    }
+}
+
 nonisolated struct DesignModeState: Equatable, Sendable {
     var draft: DesignDimensionDraft
     var isPanelExpanded: Bool = true
@@ -15,6 +25,8 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     var activeAxis: DesignAxis?
     /// Axis shown by the single-axis compact (iPhone) card.
     var selectedAxis: DesignAxis = .width
+    /// Live scene status published from `ARSceneView.Coordinator`.
+    var sceneStatus = DesignSceneStatus()
     private var hasSeededInitialUnit: Bool
 
     init(initialUnit: DesignInputUnit = .centimeters, isSeeded: Bool = false) {

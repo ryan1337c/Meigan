@@ -25,3 +25,7 @@ _Avoid_: MeasurementUnit, Settings unit
 **Design Item**:
 A virtual object placed in the AR scene during **Design Mode**, defined by its **Design Dimensions**, world pose, and geometry source (such as a box or a 3D model).
 _Avoid_: Box, Placed box, Prop, Model
+
+**Design Session**:
+The active collection of placed **Design Items** in the current AR view, capped at a maximum count and cleared when leaving **Design Mode** or resetting the AR session.
+_Avoid_: Box list, Placed objects, Scene items
