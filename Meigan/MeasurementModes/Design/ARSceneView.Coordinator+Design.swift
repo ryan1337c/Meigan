@@ -6,6 +6,7 @@
 //  stays under the 500-line cap.
 //
 
+import ARKit
 import Foundation
 import RealityKit
 import simd
@@ -14,10 +15,26 @@ import simd
 @MainActor
 final class DesignCoordinatorState {
     let session = DesignSession()
+    let collisionChecker: any DesignCollisionChecker
     var renderer: DesignItemRenderer?
     var appliedDimensions: DesignDimensions?
     var lastPreviewYaw: Float = 0
+    var fitHysteresis = DesignFitHysteresis()
+    var lastEvaluatedVolume: DesignPlacementVolume?
     var lastPublishedStatus = DesignSceneStatus()
+
+    init() {
+        if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) {
+            self.collisionChecker = LiDARDesignCollisionChecker()
+        } else {
+            self.collisionChecker = PlaneDesignCollisionChecker()
+        }
+    }
+
+    func resetFitState() {
+        fitHysteresis.reset()
+        lastEvaluatedVolume = nil
+    }
 }
 
 extension ARSceneView.Coordinator {
@@ -33,10 +50,20 @@ extension ARSceneView.Coordinator {
         designCoordinatorState.renderer = DesignItemRenderer(in: arView)
     }
 
+    func syncDesignInputFromSwiftUI(_ input: DesignSceneInput) {
+        designCoordinatorState.renderer?.setPreviewHidden(input.isPreviewHidden)
+        syncDesignDimensionsFromSwiftUI(input.dimensions)
+    }
+
     func syncDesignDimensionsFromSwiftUI(_ dimensions: DesignDimensions?) {
+        let changed = designCoordinatorState.appliedDimensions != dimensions
         designCoordinatorState.appliedDimensions = dimensions
         if dimensions == nil {
             designCoordinatorState.renderer?.hidePreview()
+            designCoordinatorState.resetFitState()
+            publishDesignSceneStatus(hasValidSurface: hasHorizontalDesignSurface, isValidPlacement: true)
+        } else if changed {
+            designCoordinatorState.resetFitState()
         }
     }
 
@@ -53,19 +80,25 @@ extension ARSceneView.Coordinator {
 
     func onRingHiddenForDesign() {
         designCoordinatorState.renderer?.hidePreview()
-        publishDesignSceneStatus(hasValidSurface: false)
+        designCoordinatorState.resetFitState()
+        publishDesignSceneStatus(hasValidSurface: false, isValidPlacement: true)
     }
 
     func clearDesignSessionAndVisuals() {
         designCoordinatorState.session.clear()
         designCoordinatorState.renderer?.clearAll()
-        publishDesignSceneStatus(hasValidSurface: isDesignMode && hasHorizontalDesignSurface)
+        designCoordinatorState.resetFitState()
+        publishDesignSceneStatus(
+            hasValidSurface: isDesignMode && hasHorizontalDesignSurface,
+            isValidPlacement: true
+        )
     }
 
-    func publishDesignSceneStatus(hasValidSurface: Bool) {
+    func publishDesignSceneStatus(hasValidSurface: Bool, isValidPlacement: Bool) {
         let next = DesignSceneStatus(
             placedItemCount: designCoordinatorState.session.count,
-            hasValidSurface: hasValidSurface
+            hasValidSurface: hasValidSurface,
+            isValidPlacement: isValidPlacement
         )
         guard next != designCoordinatorState.lastPublishedStatus else { return }
         designCoordinatorState.lastPublishedStatus = next

@@ -1,0 +1,210 @@
+//
+//  DesignCollisionTypes.swift
+//  Meigan
+//
+//  Pure value types and hysteresis state machine for Design Mode placement fit checks.
+//
+
+import Foundation
+import simd
+
+/// Oriented bounding volume for a candidate or placed Design Item (upright around world `+Y`).
+nonisolated struct DesignPlacementVolume: Equatable, Sendable {
+    /// Clearance above the supporting surface ignored during scene collision checks (1.5 cm).
+    static let supportingSurfaceMarginMeters: Float = 0.015
+    /// Inward shrink per face when testing overlap against already-placed Design Items (5 mm).
+    static let placedItemOverlapToleranceMeters: Float = 0.005
+
+    let basePosition: SIMD3<Float>
+    let yaw: Float
+    let dimensions: DesignDimensions
+
+    var axisX: SIMD3<Float> { SIMD3<Float>(cosf(yaw), 0, -sinf(yaw)) }
+    var axisY: SIMD3<Float> { SIMD3<Float>(0, 1, 0) }
+    var axisZ: SIMD3<Float> { SIMD3<Float>(sinf(yaw), 0, cosf(yaw)) }
+
+    var halfWidth: Float { Float(dimensions.widthMeters) * 0.5 }
+    var halfHeight: Float { Float(dimensions.heightMeters) * 0.5 }
+    var halfDepth: Float { Float(dimensions.depthMeters) * 0.5 }
+
+    var center: SIMD3<Float> {
+        basePosition + SIMD3<Float>(0, halfHeight, 0)
+    }
+
+    init(basePosition: SIMD3<Float>, yaw: Float, dimensions: DesignDimensions) {
+        self.basePosition = basePosition
+        self.yaw = yaw
+        self.dimensions = dimensions
+    }
+
+    init(item: DesignItem) {
+        self.basePosition = item.basePosition
+        self.yaw = item.yaw
+        self.dimensions = item.dimensions
+    }
+
+    /// World-space AABB enclosing this volume (for fast anchor-bounds culling).
+    var worldAABB: (min: SIMD3<Float>, max: SIMD3<Float>) {
+        let ax = axisX
+        let az = axisZ
+        let extX = abs(ax.x) * halfWidth + abs(az.x) * halfDepth
+        let extZ = abs(ax.z) * halfWidth + abs(az.z) * halfDepth
+        let c = center
+        return (
+            min: SIMD3<Float>(c.x - extX, basePosition.y, c.z - extZ),
+            max: SIMD3<Float>(c.x + extX, basePosition.y + Float(dimensions.heightMeters), c.z + extZ)
+        )
+    }
+
+    /// Trimmed OBB starting `margin` above the supporting surface so the floor/table never triggers a hit.
+    /// Returns `nil` if the item is shorter than `margin`.
+    func trimmedForSceneCollision(margin: Float = supportingSurfaceMarginMeters) -> DesignOBB? {
+        let h = Float(dimensions.heightMeters)
+        let trimmedHeight = h - margin
+        guard trimmedHeight > 1e-4 else { return nil }
+        let trimmedCenter = basePosition + SIMD3<Float>(0, margin + trimmedHeight * 0.5, 0)
+        return DesignOBB(
+            center: trimmedCenter,
+            axisX: axisX,
+            axisZ: axisZ,
+            halfExtents: SIMD3<Float>(halfWidth, trimmedHeight * 0.5, halfDepth)
+        )
+    }
+
+    /// Slightly shrunk OBB for placed-item overlap checks so flush side-by-side placement is permitted.
+    func shrunkForItemOverlap(tolerance: Float = placedItemOverlapToleranceMeters) -> DesignOBB {
+        let hx = max(1e-4, halfWidth - tolerance)
+        let hy = max(1e-4, halfHeight - tolerance)
+        let hz = max(1e-4, halfDepth - tolerance)
+        return DesignOBB(
+            center: center,
+            axisX: axisX,
+            axisZ: axisZ,
+            halfExtents: SIMD3<Float>(hx, hy, hz)
+        )
+    }
+}
+
+/// Upright 3D oriented bounding box (local `+Y` aligned with world `+Y`).
+nonisolated struct DesignOBB: Equatable, Sendable {
+    let center: SIMD3<Float>
+    let axisX: SIMD3<Float>
+    let axisZ: SIMD3<Float>
+    let halfExtents: SIMD3<Float>
+
+    func toLocal(_ worldPoint: SIMD3<Float>) -> SIMD3<Float> {
+        let d = worldPoint - center
+        return SIMD3<Float>(simd_dot(d, axisX), d.y, simd_dot(d, axisZ))
+    }
+
+    var worldAABB: (min: SIMD3<Float>, max: SIMD3<Float>) {
+        let extX = abs(axisX.x) * halfExtents.x + abs(axisZ.x) * halfExtents.z
+        let extZ = abs(axisX.z) * halfExtents.x + abs(axisZ.z) * halfExtents.z
+        return (
+            min: SIMD3<Float>(center.x - extX, center.y - halfExtents.y, center.z - extZ),
+            max: SIMD3<Float>(center.x + extX, center.y + halfExtents.y, center.z + extZ)
+        )
+    }
+}
+
+/// A bounded vertical plane extracted from an ARKit vertical `ARPlaneAnchor`.
+/// `normal` is unit-length in XZ and oriented toward the camera (clear) side.
+nonisolated struct DesignWallPlane: Equatable, Sendable {
+    let center: SIMD3<Float>
+    /// Unit normal pointing toward the camera / clear side.
+    let normal: SIMD3<Float>
+    /// Unit tangent along the plane's width axis.
+    let tangentU: SIMD3<Float>
+    /// Unit tangent along the plane's height axis.
+    let tangentV: SIMD3<Float>
+    let halfWidth: Float
+    let halfHeight: Float
+
+    /// Signed distance from `point` to this wall plane (`> 0` is clear/camera side, `< 0` is past wall).
+    func signedDistance(to point: SIMD3<Float>) -> Float {
+        simd_dot(point - center, normal)
+    }
+
+    /// Four world-space corners of the bounded vertical rectangle in CCW order.
+    var corners: (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>, SIMD3<Float>) {
+        let u = tangentU * halfWidth
+        let v = tangentV * halfHeight
+        return (
+            center - u - v,
+            center + u - v,
+            center + u + v,
+            center - u + v
+        )
+    }
+}
+
+/// Result of a Design Mode placement fit check.
+nonisolated enum DesignFitResult: Equatable, Sendable {
+    case valid
+    case blockedWhole
+    case blockedByWalls([DesignWallPlane])
+
+    var isValid: Bool {
+        if case .valid = self { return true }
+        return false
+    }
+}
+
+/// Throttles fit checks (~18 Hz) and enforces a 150 ms hold before flipping valid ↔ blocked.
+nonisolated struct DesignFitHysteresis: Equatable, Sendable {
+    let checkInterval: TimeInterval
+    let flipHoldDuration: TimeInterval
+
+    private(set) var hasInitialSample = false
+    private(set) var committedResult: DesignFitResult = .valid
+    private var lastCheckTime: TimeInterval?
+    private var pendingFlipStart: TimeInterval?
+
+    init(checkInterval: TimeInterval = 0.055, flipHoldDuration: TimeInterval = 0.15) {
+        self.checkInterval = checkInterval
+        self.flipHoldDuration = flipHoldDuration
+    }
+
+    mutating func reset() {
+        hasInitialSample = false
+        committedResult = .valid
+        lastCheckTime = nil
+        pendingFlipStart = nil
+    }
+
+    func shouldEvaluate(at now: TimeInterval) -> Bool {
+        guard hasInitialSample, let lastCheckTime else { return true }
+        return (now - lastCheckTime) >= checkInterval
+    }
+
+    /// Records a raw fit result at `now` and returns the debounced `DesignFitResult`.
+    @discardableResult
+    mutating func record(_ rawResult: DesignFitResult, at now: TimeInterval) -> DesignFitResult {
+        lastCheckTime = now
+
+        guard hasInitialSample else {
+            hasInitialSample = true
+            committedResult = rawResult
+            pendingFlipStart = nil
+            return committedResult
+        }
+
+        if rawResult.isValid == committedResult.isValid {
+            pendingFlipStart = nil
+            // Keep wall-split geometry live while staying in the blocked state.
+            committedResult = rawResult
+            return committedResult
+        }
+
+        if let flipStart = pendingFlipStart {
+            if (now - flipStart) >= flipHoldDuration {
+                committedResult = rawResult
+                pendingFlipStart = nil
+            }
+        } else {
+            pendingFlipStart = now
+        }
+
+        return committedResult
+    }
+}

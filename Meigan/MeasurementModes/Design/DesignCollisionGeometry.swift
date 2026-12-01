@@ -1,0 +1,252 @@
+//
+//  DesignCollisionGeometry.swift
+//  Meigan
+//
+//  Pure nonisolated 3D collision math (OBB–OBB, OBB–triangle, OBB–bounded-wall)
+//  and 2D footprint clipping for splitting a preview box along a vertical wall plane.
+//
+
+import Foundation
+import simd
+
+/// 2D footprint split of a Design Item's XZ rectangle along one or more vertical wall planes.
+/// Vertices are in item-local XZ (`x = width`, `y = depth`).
+nonisolated struct DesignFootprintSplit: Equatable, Sendable {
+    let clearPolygon: [SIMD2<Float>]
+    let blockedPolygons: [[SIMD2<Float>]]
+}
+
+nonisolated enum DesignCollisionGeometry {
+    /// AABB–AABB overlap test.
+    static func aabbsOverlap(
+        minA: SIMD3<Float>, maxA: SIMD3<Float>,
+        minB: SIMD3<Float>, maxB: SIMD3<Float>
+    ) -> Bool {
+        minA.x <= maxB.x && maxA.x >= minB.x &&
+        minA.y <= maxB.y && maxA.y >= minB.y &&
+        minA.z <= maxB.z && maxA.z >= minB.z
+    }
+
+    /// Exact 3D SAT overlap test for two upright OBBs (both aligned with world `+Y`).
+    static func obbsOverlap(_ a: DesignOBB, _ b: DesignOBB) -> Bool {
+        // 1. Vertical Y overlap (strict `<` so flush stacking doesn't collide).
+        if abs(a.center.y - b.center.y) >= (a.halfExtents.y + b.halfExtents.y) {
+            return false
+        }
+
+        // 2. Horizontal 2D SAT across the 4 face normals in XZ.
+        let delta = b.center - a.center
+        let axes = [a.axisX, a.axisZ, b.axisX, b.axisZ]
+        for axis in axes {
+            let dist = abs(simd_dot(delta, axis))
+            let projA = abs(simd_dot(a.axisX, axis)) * a.halfExtents.x
+                + abs(simd_dot(a.axisZ, axis)) * a.halfExtents.z
+            let projB = abs(simd_dot(b.axisX, axis)) * b.halfExtents.x
+                + abs(simd_dot(b.axisZ, axis)) * b.halfExtents.z
+            if dist >= (projA + projB) {
+                return false
+            }
+        }
+        return true
+    }
+
+    /// Exact 3D SAT intersection test between an upright OBB and a world-space triangle.
+    static func obbIntersectsTriangle(
+        _ obb: DesignOBB,
+        _ v0World: SIMD3<Float>,
+        _ v1World: SIMD3<Float>,
+        _ v2World: SIMD3<Float>
+    ) -> Bool {
+        let v0 = obb.toLocal(v0World)
+        let v1 = obb.toLocal(v1World)
+        let v2 = obb.toLocal(v2World)
+        let h = obb.halfExtents
+
+        // 1. Three AABB face normals (X, Y, Z)
+        if max(v0.x, max(v1.x, v2.x)) < -h.x || min(v0.x, min(v1.x, v2.x)) > h.x { return false }
+        if max(v0.y, max(v1.y, v2.y)) < -h.y || min(v0.y, min(v1.y, v2.y)) > h.y { return false }
+        if max(v0.z, max(v1.z, v2.z)) < -h.z || min(v0.z, min(v1.z, v2.z)) > h.z { return false }
+
+        let e0 = v1 - v0
+        let e1 = v2 - v1
+        let e2 = v0 - v2
+
+        // 2. Triangle plane normal
+        let normal = simd_cross(e0, v2 - v0)
+        if simd_length_squared(normal) > 1e-10 {
+            let r = h.x * abs(normal.x) + h.y * abs(normal.y) + h.z * abs(normal.z)
+            let d = simd_dot(normal, v0)
+            if abs(d) > r { return false }
+        }
+
+        // 3. Nine edge cross-product axes: {X, Y, Z} × {e0, e1, e2}
+        let edges = (e0, e1, e2)
+        func separatedOnAxis(_ axis: SIMD3<Float>) -> Bool {
+            if simd_length_squared(axis) < 1e-10 { return false }
+            let p0 = simd_dot(v0, axis)
+            let p1 = simd_dot(v1, axis)
+            let p2 = simd_dot(v2, axis)
+            let r = h.x * abs(axis.x) + h.y * abs(axis.y) + h.z * abs(axis.z)
+            return min(p0, min(p1, p2)) > r || max(p0, max(p1, p2)) < -r
+        }
+
+        for e in [edges.0, edges.1, edges.2] {
+            if separatedOnAxis(SIMD3<Float>(0, -e.z, e.y)) { return false } // X × e
+            if separatedOnAxis(SIMD3<Float>(e.z, 0, -e.x)) { return false } // Y × e
+            if separatedOnAxis(SIMD3<Float>(-e.y, e.x, 0)) { return false } // Z × e
+        }
+
+        return true
+    }
+
+    /// Tests whether a trimmed scene-collision OBB intersects a bounded vertical wall rectangle.
+    static func obbIntersectsWall(_ obb: DesignOBB, wall: DesignWallPlane) -> Bool {
+        let (c0, c1, c2, c3) = wall.corners
+        return obbIntersectsTriangle(obb, c0, c1, c2) || obbIntersectsTriangle(obb, c0, c2, c3)
+    }
+
+    /// Evaluates walls + placed items (pure, testable seam shared by both collision checkers).
+    /// Returns:
+    /// - `.valid` if no wall or placed item blocks the volume.
+    /// - `.blockedByWall(wall)` if exactly one wall splits the volume with both clear and blocked sides.
+    /// - `.blockedWhole` if a placed item overlaps, multiple walls hit, or the whole volume is behind a wall.
+    static func evaluateWallsAndPlacedItems(
+        volume: DesignPlacementVolume,
+        walls: [DesignWallPlane],
+        placedItems: [DesignItem]
+    ) -> DesignFitResult {
+        // 1. Placed Design Items (full height with ~5 mm total inward tolerance)
+        let candidateItemOBB = volume.shrunkForItemOverlap()
+        for item in placedItems {
+            let placedOBB = DesignPlacementVolume(item: item).shrunkForItemOverlap(tolerance: 0)
+            if obbsOverlap(candidateItemOBB, placedOBB) {
+                return .blockedWhole
+            }
+        }
+
+        // 2. Bounded vertical wall planes (respecting 1.5 cm supporting-surface margin)
+        guard let sceneOBB = volume.trimmedForSceneCollision() else {
+            return .valid
+        }
+
+        var hitWalls: [DesignWallPlane] = []
+        for wall in walls {
+            if obbIntersectsWall(sceneOBB, wall: wall) {
+                hitWalls.append(wall)
+            }
+        }
+
+        guard !hitWalls.isEmpty else { return .valid }
+
+        // Split the footprint sequentially by every intersecting wall so corners color all
+        // past-wall slices coral red while keeping the in-room portion sky blue.
+        if let split = splitFootprint(volume: volume, byWalls: hitWalls) {
+            let clearArea = polygonArea(split.clearPolygon)
+            let blockedArea = split.blockedPolygons.reduce(Float(0)) { $0 + polygonArea($1) }
+            if clearArea > 1e-6 && blockedArea > 1e-6 {
+                return .blockedByWalls(hitWalls)
+            }
+            return blockedArea > clearArea ? .blockedWhole : .valid
+        }
+
+        return .blockedWhole
+    }
+
+    /// Splits a volume's local XZ footprint rectangle `[-w/2, w/2] × [-d/2, d/2]` sequentially
+    /// across one or more vertical wall planes into a clear polygon and disjoint blocked polygons.
+    static func splitFootprint(
+        volume: DesignPlacementVolume,
+        byWalls walls: [DesignWallPlane]
+    ) -> DesignFootprintSplit? {
+        guard !walls.isEmpty else { return nil }
+
+        let hw = volume.halfWidth
+        let hd = volume.halfDepth
+        var remainingClear: [SIMD2<Float>] = [
+            SIMD2<Float>(-hw, -hd),
+            SIMD2<Float>( hw, -hd),
+            SIMD2<Float>( hw,  hd),
+            SIMD2<Float>(-hw,  hd)
+        ]
+        var blockedPolys: [[SIMD2<Float>]] = []
+
+        for wall in walls {
+            guard remainingClear.count >= 3 else { break }
+            let nx = simd_dot(wall.normal, volume.axisX)
+            let nz = simd_dot(wall.normal, volume.axisZ)
+            let len = hypotf(nx, nz)
+            guard len > 1e-5 else { continue }
+            let n2 = SIMD2<Float>(nx / len, nz / len)
+            let dBase = simd_dot(volume.basePosition - wall.center, wall.normal) / len
+
+            let nextClear = clipPolygon(remainingClear, normal: n2, offset: dBase)
+            let wallBlocked = clipPolygon(remainingClear, normal: -n2, offset: -dBase)
+            if wallBlocked.count >= 3, polygonArea(wallBlocked) > 1e-6 {
+                blockedPolys.append(wallBlocked)
+            }
+            remainingClear = nextClear
+        }
+
+        return DesignFootprintSplit(clearPolygon: remainingClear, blockedPolygons: blockedPolys)
+    }
+
+    /// Sutherland–Hodgman half-plane clip keeping points with `dot(normal, p) + offset >= 0`.
+    static func clipPolygon(
+        _ polygon: [SIMD2<Float>],
+        normal: SIMD2<Float>,
+        offset: Float
+    ) -> [SIMD2<Float>] {
+        guard !polygon.isEmpty else { return [] }
+        var output: [SIMD2<Float>] = []
+        output.reserveCapacity(polygon.count + 1)
+
+        let eps: Float = 1e-6
+        for i in 0..<polygon.count {
+            let a = polygon[i]
+            let b = polygon[(i + 1) % polygon.count]
+            let da = simd_dot(normal, a) + offset
+            let db = simd_dot(normal, b) + offset
+            let aInside = da >= -eps
+            let bInside = db >= -eps
+
+            if aInside {
+                output.append(a)
+                if !bInside {
+                    let denom = da - db
+                    if abs(denom) > 1e-7 {
+                        let t = min(max(da / denom, 0), 1)
+                        output.append(a + (b - a) * t)
+                    }
+                }
+            } else if bInside {
+                let denom = da - db
+                if abs(denom) > 1e-7 {
+                    let t = min(max(da / denom, 0), 1)
+                    output.append(a + (b - a) * t)
+                }
+            }
+        }
+
+        // Remove near-duplicate consecutive vertices
+        var cleaned: [SIMD2<Float>] = []
+        for p in output {
+            if let last = cleaned.last, simd_distance(last, p) < 1e-5 { continue }
+            cleaned.append(p)
+        }
+        if cleaned.count >= 2, simd_distance(cleaned[0], cleaned[cleaned.count - 1]) < 1e-5 {
+            cleaned.removeLast()
+        }
+        return cleaned.count >= 3 ? cleaned : []
+    }
+
+    static func polygonArea(_ polygon: [SIMD2<Float>]) -> Float {
+        guard polygon.count >= 3 else { return 0 }
+        var sum: Float = 0
+        for i in 0..<polygon.count {
+            let a = polygon[i]
+            let b = polygon[(i + 1) % polygon.count]
+            sum += a.x * b.y - b.x * a.y
+        }
+        return abs(sum) * 0.5
+    }
+}

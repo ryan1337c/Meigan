@@ -192,7 +192,7 @@ struct ARMeasurementView: View {
                             trackingGuideMessage: $trackingGuideMessage,
                             trackingGuideKind: $trackingGuideKind,
                             identifyDetections: $identifyDetections,
-                            designDimensions: designState.validatedDimensions(), designSceneStatus: $designState.sceneStatus
+                            designInput: designState.sceneInput(), designSceneStatus: $designState.sceneStatus
                         )
                         .id(arSessionResetID)
                     } else {
@@ -206,7 +206,7 @@ struct ARMeasurementView: View {
                     OverlaysView(
                         isCoachingActive: isCoachingActive,
                         isRelocalizing: isRelocalizing,
-                        hasValidTarget: hasValidTarget,
+                        hasValidTarget: overlayHasValidTarget,
                         selectedFeature: selectedFeature,
                         flattenSegmentCount: flattenSegmentCount,
                         flattenRelocationActive: flattenRelocationActive,
@@ -221,7 +221,7 @@ struct ARMeasurementView: View {
                         isGuest: appSession.isGuest,
                         hasPinnedPoints: hasPinnedMeasurementPoints,
                         lockedFeatures: lockedFeatures,
-                        canPlaceDesignItem: canPlaceDesignItem, designGuideText: designGuideText,
+                        canPlaceDesignItem: canPlaceDesignItem, isDesignPlacementBlocked: isDesignPlacementBlocked, designGuideText: designGuideText,
                         onBack: { dismiss() },
                         onStartScan: {
                             flattenScanToken += 1

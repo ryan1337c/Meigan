@@ -106,8 +106,24 @@ nonisolated struct DesignItem: Identifiable, Equatable, Sendable {
         return (normal.y / len) >= minHorizontalNormalY
     }
 
-    /// Yaw around world `+Y` that faces the item's front (`+Z`) toward the camera on the horizontal plane,
-    /// so Width (`+X`) runs left–right from the viewer's perspective.
+    /// Yaw around world `+Y` that aligns the item's top/bottom (front/back) edges parallel to the
+    /// device screen's top and bottom edges, using the screen's world-space right (`+X`) axis
+    /// (from `ARCamera.viewMatrix(for: interfaceOrientation)`).
+    /// Stays non-degenerate across all pitch angles from horizon (0°) to straight down (-90°)
+    /// in both portrait and landscape; holds `fallbackYaw` only if screen-right is nearly vertical.
+    static func previewYawAlignedToScreen(
+        screenRightWorld: SIMD3<Float>,
+        fallbackYaw: Float = 0
+    ) -> Float {
+        let rx = screenRightWorld.x
+        let rz = screenRightWorld.z
+        let horizLen = hypotf(rx, rz)
+        guard horizLen.isFinite, horizLen >= 0.08 else { return fallbackYaw }
+        // Local +X = (cos(yaw), 0, -sin(yaw)) => cos(yaw) = rx/len, sin(yaw) = -rz/len
+        return atan2f(-rz, rx)
+    }
+
+    /// Fallback yaw from camera and target world positions when no camera transform is available.
     static func previewYawFacingCamera(
         cameraPosition: SIMD3<Float>,
         targetPosition: SIMD3<Float>

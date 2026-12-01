@@ -56,6 +56,36 @@ struct DesignItemTests {
         #expect(abs(abs(yawFromNegZ) - Float.pi) < 1e-4)
     }
 
+    @Test func previewYawAlignedToScreenMatchesDeviceOrientationAndHoldsFallbackWhenVertical() {
+        // Screen right along +X (facing -Z) -> yaw = 0 (local +X = +X, front +Z = +Z)
+        let facingNegZ = DesignItem.previewYawAlignedToScreen(
+            screenRightWorld: SIMD3<Float>(1, 0, 0),
+            fallbackYaw: 1.2
+        )
+        #expect(abs(facingNegZ) < 1e-4)
+
+        // Screen right along -Z (facing -X) -> yaw = +π/2 (local +X = -Z, front +Z = +X)
+        let facingNegX = DesignItem.previewYawAlignedToScreen(
+            screenRightWorld: SIMD3<Float>(0, 0, -1),
+            fallbackYaw: 1.2
+        )
+        #expect(abs(facingNegX - Float.pi / 2) < 1e-4)
+
+        // Screen right along -X (facing +Z) -> yaw = ±π
+        let facingPosZ = DesignItem.previewYawAlignedToScreen(
+            screenRightWorld: SIMD3<Float>(-1, 0, 0),
+            fallbackYaw: 1.2
+        )
+        #expect(abs(abs(facingPosZ) - Float.pi) < 1e-4)
+
+        // Degenerate vertical screen right -> holds fallbackYaw
+        let vertical = DesignItem.previewYawAlignedToScreen(
+            screenRightWorld: SIMD3<Float>(0.01, 0.999, 0.01),
+            fallbackYaw: 1.2
+        )
+        #expect(abs(vertical - 1.2) < 1e-4)
+    }
+
     @Test func previewYawReturnsZeroWhenCameraDirectlyAboveTarget() {
         let yaw = DesignItem.previewYawFacingCamera(
             cameraPosition: SIMD3<Float>(1, 2, 3),

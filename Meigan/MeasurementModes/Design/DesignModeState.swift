@@ -12,10 +12,18 @@ import Foundation
 nonisolated struct DesignSceneStatus: Equatable, Sendable {
     var placedItemCount: Int = 0
     var hasValidSurface: Bool = false
+    var isValidPlacement: Bool = true
 
     var isAtLimit: Bool {
         placedItemCount >= DesignSession.defaultMaxCount
     }
+}
+
+/// SwiftUI-to-coordinator input for Design Mode, passed through `ARSceneView` as one value.
+nonisolated struct DesignSceneInput: Equatable, Sendable {
+    var dimensions: DesignDimensions?
+    /// Hides only the live ghost preview; placement logic and placed items are unaffected.
+    var isPreviewHidden: Bool = false
 }
 
 nonisolated struct DesignModeState: Equatable, Sendable {
@@ -27,6 +35,8 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     var selectedAxis: DesignAxis = .width
     /// Live scene status published from `ARSceneView.Coordinator`.
     var sceneStatus = DesignSceneStatus()
+    /// When true the ghost preview is hidden. Not persisted; reset when leaving Design Mode.
+    var isPreviewHidden: Bool = false
     private var hasSeededInitialUnit: Bool
 
     init(initialUnit: DesignInputUnit = .centimeters, isSeeded: Bool = false) {
@@ -48,6 +58,15 @@ nonisolated struct DesignModeState: Equatable, Sendable {
 
     func canPlace(locale: Locale = .current) -> Bool {
         validatedDimensions(locale: locale) != nil
+    }
+
+    func sceneInput(locale: Locale = .current) -> DesignSceneInput {
+        DesignSceneInput(dimensions: validatedDimensions(locale: locale), isPreviewHidden: isPreviewHidden)
+    }
+
+    /// True when the current live preview passes scene and placed-item fit checks.
+    var isValidPlacement: Bool {
+        sceneStatus.isValidPlacement
     }
 
     // MARK: - Keypad focus

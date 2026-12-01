@@ -23,7 +23,7 @@ extension ARMeasurementView {
         designState.seedInitialUnitIfNeeded(from: unit)
     }
 
-    var canPlaceDesignItem: Bool {
+    private var hasDesignPlacementPrerequisites: Bool {
         let noTrackingGuide = trackingGuideMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return designState.canPlace()
             && designState.sceneStatus.hasValidSurface
@@ -32,11 +32,30 @@ extension ARMeasurementView {
             && !isFlattenScanActive
     }
 
+    /// Hide preview is a view mode: no crosshair, no placing, no aiming hints.
+    private var isDesignViewOnly: Bool {
+        designState.isPreviewHidden
+    }
+
+    /// Target flag for the HUD; false in Design view mode so the crosshair dot hides.
+    /// (`isPreviewHidden` resets when leaving Design, so other modes are unaffected.)
+    var overlayHasValidTarget: Bool {
+        hasValidTarget && !isDesignViewOnly
+    }
+
+    var canPlaceDesignItem: Bool {
+        hasDesignPlacementPrerequisites && designState.isValidPlacement && !isDesignViewOnly
+    }
+
+    var isDesignPlacementBlocked: Bool {
+        hasDesignPlacementPrerequisites && !designState.isValidPlacement && !isDesignViewOnly
+    }
+
     var designGuideText: String {
         if designState.sceneStatus.isAtLimit {
-            return "Maximum of \(DesignSession.defaultMaxCount) items placed — tap Clear to start over"
+            return "Maximum of \(DesignSession.defaultMaxCount) items placed — tap Clear All to start over"
         }
-        if designState.canPlace(), hasValidTarget, !designState.sceneStatus.hasValidSurface {
+        if !isDesignViewOnly, designState.canPlace(), hasValidTarget, !designState.sceneStatus.hasValidSurface {
             return "Aim at a flat horizontal surface"
         }
         return ""

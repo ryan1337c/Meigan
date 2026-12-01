@@ -2,8 +2,9 @@
 //  DesignItemRenderer.swift
 //  Meigan
 //
-//  RealityKit renderer for Design Mode: live ghost preview, placed Design Items,
-//  billboarded W/D/H edge labels, and the Pass 2b `.normal`/`.invalidFit` visual-state hook.
+//  RealityKit renderer for Design Mode: live ghost preview (valid sky-blue, whole coral-red
+//  dashed, or wall-plane blue/red split with centered prohibition icon), placed Design Items,
+//  and billboarded W/D/H edge labels.
 //
 
 import Foundation
@@ -11,21 +12,15 @@ import RealityKit
 import UIKit
 import simd
 
-/// Visual fit state for a rendered Design Item (Pass 2 always uses `.normal`; Pass 2b toggles `.invalidFit`).
-nonisolated enum DesignItemVisualState: Equatable, Sendable {
-    case normal
-    case invalidFit
-}
-
 /// Manages RealityKit entities for the live Design preview and all placed Design Items.
 @MainActor
 final class DesignItemRenderer {
     private enum Style {
         static let normalFillColor = UIColor(red: 0.35, green: 0.72, blue: 0.98, alpha: 0.24)
         static let normalEdgeColor = UIColor(red: 0.48, green: 0.84, blue: 1.0, alpha: 0.96)
-        static let invalidFillColor = UIColor(red: 0.35, green: 0.72, blue: 0.98, alpha: 0.10)
-        static let invalidEdgeColor = UIColor(red: 0.48, green: 0.84, blue: 1.0, alpha: 0.38)
-        static let prohibitionColor = UIColor(white: 1.0, alpha: 0.72)
+        static let coralFillColor = UIColor(red: 1.0, green: 0.42, blue: 0.38, alpha: 0.28)
+        static let coralEdgeColor = UIColor(red: 1.0, green: 0.36, blue: 0.32, alpha: 0.96)
+        static let prohibitionColor = UIColor(white: 1.0, alpha: 0.88)
 
         static let maxEdgeThicknessMeters: Float = 0.004
         static let minEdgeThicknessMeters: Float = 0.0012
@@ -38,28 +33,42 @@ final class DesignItemRenderer {
         let fill: ModelEntity
         let edges: [ModelEntity]
         let prohibitionIcon: Entity
-        var visualState: DesignItemVisualState = .normal
     }
 
     private struct PlacedEntry {
         let item: DesignItem
-        var visual: RenderedItem
+        let visual: RenderedItem
         var labelEntities: [Entity]
     }
 
     private let unitBoxMesh: MeshResource
     private let prohibitionMesh: MeshResource?
+    private let normalFillMaterial: UnlitMaterial
+    private let normalEdgeMaterial: UnlitMaterial
+    private let coralFillMaterial: UnlitMaterial
+    private let coralEdgeMaterial: UnlitMaterial
+    private let prohibitionMaterial: UnlitMaterial
+
     private let rootAnchor: AnchorEntity
     private let placedContainer: Entity
     private let labelsContainer: Entity
 
-    private var previewItem: RenderedItem
+    private let previewItem: RenderedItem
+    private let previewSplitRenderer: DesignPreviewSplitRenderer
     private var lastPreviewDimensions: DesignDimensions?
+    private var lastPreviewUsingCoralFill = false
     private var placedEntries: [PlacedEntry] = []
+    /// User toggle: hides the whole preview root (fill, edges, split pieces, prohibition icon).
+    private(set) var isPreviewHidden = false
 
     init(in arView: ARView) {
-        self.unitBoxMesh = MeshResource.generateBox(size: SIMD3<Float>(repeating: 1))
-        self.prohibitionMesh = Self.generateProhibitionIconMesh(radius: 1.0, strokeWidth: 0.16)
+        let unitBox = MeshResource.generateBox(size: SIMD3<Float>(repeating: 1))
+        let iconMesh = Self.generateProhibitionIconMesh(radius: 1.0, strokeWidth: 0.16)
+        let skyFill = Self.makeTranslucentMaterial(tint: Style.normalFillColor)
+        let skyEdge = Self.makeTranslucentMaterial(tint: Style.normalEdgeColor)
+        let redFill = Self.makeTranslucentMaterial(tint: Style.coralFillColor)
+        let redEdge = Self.makeTranslucentMaterial(tint: Style.coralEdgeColor)
+        let iconMat = Self.makeProhibitionMaterial()
 
         let anchor = AnchorEntity(world: .zero)
         let placed = Entity()
@@ -68,69 +77,142 @@ final class DesignItemRenderer {
         anchor.addChild(labels)
 
         let preview = Self.makeItemVisual(
-            unitBoxMesh: unitBoxMesh,
-            prohibitionMesh: prohibitionMesh,
-            visualState: .normal
+            unitBoxMesh: unitBox,
+            prohibitionMesh: iconMesh,
+            fillMaterial: skyFill,
+            edgeMaterial: skyEdge,
+            prohibitionMaterial: iconMat
         )
+        let splitRenderer = DesignPreviewSplitRenderer(
+            unitBoxMesh: unitBox,
+            skyBlueFillMaterial: skyFill,
+            skyBlueEdgeMaterial: skyEdge,
+            coralFillMaterial: redFill,
+            coralEdgeMaterial: redEdge
+        )
+        preview.root.addChild(splitRenderer.root)
         preview.root.isEnabled = false
         anchor.addChild(preview.root)
 
         arView.scene.addAnchor(anchor)
 
+        self.unitBoxMesh = unitBox
+        self.prohibitionMesh = iconMesh
+        self.normalFillMaterial = skyFill
+        self.normalEdgeMaterial = skyEdge
+        self.coralFillMaterial = redFill
+        self.coralEdgeMaterial = redEdge
+        self.prohibitionMaterial = iconMat
         self.rootAnchor = anchor
         self.placedContainer = placed
         self.labelsContainer = labels
         self.previewItem = preview
+        self.previewSplitRenderer = splitRenderer
     }
 
     // MARK: - Live preview
 
     func updatePreview(
-        dimensions: DesignDimensions,
-        basePosition: SIMD3<Float>,
-        yaw: Float,
-        visualState: DesignItemVisualState = .normal,
+        volume: DesignPlacementVolume,
+        fitResult: DesignFitResult,
         cameraWorld: SIMD3<Float>,
         cameraUp: SIMD3<Float>
     ) {
+        let dimensions = volume.dimensions
         if lastPreviewDimensions != dimensions {
             Self.applyDimensions(dimensions, to: previewItem)
             lastPreviewDimensions = dimensions
         }
-        if previewItem.visualState != visualState {
-            Self.applyVisualState(visualState, to: &previewItem)
-        }
-        previewItem.root.position = basePosition
-        previewItem.root.orientation = simd_quatf(angle: yaw, axis: SIMD3<Float>(0, 1, 0))
-        previewItem.root.isEnabled = true
 
-        if visualState == .invalidFit {
-            let centerWorld = basePosition + SIMD3<Float>(0, Float(dimensions.heightMeters) * 0.5, 0)
-            Self.billboardProhibitionIcon(
-                previewItem.prohibitionIcon,
-                atWorldPosition: centerWorld,
-                parentYaw: yaw,
-                cameraWorld: cameraWorld,
-                cameraUp: cameraUp
-            )
+        previewItem.root.position = volume.basePosition
+        previewItem.root.orientation = simd_quatf(angle: volume.yaw, axis: SIMD3<Float>(0, 1, 0))
+        previewItem.root.isEnabled = !isPreviewHidden
+
+        switch fitResult {
+        case .valid:
+            setPreviewFillMaterial(coral: false)
+            previewItem.fill.isEnabled = true
+            setEdgesEnabled(true, on: previewItem)
+            previewSplitRenderer.hide()
+            previewItem.prohibitionIcon.isEnabled = false
+
+        case .blockedWhole:
+            applyWholeBlockedPreview(dimensions: dimensions, volume: volume, cameraWorld: cameraWorld, cameraUp: cameraUp)
+
+        case .blockedByWalls(let walls):
+            if previewSplitRenderer.showWallSplit(volume: volume, walls: walls) {
+                previewItem.fill.isEnabled = false
+                setEdgesEnabled(false, on: previewItem)
+                showProhibitionIcon(volume: volume, cameraWorld: cameraWorld, cameraUp: cameraUp)
+            } else {
+                applyWholeBlockedPreview(dimensions: dimensions, volume: volume, cameraWorld: cameraWorld, cameraUp: cameraUp)
+            }
+        }
+    }
+
+    /// Toggles preview visibility without rebuilding; `updatePreview` keeps state current while hidden.
+    func setPreviewHidden(_ hidden: Bool) {
+        guard hidden != isPreviewHidden else { return }
+        isPreviewHidden = hidden
+        if hidden {
+            previewItem.root.isEnabled = false
         }
     }
 
     func hidePreview() {
         previewItem.root.isEnabled = false
+        previewSplitRenderer.hide()
+    }
+
+    private func applyWholeBlockedPreview(
+        dimensions: DesignDimensions,
+        volume: DesignPlacementVolume,
+        cameraWorld: SIMD3<Float>,
+        cameraUp: SIMD3<Float>
+    ) {
+        setPreviewFillMaterial(coral: true)
+        previewItem.fill.isEnabled = true
+        setEdgesEnabled(false, on: previewItem)
+        previewSplitRenderer.showWholeBlockedEdges(dimensions: dimensions)
+        showProhibitionIcon(volume: volume, cameraWorld: cameraWorld, cameraUp: cameraUp)
+    }
+
+    private func setPreviewFillMaterial(coral: Bool) {
+        guard coral != lastPreviewUsingCoralFill else { return }
+        lastPreviewUsingCoralFill = coral
+        previewItem.fill.model?.materials = [coral ? coralFillMaterial : normalFillMaterial]
+    }
+
+    private func setEdgesEnabled(_ enabled: Bool, on visual: RenderedItem) {
+        for edge in visual.edges {
+            edge.isEnabled = enabled
+        }
+    }
+
+    private func showProhibitionIcon(
+        volume: DesignPlacementVolume,
+        cameraWorld: SIMD3<Float>,
+        cameraUp: SIMD3<Float>
+    ) {
+        previewItem.prohibitionIcon.isEnabled = true
+        Self.billboardProhibitionIcon(
+            previewItem.prohibitionIcon,
+            atWorldPosition: volume.center,
+            parentYaw: volume.yaw,
+            cameraWorld: cameraWorld,
+            cameraUp: cameraUp
+        )
     }
 
     // MARK: - Placed items
 
-    func addPlacedItem(
-        _ item: DesignItem,
-        unit: MeasurementUnit,
-        visualState: DesignItemVisualState = .normal
-    ) {
+    func addPlacedItem(_ item: DesignItem, unit: MeasurementUnit) {
         let visual = Self.makeItemVisual(
             unitBoxMesh: unitBoxMesh,
             prohibitionMesh: prohibitionMesh,
-            visualState: visualState
+            fillMaterial: normalFillMaterial,
+            edgeMaterial: normalEdgeMaterial,
+            prohibitionMaterial: prohibitionMaterial
         )
         Self.applyDimensions(item.dimensions, to: visual)
         visual.root.position = item.basePosition
@@ -144,13 +226,6 @@ final class DesignItemRenderer {
         }
 
         placedEntries.append(PlacedEntry(item: item, visual: visual, labelEntities: labels))
-    }
-
-    /// Pass 2b hook: updates a placed item's `.normal` / `.invalidFit` visual state in place.
-    func setVisualState(_ visualState: DesignItemVisualState, for itemID: UUID) {
-        guard let idx = placedEntries.firstIndex(where: { $0.item.id == itemID }) else { return }
-        guard placedEntries[idx].visual.visualState != visualState else { return }
-        Self.applyVisualState(visualState, to: &placedEntries[idx].visual)
     }
 
     /// Rebuilds all placed edge label meshes when Settings' `MeasurementUnit` changes.
@@ -167,7 +242,7 @@ final class DesignItemRenderer {
         }
     }
 
-    /// Billboards every placed item's 3 edge labels (and prohibition icon if `.invalidFit`).
+    /// Billboards every placed item's 3 edge labels.
     func updatePlacedBillboards(cameraWorld: SIMD3<Float>, cameraUp: SIMD3<Float>) {
         guard !placedEntries.isEmpty else { return }
         for entry in placedEntries {
@@ -193,15 +268,6 @@ final class DesignItemRenderer {
                     cameraUpWorld: cameraUp
                 )
             }
-            if entry.visual.visualState == .invalidFit {
-                Self.billboardProhibitionIcon(
-                    entry.visual.prohibitionIcon,
-                    atWorldPosition: entry.item.centerPosition,
-                    parentYaw: entry.item.yaw,
-                    cameraWorld: cameraWorld,
-                    cameraUp: cameraUp
-                )
-            }
         }
     }
 
@@ -216,21 +282,13 @@ final class DesignItemRenderer {
         placedEntries.removeAll()
     }
 
-    // MARK: - Item geometry & materials
+    // MARK: - Geometry & materials
 
     private static func makeTranslucentMaterial(tint: UIColor) -> UnlitMaterial {
         var mat = UnlitMaterial()
         mat.color = .init(tint: tint)
         mat.blending = .transparent(opacity: .init(floatLiteral: 1.0))
         return mat
-    }
-
-    private static func makeFillMaterial(for state: DesignItemVisualState) -> UnlitMaterial {
-        makeTranslucentMaterial(tint: state == .normal ? Style.normalFillColor : Style.invalidFillColor)
-    }
-
-    private static func makeEdgeMaterial(for state: DesignItemVisualState) -> UnlitMaterial {
-        makeTranslucentMaterial(tint: state == .normal ? Style.normalEdgeColor : Style.invalidEdgeColor)
     }
 
     private static func makeProhibitionMaterial() -> UnlitMaterial {
@@ -244,46 +302,31 @@ final class DesignItemRenderer {
     private static func makeItemVisual(
         unitBoxMesh: MeshResource,
         prohibitionMesh: MeshResource?,
-        visualState: DesignItemVisualState
+        fillMaterial: UnlitMaterial,
+        edgeMaterial: UnlitMaterial,
+        prohibitionMaterial: UnlitMaterial
     ) -> RenderedItem {
         let root = Entity()
-        let fill = ModelEntity(mesh: unitBoxMesh, materials: [makeFillMaterial(for: visualState)])
+        let fill = ModelEntity(mesh: unitBoxMesh, materials: [fillMaterial])
         root.addChild(fill)
 
-        let edgeMat = makeEdgeMaterial(for: visualState)
         var edges: [ModelEntity] = []
         edges.reserveCapacity(12)
         for _ in 0..<12 {
-            let edge = ModelEntity(mesh: unitBoxMesh, materials: [edgeMat])
+            let edge = ModelEntity(mesh: unitBoxMesh, materials: [edgeMaterial])
             root.addChild(edge)
             edges.append(edge)
         }
 
         let iconRoot = Entity()
         if let prohibitionMesh {
-            let iconModel = ModelEntity(mesh: prohibitionMesh, materials: [makeProhibitionMaterial()])
+            let iconModel = ModelEntity(mesh: prohibitionMesh, materials: [prohibitionMaterial])
             iconRoot.addChild(iconModel)
         }
-        iconRoot.isEnabled = (visualState == .invalidFit)
+        iconRoot.isEnabled = false
         root.addChild(iconRoot)
 
-        return RenderedItem(
-            root: root,
-            fill: fill,
-            edges: edges,
-            prohibitionIcon: iconRoot,
-            visualState: visualState
-        )
-    }
-
-    private static func applyVisualState(_ state: DesignItemVisualState, to visual: inout RenderedItem) {
-        visual.visualState = state
-        visual.fill.model?.materials = [makeFillMaterial(for: state)]
-        let edgeMat = makeEdgeMaterial(for: state)
-        for edge in visual.edges {
-            edge.model?.materials = [edgeMat]
-        }
-        visual.prohibitionIcon.isEnabled = (state == .invalidFit)
+        return RenderedItem(root: root, fill: fill, edges: edges, prohibitionIcon: iconRoot)
     }
 
     /// Positions and scales the fill box, 12 edges, and centered prohibition icon for `dimensions`
@@ -302,40 +345,27 @@ final class DesignItemRenderer {
         let minDim = min(w, min(d, h))
         let t = min(Style.maxEdgeThicknessMeters, max(Style.minEdgeThicknessMeters, minDim * 0.12))
 
-        // 4 X-axis edges (width)
         let xScale = SIMD3<Float>(w + t, t, t)
         let xPositions: [SIMD3<Float>] = [
-            SIMD3<Float>(0, 0, halfD),
-            SIMD3<Float>(0, 0, -halfD),
-            SIMD3<Float>(0, h, halfD),
-            SIMD3<Float>(0, h, -halfD)
+            SIMD3<Float>(0, 0, halfD), SIMD3<Float>(0, 0, -halfD),
+            SIMD3<Float>(0, h, halfD), SIMD3<Float>(0, h, -halfD)
         ]
-
-        // 4 Z-axis edges (depth)
         let zScale = SIMD3<Float>(t, t, d + t)
         let zPositions: [SIMD3<Float>] = [
-            SIMD3<Float>(-halfW, 0, 0),
-            SIMD3<Float>(halfW, 0, 0),
-            SIMD3<Float>(-halfW, h, 0),
-            SIMD3<Float>(halfW, h, 0)
+            SIMD3<Float>(-halfW, 0, 0), SIMD3<Float>(halfW, 0, 0),
+            SIMD3<Float>(-halfW, h, 0), SIMD3<Float>(halfW, h, 0)
         ]
-
-        // 4 Y-axis edges (height)
         let yScale = SIMD3<Float>(t, h + t, t)
         let yPositions: [SIMD3<Float>] = [
-            SIMD3<Float>(-halfW, halfH, halfD),
-            SIMD3<Float>(halfW, halfH, halfD),
-            SIMD3<Float>(-halfW, halfH, -halfD),
-            SIMD3<Float>(halfW, halfH, -halfD)
+            SIMD3<Float>(-halfW, halfH, halfD), SIMD3<Float>(halfW, halfH, halfD),
+            SIMD3<Float>(-halfW, halfH, -halfD), SIMD3<Float>(halfW, halfH, -halfD)
         ]
 
         for i in 0..<4 {
             visual.edges[i].position = xPositions[i]
             visual.edges[i].scale = xScale
-
             visual.edges[4 + i].position = zPositions[i]
             visual.edges[4 + i].scale = zScale
-
             visual.edges[8 + i].position = yPositions[i]
             visual.edges[8 + i].scale = yScale
         }
@@ -367,18 +397,14 @@ final class DesignItemRenderer {
         guard len > 1e-5 else { return }
         let zAxis = toCam / len
         var xAxis = simd_cross(cameraUp, zAxis)
-        if simd_length(xAxis) < 1e-5 {
-            xAxis = SIMD3<Float>(1, 0, 0)
-        } else {
-            xAxis = simd_normalize(xAxis)
-        }
+        xAxis = simd_length(xAxis) < 1e-5 ? SIMD3<Float>(1, 0, 0) : simd_normalize(xAxis)
         let yAxis = simd_normalize(simd_cross(zAxis, xAxis))
         let worldRot = simd_quatf(simd_float3x3(columns: (xAxis, yAxis, zAxis)))
         let parentRot = simd_quatf(angle: parentYaw, axis: SIMD3<Float>(0, 1, 0))
         icon.orientation = simd_mul(simd_inverse(parentRot), worldRot)
     }
 
-    /// Flat circle-slash mesh in the local XY plane (unit radius), used when `.invalidFit` is active.
+    /// Flat circle-slash mesh in local XY (unit radius, CCW facing `+Z`).
     private static func generateProhibitionIconMesh(radius: Float, strokeWidth: Float, segments: Int = 36) -> MeshResource? {
         let outerR = radius
         let innerR = max(0.05, radius - strokeWidth)
@@ -400,7 +426,6 @@ final class DesignItemRenderer {
             indices.append(contentsOf: [o0, o1, i0, i0, o1, i1])
         }
 
-        // Diagonal slash across the circle at -45° (CCW winding facing +Z)
         let halfLen = innerR + strokeWidth * 0.35
         let halfW = strokeWidth * 0.5
         let dir = simd_normalize(SIMD3<Float>(1, -1, 0))

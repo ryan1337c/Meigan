@@ -60,12 +60,16 @@ struct DesignModeOverlay: View {
             ZStack {
                 panelLayer
                 dockLayer(in: proxy.size)
+                previewToggleLayer
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.88), value: state.activeAxis)
         .animation(reduceMotion ? nil : DesignDimensionsPanel.panelAnimation, value: state.isPanelExpanded)
-        .onDisappear { state.endEditing() }
+        .onDisappear {
+            state.endEditing()
+            state.isPreviewHidden = false
+        }
     }
 
     // MARK: - Panel
@@ -101,6 +105,18 @@ struct DesignModeOverlay: View {
                 .padding(.leading, Self.edgePadding)
                 .padding(.bottom, footerHeight + Self.compactActionRowHeight)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        }
+    }
+
+    // MARK: - Preview toggle
+
+    /// iPhone landscape: the side keypad covers the top-trailing corner, so hide the toggle while typing.
+    @ViewBuilder
+    private var previewToggleLayer: some View {
+        if !(layout == .compactLandscape && isEditing) {
+            DesignPreviewToggleButton(isPreviewHidden: $state.isPreviewHidden)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .transition(.opacity)
         }
     }
 

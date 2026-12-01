@@ -32,6 +32,7 @@ struct OverlaysView: View {
     let hasPinnedPoints: Bool
     let lockedFeatures: Set<ARFooterFeature>
     let canPlaceDesignItem: Bool
+    let isDesignPlacementBlocked: Bool
     let designGuideText: String
     let onBack: () -> Void
     let onStartScan: () -> Void
@@ -119,6 +120,7 @@ struct OverlaysView: View {
         ZStack {
             if !isCoachingActive {
                 if selectedFeature != .identify,
+                   !(selectedFeature == .design && isDesignPlacementBlocked),
                    hasValidTarget, !trackingGuideActive, !isFlattenScanActive {
                     Circle()
                         .fill(Color.white)
@@ -148,7 +150,7 @@ struct OverlaysView: View {
                         Button {
                             onClearMarks()
                         } label: {
-                            Text("Clear")
+                            Text("Clear All")
                                 .font(.callout.weight(.semibold))
                                 .foregroundStyle(hasPinnedPoints ? Color.white : Color.white.opacity(0.4))
                                 .animation(.easeInOut(duration: 0.28), value: hasPinnedPoints)
@@ -316,6 +318,24 @@ struct OverlaysView: View {
         .disabled(!canPlaceDesignItem)
         .opacity(canPlaceDesignItem ? 1 : 0.55)
         .accessibilityLabel("Place")
+        .overlay(alignment: usesSideActionLayout ? .bottom : .top) {
+            if isDesignPlacementBlocked {
+                Text("Doesn't fit here")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(
+                        Capsule()
+                            .fill(Color(red: 0.92, green: 0.28, blue: 0.25).opacity(0.9))
+                    )
+                    .fixedSize()
+                    .offset(y: usesSideActionLayout ? 36 : -36)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.16), value: isDesignPlacementBlocked)
     }
 
     private var screenshotButton: some View {

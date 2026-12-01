@@ -54,7 +54,7 @@ struct ARSceneView: UIViewRepresentable {
     @Binding var trackingGuideMessage: String
     @Binding var trackingGuideKind: PlacementBannerKind
     @Binding var identifyDetections: [IdentifyDetection]
-    var designDimensions: DesignDimensions?
+    var designInput: DesignSceneInput
     @Binding var designSceneStatus: DesignSceneStatus
 
     class Coordinator: NSObject, ARCoachingOverlayViewDelegate, ARSessionDelegate {
@@ -447,7 +447,7 @@ struct ARSceneView: UIViewRepresentable {
         context.coordinator.appliedIdentifyDetections = identifyDetections
         context.coordinator.appliedTrackingGuideShowThreshold = trackingGuideShowThreshold
         context.coordinator.syncMeasurementModeFromSwiftUI(measurementModeRaw)
-        context.coordinator.syncDesignDimensionsFromSwiftUI(designDimensions)
+        context.coordinator.syncDesignInputFromSwiftUI(designInput)
         context.coordinator.syncPlaceAndClearTokensIfNeeded(placeToken: placeMarkToken, clearToken: clearMarksToken)
         context.coordinator.syncScreenshotTokenIfNeeded(token: screenshotToken)
         context.coordinator.syncFlattenScanTokenIfNeeded(token: flattenScanToken)
@@ -493,6 +493,6 @@ struct ARSceneView: UIViewRepresentable {
         trackingGuideMessage: .constant(""),
         trackingGuideKind: .constant(.instruction),
         identifyDetections: .constant([]),
-        designDimensions: nil, designSceneStatus: .constant(DesignSceneStatus())
+        designInput: DesignSceneInput(), designSceneStatus: .constant(DesignSceneStatus())
     )
 }
