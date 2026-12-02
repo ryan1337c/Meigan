@@ -42,6 +42,15 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
         guard let host else { return }
         let state = host.designCoordinatorState
         let isHorizontal = host.hasHorizontalDesignSurface
+
+        // Selection mode hides both the reticle ring and the live ghost preview.
+        if state.selectionController.isSelected {
+            host.ringEntity?.isEnabled = false
+            state.renderer?.hidePreview()
+            host.publishDesignSceneStatus(hasValidSurface: isHorizontal, isValidPlacement: true)
+            return
+        }
+
         // View mode: with the preview hidden the reticle ring is hidden too; fit state keeps updating
         // below so everything is correct the moment the preview is shown again.
         if state.renderer?.isPreviewHidden == true {
@@ -78,8 +87,13 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
         }
         state.lastPreviewYaw = yaw
 
+        let basePosition = Self.snappedDesignBase(from: reticleWorld, in: frame)
+        if let suppression = state.previewSuppression,
+           DesignPreviewPolicy.shouldReshowPreview(reticleWorld: basePosition, suppression: suppression) {
+            state.previewSuppression = nil
+        }
         let volume = DesignPlacementVolume(
-            basePosition: reticleWorld,
+            basePosition: basePosition,
             yaw: yaw,
             dimensions: dimensions
         )
@@ -102,18 +116,24 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
         if !fitResult.isValid {
             host.ringEntity?.isEnabled = false
         }
-        renderer.updatePreview(
-            volume: volume,
-            fitResult: fitResult,
-            cameraWorld: camWorld,
-            cameraUp: camUp
-        )
+        if state.previewSuppression != nil {
+            // Keep fit state current, but do not stack the ghost on the just-placed box.
+            renderer.hidePreview()
+        } else {
+            renderer.updatePreview(
+                volume: volume,
+                fitResult: fitResult,
+                cameraWorld: camWorld,
+                cameraUp: camUp
+            )
+        }
         host.publishDesignSceneStatus(hasValidSurface: true, isValidPlacement: fitResult.isValid)
     }
 
     func placeMark(at reticleWorld: SIMD3<Float>) {
         guard let host else { return }
         let state = host.designCoordinatorState
+        guard !state.selectionController.isSelected else { return }
         guard let dimensions = state.appliedDimensions,
               state.session.canPlace,
               let normal = host.latestReticleSurfaceNormal,
@@ -121,15 +141,16 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
               state.fitHysteresis.committedResult.isValid
         else { return }
 
+        let frame = host.arView?.session.currentFrame
+        let basePosition = Self.snappedDesignBase(from: reticleWorld, in: frame)
         let volume = DesignPlacementVolume(
-            basePosition: reticleWorld,
+            basePosition: basePosition,
             yaw: state.lastPreviewYaw,
             dimensions: dimensions
         )
 
         // If pose or dimensions moved since the last throttled check, verify synchronously before committing.
-        if state.lastEvaluatedVolume != volume,
-           let frame = host.arView?.session.currentFrame {
+        if state.lastEvaluatedVolume != volume, let frame {
             let ct = frame.camera.transform
             let camPos = SIMD3<Float>(ct.columns.3.x, ct.columns.3.y, ct.columns.3.z)
             let freshFit = state.collisionChecker.checkFit(
@@ -150,7 +171,7 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
         guard let item = state.session.place(
             kind: .box,
             dimensions: dimensions,
-            basePosition: reticleWorld,
+            basePosition: basePosition,
             yaw: state.lastPreviewYaw,
             planeNormal: normal
         ) else { return }
@@ -158,10 +179,18 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
         let unit = MeasurementUnit.from(storage: host.measurementUnitRaw)
         state.renderer?.addPlacedItem(item, unit: unit)
         state.resetFitState()
-        if state.session.isAtLimit {
-            state.renderer?.hidePreview()
-        }
+        state.previewSuppression = DesignPreviewSuppression(
+            basePosition: basePosition,
+            yaw: item.yaw,
+            dimensions: dimensions
+        )
+        state.renderer?.hidePreview()
         host.publishDesignSceneStatus(hasValidSurface: true, isValidPlacement: !state.session.isAtLimit)
+    }
+
+    /// Design-mode only: sit the box on a tracked plane when the hit is inflated mesh on the same surface.
+    private static func snappedDesignBase(from hit: SIMD3<Float>, in frame: ARFrame?) -> SIMD3<Float> {
+        DesignManipulationRaycaster.snappedBasePosition(hit: hit, anchors: frame?.anchors ?? [])
     }
 
     private static func interfaceOrientation(in arView: ARView) -> UIInterfaceOrientation {

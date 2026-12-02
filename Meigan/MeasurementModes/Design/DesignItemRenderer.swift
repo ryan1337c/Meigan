@@ -15,49 +15,55 @@ import simd
 /// Manages RealityKit entities for the live Design preview and all placed Design Items.
 @MainActor
 final class DesignItemRenderer {
-    private enum Style {
+    enum Style {
         static let normalFillColor = UIColor(red: 0.35, green: 0.72, blue: 0.98, alpha: 0.24)
         static let normalEdgeColor = UIColor(red: 0.48, green: 0.84, blue: 1.0, alpha: 0.96)
+        static let selectedFillColor = UIColor(red: 0.45, green: 0.82, blue: 1.0, alpha: 0.32)
+        static let selectedEdgeColor = UIColor(red: 0.88, green: 0.98, blue: 1.0, alpha: 1.0)
         static let coralFillColor = UIColor(red: 1.0, green: 0.42, blue: 0.38, alpha: 0.28)
         static let coralEdgeColor = UIColor(red: 1.0, green: 0.36, blue: 0.32, alpha: 0.96)
         static let prohibitionColor = UIColor(white: 1.0, alpha: 0.88)
 
-        static let maxEdgeThicknessMeters: Float = 0.004
-        static let minEdgeThicknessMeters: Float = 0.0012
+        static let selectedEdgeMultiplier = DesignEdgeStyle.selectedMultiplier
         static let prohibitionMinRadiusMeters: Float = 0.025
         static let prohibitionMaxRadiusMeters: Float = 0.14
     }
 
-    private struct RenderedItem {
+    struct RenderedItem {
         let root: Entity
         let fill: ModelEntity
         let edges: [ModelEntity]
         let prohibitionIcon: Entity
     }
 
-    private struct PlacedEntry {
-        let item: DesignItem
+    struct PlacedEntry {
+        var item: DesignItem
         let visual: RenderedItem
         var labelEntities: [Entity]
     }
 
     private let unitBoxMesh: MeshResource
     private let prohibitionMesh: MeshResource?
-    private let normalFillMaterial: UnlitMaterial
-    private let normalEdgeMaterial: UnlitMaterial
-    private let coralFillMaterial: UnlitMaterial
-    private let coralEdgeMaterial: UnlitMaterial
+    let normalFillMaterial: UnlitMaterial
+    let normalEdgeMaterial: UnlitMaterial
+    let selectedFillMaterial: UnlitMaterial
+    let selectedEdgeMaterial: UnlitMaterial
+    let coralFillMaterial: UnlitMaterial
+    let coralEdgeMaterial: UnlitMaterial
     private let prohibitionMaterial: UnlitMaterial
 
     private let rootAnchor: AnchorEntity
     private let placedContainer: Entity
-    private let labelsContainer: Entity
+    let labelsContainer: Entity
 
     private let previewItem: RenderedItem
     private let previewSplitRenderer: DesignPreviewSplitRenderer
     private var lastPreviewDimensions: DesignDimensions?
     private var lastPreviewUsingCoralFill = false
-    private var placedEntries: [PlacedEntry] = []
+    var placedEntries: [PlacedEntry] = []
+    var entityItemIDMap: [ObjectIdentifier: UUID] = [:]
+    var selectedItemID: UUID?
+    var isSelectedBlockedTint = false
     /// User toggle: hides the whole preview root (fill, edges, split pieces, prohibition icon).
     private(set) var isPreviewHidden = false
 
@@ -66,6 +72,8 @@ final class DesignItemRenderer {
         let iconMesh = Self.generateProhibitionIconMesh(radius: 1.0, strokeWidth: 0.16)
         let skyFill = Self.makeTranslucentMaterial(tint: Style.normalFillColor)
         let skyEdge = Self.makeTranslucentMaterial(tint: Style.normalEdgeColor)
+        let selFill = Self.makeTranslucentMaterial(tint: Style.selectedFillColor)
+        let selEdge = Self.makeTranslucentMaterial(tint: Style.selectedEdgeColor)
         let redFill = Self.makeTranslucentMaterial(tint: Style.coralFillColor)
         let redEdge = Self.makeTranslucentMaterial(tint: Style.coralEdgeColor)
         let iconMat = Self.makeProhibitionMaterial()
@@ -100,6 +108,8 @@ final class DesignItemRenderer {
         self.prohibitionMesh = iconMesh
         self.normalFillMaterial = skyFill
         self.normalEdgeMaterial = skyEdge
+        self.selectedFillMaterial = selFill
+        self.selectedEdgeMaterial = selEdge
         self.coralFillMaterial = redFill
         self.coralEdgeMaterial = redEdge
         self.prohibitionMaterial = iconMat
@@ -219,12 +229,10 @@ final class DesignItemRenderer {
         visual.root.orientation = item.worldOrientation
         visual.root.isEnabled = true
         placedContainer.addChild(visual.root)
+        attachPlacedItemMetadata(to: visual, for: item, unit: unit)
 
         let labels = Self.makeEdgeLabelEntities(for: item, unit: unit)
-        for label in labels {
-            labelsContainer.addChild(label)
-        }
-
+        Self.attachEdgeLabels(labels, to: visual, of: item)
         placedEntries.append(PlacedEntry(item: item, visual: visual, labelEntities: labels))
     }
 
@@ -234,19 +242,27 @@ final class DesignItemRenderer {
             for oldLabel in placedEntries[idx].labelEntities {
                 oldLabel.removeFromParent()
             }
-            let rebuilt = Self.makeEdgeLabelEntities(for: placedEntries[idx].item, unit: unit)
-            for label in rebuilt {
-                labelsContainer.addChild(label)
-            }
+            let item = placedEntries[idx].item
+            let rebuilt = Self.makeEdgeLabelEntities(for: item, unit: unit)
+            Self.attachEdgeLabels(rebuilt, to: placedEntries[idx].visual, of: item)
             placedEntries[idx].labelEntities = rebuilt
+            applyAccessibilityComponent(
+                to: placedEntries[idx].visual.fill,
+                item: item,
+                unit: unit,
+                isSelected: item.id == selectedItemID
+            )
         }
     }
 
-    /// Billboards every placed item's 3 edge labels.
+    /// Billboards every placed item's 3 edge labels to face the camera.
+    /// Positions are derived from the live visual pose so a drag, twist, or level change
+    /// is picked up even if `entry.item` were briefly stale; the labels themselves are
+    /// children of the item and already follow its transform.
     func updatePlacedBillboards(cameraWorld: SIMD3<Float>, cameraUp: SIMD3<Float>) {
         guard !placedEntries.isEmpty else { return }
         for entry in placedEntries {
-            let segments = entry.item.edgeLabelSegments.all
+            let segments = Self.worldEdgeLabelSegments(for: entry)
             guard entry.labelEntities.count == segments.count else { continue }
             for (labelRoot, seg) in zip(entry.labelEntities, segments) {
                 let labelPos = ARSceneView.Coordinator.measurementLabelWorldPosition(
@@ -254,18 +270,21 @@ final class DesignItemRenderer {
                     segmentTo: seg.end,
                     cameraWorld: cameraWorld
                 )
-                labelRoot.position = labelPos
+                labelRoot.setPosition(labelPos, relativeTo: nil)
                 let s = ARSceneView.Coordinator.measurementLabelUniformScaleForFixedScreenSize(
                     cameraWorld: cameraWorld,
                     labelWorldPosition: labelPos
                 )
                 labelRoot.scale = SIMD3<Float>(repeating: s)
-                labelRoot.orientation = ARSceneView.Coordinator.measurementLabelViewAlignedQuaternion(
-                    labelPosition: labelPos,
-                    segmentFrom: seg.start,
-                    segmentTo: seg.end,
-                    cameraWorld: cameraWorld,
-                    cameraUpWorld: cameraUp
+                labelRoot.setOrientation(
+                    ARSceneView.Coordinator.measurementLabelViewAlignedQuaternion(
+                        labelPosition: labelPos,
+                        segmentFrom: seg.start,
+                        segmentTo: seg.end,
+                        cameraWorld: cameraWorld,
+                        cameraUpWorld: cameraUp
+                    ),
+                    relativeTo: nil
                 )
             }
         }
@@ -280,6 +299,9 @@ final class DesignItemRenderer {
             }
         }
         placedEntries.removeAll()
+        entityItemIDMap.removeAll()
+        selectedItemID = nil
+        isSelectedBlockedTint = false
     }
 
     // MARK: - Geometry & materials
@@ -331,7 +353,11 @@ final class DesignItemRenderer {
 
     /// Positions and scales the fill box, 12 edges, and centered prohibition icon for `dimensions`
     /// with the local origin at the center of the base (`Y = 0`) and extending upward to `Y = height`.
-    private static func applyDimensions(_ dimensions: DesignDimensions, to visual: RenderedItem) {
+    static func applyDimensions(
+        _ dimensions: DesignDimensions,
+        to visual: RenderedItem,
+        edgeMultiplier: Float = 1.0
+    ) {
         let w = Float(dimensions.widthMeters)
         let d = Float(dimensions.depthMeters)
         let h = Float(dimensions.heightMeters)
@@ -343,7 +369,7 @@ final class DesignItemRenderer {
         visual.fill.scale = SIMD3<Float>(w, h, d)
 
         let minDim = min(w, min(d, h))
-        let t = min(Style.maxEdgeThicknessMeters, max(Style.minEdgeThicknessMeters, minDim * 0.12))
+        let t = DesignEdgeStyle.thickness(for: dimensions, multiplier: edgeMultiplier)
 
         let xScale = SIMD3<Float>(w + t, t, t)
         let xPositions: [SIMD3<Float>] = [
@@ -378,8 +404,8 @@ final class DesignItemRenderer {
         visual.prohibitionIcon.scale = SIMD3<Float>(repeating: iconRadius)
     }
 
-    private static func makeEdgeLabelEntities(for item: DesignItem, unit: MeasurementUnit) -> [Entity] {
-        item.edgeLabelSegments.all.map { seg in
+    static func makeEdgeLabelEntities(for item: DesignItem, unit: MeasurementUnit) -> [Entity] {
+        item.localEdgeLabelSegments.all.map { seg in
             let text = MeasurementUnit.formatDistanceForMesh3D(meters: Float(seg.lengthMeters), unit: unit)
             return ARSceneView.Coordinator.makeMeasurementLabelStack(displayText: text)
         }

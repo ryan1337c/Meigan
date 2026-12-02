@@ -34,12 +34,14 @@ struct OverlaysView: View {
     let canPlaceDesignItem: Bool
     let isDesignPlacementBlocked: Bool
     let designGuideText: String
+    let isDesignItemSelected: Bool
     let onBack: () -> Void
     let onStartScan: () -> Void
     let onSelectFeature: (ARFooterFeature) -> Void
     let onScreenshot: () -> Void
     let onPlaceMark: () -> Void
     let onPlaceDesignItem: () -> Void
+    let onDeleteDesignItem: () -> Void
     let onClearMarks: () -> Void
     let onAccount: () -> Void
     let onSettings: () -> Void
@@ -212,6 +214,10 @@ struct OverlaysView: View {
                         } else {
                             HStack(alignment: .center) {
                                 Spacer()
+                                if selectedFeature == .design && isDesignItemSelected {
+                                    designDeleteButton
+                                    Spacer()
+                                }
                                 placeMarkButton
 
                                 if showsStartScanButton {
@@ -257,6 +263,9 @@ struct OverlaysView: View {
                     VStack(spacing: 16) {
                         screenshotButton
                         placeMarkButton
+                        if selectedFeature == .design && isDesignItemSelected {
+                            designDeleteButton
+                        }
                     }
                     .padding(.trailing, 28)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
@@ -336,6 +345,23 @@ struct OverlaysView: View {
             }
         }
         .animation(.easeInOut(duration: 0.16), value: isDesignPlacementBlocked)
+    }
+
+    private var designDeleteButton: some View {
+        Button {
+            onDeleteDesignItem()
+        } label: {
+            Label("Delete", systemImage: "trash")
+                .labelStyle(.titleAndIcon)
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 22)
+                .padding(.vertical, 16)
+                .designGlassSurface(cornerRadius: 28)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Delete selected design item")
     }
 
     private var screenshotButton: some View {

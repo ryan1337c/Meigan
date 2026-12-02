@@ -221,7 +221,7 @@ struct ARMeasurementView: View {
                         isGuest: appSession.isGuest,
                         hasPinnedPoints: hasPinnedMeasurementPoints,
                         lockedFeatures: lockedFeatures,
-                        canPlaceDesignItem: canPlaceDesignItem, isDesignPlacementBlocked: isDesignPlacementBlocked, designGuideText: designGuideText,
+                        canPlaceDesignItem: canPlaceDesignItem, isDesignPlacementBlocked: isDesignPlacementBlocked, designGuideText: designGuideText, isDesignItemSelected: isDesignItemSelected,
                         onBack: { dismiss() },
                         onStartScan: {
                             flattenScanToken += 1
@@ -253,7 +253,7 @@ struct ARMeasurementView: View {
                                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                             }
                         },
-                        onPlaceDesignItem: handleDesignPlaceTap,
+                        onPlaceDesignItem: handleDesignPlaceTap, onDeleteDesignItem: handleDesignDeleteTap,
                         onClearMarks: {
                             clearMarksToken += 1
                             measurementReadout = "—"

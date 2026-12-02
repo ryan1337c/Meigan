@@ -25,6 +25,10 @@ final class DesignSession {
     var isAtLimit: Bool { items.count >= maxCount }
     var canPlace: Bool { !isAtLimit }
 
+    func item(withID id: UUID) -> DesignItem? {
+        items.first { $0.id == id }
+    }
+
     /// Commits a new Design Item at the given pose if below `maxCount`.
     @discardableResult
     func place(
@@ -44,6 +48,36 @@ final class DesignSession {
         )
         items.append(item)
         return item
+    }
+
+    /// Updates an existing Design Item in place, preserving its `id` and `kind`.
+    @discardableResult
+    func update(
+        id: UUID,
+        dimensions: DesignDimensions,
+        basePosition: SIMD3<Float>,
+        yaw: Float,
+        planeNormal: SIMD3<Float>
+    ) -> DesignItem? {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return nil }
+        let existing = items[index]
+        let updated = DesignItem(
+            id: existing.id,
+            kind: existing.kind,
+            dimensions: dimensions,
+            basePosition: basePosition,
+            yaw: yaw,
+            planeNormal: planeNormal
+        )
+        items[index] = updated
+        return updated
+    }
+
+    /// Removes a single Design Item by `id`, freeing a slot under `maxCount`.
+    @discardableResult
+    func remove(id: UUID) -> DesignItem? {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return nil }
+        return items.remove(at: index)
     }
 
     func clear() {

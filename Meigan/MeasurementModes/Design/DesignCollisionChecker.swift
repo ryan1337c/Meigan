@@ -4,7 +4,8 @@
 //
 //  Scene collision checkers for Design Mode:
 //  - `PlaneDesignCollisionChecker`: vertical `ARPlaneAnchor`s + already-placed Design Items (all devices).
-//  - `LiDARDesignCollisionChecker`: adds `ARMeshAnchor` triangle intersection on LiDAR devices.
+//  - `LiDARDesignCollisionChecker`: the scene-reconstruction mesh is the primary wall source
+//    on LiDAR devices; vertical-plane slabs are the fallback where the mesh has holes.
 //
 
 import ARKit
@@ -19,6 +20,16 @@ protocol DesignCollisionChecker: AnyObject {
         cameraPosition: SIMD3<Float>,
         placedItems: [DesignItem]
     ) -> DesignFitResult
+
+    /// Same check as `checkFit(volume:in:...)`, but reuses pre-extracted `walls`.
+    /// Pass `meshFrame: nil` to skip the LiDAR mesh test (cheap walls-and-items only).
+    func checkFit(
+        volume: DesignPlacementVolume,
+        walls: [DesignWallPlane],
+        placedItems: [DesignItem],
+        meshFrame: ARFrame?,
+        cameraPosition: SIMD3<Float>
+    ) -> DesignFitResult
 }
 
 /// Plane-only collision checker used on non-LiDAR devices (and as the first pass on LiDAR devices).
@@ -30,11 +41,36 @@ final class PlaneDesignCollisionChecker: DesignCollisionChecker {
         placedItems: [DesignItem]
     ) -> DesignFitResult {
         let walls = Self.extractVerticalWalls(from: frame.anchors, cameraPosition: cameraPosition)
-        return DesignCollisionGeometry.evaluateWallsAndPlacedItems(
+        return checkFit(
+            volume: volume,
+            walls: walls,
+            placedItems: placedItems,
+            meshFrame: nil,
+            cameraPosition: cameraPosition
+        )
+    }
+
+    func checkFit(
+        volume: DesignPlacementVolume,
+        walls: [DesignWallPlane],
+        placedItems: [DesignItem],
+        meshFrame: ARFrame?,
+        cameraPosition: SIMD3<Float>
+    ) -> DesignFitResult {
+        _ = meshFrame
+        _ = cameraPosition
+        #if DEBUG
+        DesignWallDiagnostics.beginTrace(volume: volume, walls: walls, meshFrame: nil)
+        #endif
+        let result = DesignCollisionGeometry.evaluateWallsAndPlacedItems(
             volume: volume,
             walls: walls,
             placedItems: placedItems
         )
+        #if DEBUG
+        DesignWallDiagnostics.endTrace(result: result)
+        #endif
+        return result
     }
 
     static func extractVerticalWalls(
@@ -83,19 +119,23 @@ final class PlaneDesignCollisionChecker: DesignCollisionChecker {
     }
 }
 
-/// LiDAR collision checker: runs vertical wall + placed-item checks first, then tests
-/// overlapping `ARMeshAnchor` triangles while filtering out the supporting surface (1.5 cm)
-/// and any wall's own mesh triangles (3 cm) so the blue/red wall split stays intact.
+/// LiDAR collision checker. The reconstruction mesh is authoritative: any overlapping
+/// mesh triangle blocks the whole volume, whatever the planes say. Vertical-plane slabs
+/// are the fallback where the mesh has holes, and they decide the preview's blue/red
+/// split. The supporting surface (1.5 cm) is filtered out, and so are mesh triangles
+/// on a wall that already splits the preview (3 cm), so the split stays.
 final class LiDARDesignCollisionChecker: DesignCollisionChecker {
     private static let wallMeshExclusionMeters: Float = 0.03
 
+    /// Local bounds of one mesh anchor's geometry. ARKit replaces `ARMeshGeometry` on
+    /// every anchor update, so holding the instance keys the cache to that exact update
+    /// (and keeps its address from being reused by a later geometry).
     private struct CachedAnchorBounds {
-        let vertexCount: Int
+        let geometry: ARMeshGeometry
         let localMin: SIMD3<Float>
         let localMax: SIMD3<Float>
     }
 
-    private let planeChecker = PlaneDesignCollisionChecker()
     private var anchorBoundsCache: [UUID: CachedAnchorBounds] = [:]
 
     func checkFit(
@@ -104,17 +144,54 @@ final class LiDARDesignCollisionChecker: DesignCollisionChecker {
         cameraPosition: SIMD3<Float>,
         placedItems: [DesignItem]
     ) -> DesignFitResult {
-        let planeResult = planeChecker.checkFit(
+        let walls = PlaneDesignCollisionChecker.extractVerticalWalls(
+            from: frame.anchors,
+            cameraPosition: cameraPosition
+        )
+        return checkFit(
             volume: volume,
-            in: frame,
-            cameraPosition: cameraPosition,
+            walls: walls,
+            placedItems: placedItems,
+            meshFrame: frame,
+            cameraPosition: cameraPosition
+        )
+    }
+
+    func checkFit(
+        volume: DesignPlacementVolume,
+        walls: [DesignWallPlane],
+        placedItems: [DesignItem],
+        meshFrame: ARFrame?,
+        cameraPosition: SIMD3<Float>
+    ) -> DesignFitResult {
+        _ = cameraPosition
+        #if DEBUG
+        DesignWallDiagnostics.beginTrace(volume: volume, walls: walls, meshFrame: meshFrame)
+        #endif
+        // Placed items and fully blocking walls end the check early; otherwise the mesh decides.
+        let planeResult = DesignCollisionGeometry.evaluateWallsAndPlacedItems(
+            volume: volume,
+            walls: walls,
             placedItems: placedItems
         )
         if case .blockedWhole = planeResult {
+            #if DEBUG
+            DesignWallDiagnostics.endTrace(result: .blockedWhole)
+            #endif
             return .blockedWhole
         }
 
+        guard let frame = meshFrame else {
+            #if DEBUG
+            DesignWallDiagnostics.endTrace(result: planeResult)
+            #endif
+            return planeResult
+        }
+
         guard let sceneOBB = volume.trimmedForSceneCollision() else {
+            #if DEBUG
+            DesignWallDiagnostics.endTrace(result: planeResult)
+            #endif
             return planeResult
         }
 
@@ -143,6 +220,9 @@ final class LiDARDesignCollisionChecker: DesignCollisionChecker {
                 supportingCutoffY: supportingCutoffY,
                 excludedWalls: excludedWalls
             ) {
+                #if DEBUG
+                DesignWallDiagnostics.endTrace(result: .blockedWhole)
+                #endif
                 return .blockedWhole
             }
         }
@@ -152,6 +232,10 @@ final class LiDARDesignCollisionChecker: DesignCollisionChecker {
             anchorBoundsCache = anchorBoundsCache.filter { activeMeshIDs.contains($0.key) }
         }
 
+        // No mesh triangle overlaps: fall back to the vertical-plane verdict.
+        #if DEBUG
+        DesignWallDiagnostics.endTrace(result: planeResult)
+        #endif
         return planeResult
     }
 
@@ -165,10 +249,10 @@ final class LiDARDesignCollisionChecker: DesignCollisionChecker {
         guard vertices.count > 0 else { return false }
 
         let localBounds: CachedAnchorBounds
-        if let cached = anchorBoundsCache[anchor.identifier], cached.vertexCount == vertices.count {
+        if let cached = anchorBoundsCache[anchor.identifier], cached.geometry === geometry {
             localBounds = cached
         } else {
-            let computed = computeLocalBounds(vertices: vertices)
+            let computed = computeLocalBounds(of: geometry)
             anchorBoundsCache[anchor.identifier] = computed
             localBounds = computed
         }
@@ -184,7 +268,8 @@ final class LiDARDesignCollisionChecker: DesignCollisionChecker {
         )
     }
 
-    private func computeLocalBounds(vertices: ARGeometrySource) -> CachedAnchorBounds {
+    private func computeLocalBounds(of geometry: ARMeshGeometry) -> CachedAnchorBounds {
+        let vertices = geometry.vertices
         let basePtr = vertices.buffer.contents().advanced(by: vertices.offset)
         let stride = vertices.stride
         var lo = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
@@ -195,7 +280,7 @@ final class LiDARDesignCollisionChecker: DesignCollisionChecker {
             lo = simd_min(lo, p)
             hi = simd_max(hi, p)
         }
-        return CachedAnchorBounds(vertexCount: vertices.count, localMin: lo, localMax: hi)
+        return CachedAnchorBounds(geometry: geometry, localMin: lo, localMax: hi)
     }
 
     @inline(__always)
@@ -240,6 +325,10 @@ final class LiDARDesignCollisionChecker: DesignCollisionChecker {
               vertices.count > 0
         else { return false }
 
+        #if DEBUG
+        DesignWallDiagnostics.noteMeshAnchorTested(triangleCount: faces.count)
+        #endif
+
         let t = anchor.transform
         let vBase = vertices.buffer.contents().advanced(by: vertices.offset)
         let vStride = vertices.stride
@@ -274,9 +363,18 @@ final class LiDARDesignCollisionChecker: DesignCollisionChecker {
             let v1 = vertexWorld(i1)
             let v2 = vertexWorld(i2)
 
-            // Ignore floor/table triangles within 1.5 cm of the supporting surface.
+            // Ignore only nearly-horizontal floor/table triangles within 1.5 cm of the support.
+            // Vertical baseboard or wall triangles in that band still count.
             let triMaxY = max(v0.y, max(v1.y, v2.y))
-            if triMaxY <= supportingCutoffY { continue }
+            if triMaxY <= supportingCutoffY {
+                let edge0 = v1 - v0
+                let edge1 = v2 - v0
+                let triNormal = simd_cross(edge0, edge1)
+                let triLen = simd_length(triNormal)
+                if triLen > 1e-8, abs(triNormal.y / triLen) >= DesignItem.minHorizontalNormalY {
+                    continue
+                }
+            }
 
             // Fast AABB rejection before SAT.
             if triMaxY < volumeAABB.min.y || min(v0.y, min(v1.y, v2.y)) > volumeAABB.max.y { continue }
@@ -295,6 +393,9 @@ final class LiDARDesignCollisionChecker: DesignCollisionChecker {
             }
 
             if DesignCollisionGeometry.obbIntersectsTriangle(obb, v0, v1, v2) {
+                #if DEBUG
+                DesignWallDiagnostics.noteMeshHit(id: anchor.identifier, point: (v0 + v1 + v2) / 3)
+                #endif
                 return true
             }
         }

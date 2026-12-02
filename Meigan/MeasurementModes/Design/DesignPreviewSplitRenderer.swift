@@ -15,11 +15,9 @@ import simd
 @MainActor
 final class DesignPreviewSplitRenderer {
     private enum Style {
-        static let dashLengthMeters: Float = 0.022
-        static let gapLengthMeters: Float = 0.014
+        static let dashLengthMeters = DesignEdgeStyle.dashLengthMeters
+        static let gapLengthMeters = DesignEdgeStyle.gapLengthMeters
         static let maxDashSegments = 360
-        static let maxEdgeThicknessMeters: Float = 0.004
-        static let minEdgeThicknessMeters: Float = 0.0012
     }
 
     let root = Entity()
@@ -91,7 +89,7 @@ final class DesignPreviewSplitRenderer {
         let h = Float(dimensions.heightMeters)
         let hw = w * 0.5
         let hd = d * 0.5
-        let thickness = Self.edgeThickness(for: dimensions)
+        let thickness = DesignEdgeStyle.thickness(for: dimensions)
 
         let segments: [(SIMD3<Float>, SIMD3<Float>)] = [
             // Bottom rectangle
@@ -129,7 +127,7 @@ final class DesignPreviewSplitRenderer {
         root.isEnabled = true
         let dims = volume.dimensions
         let h = Float(dims.heightMeters)
-        let thickness = Self.edgeThickness(for: dims)
+        let thickness = DesignEdgeStyle.thickness(for: dims)
 
         let signature = SplitSignature(
             dimensions: dims,
@@ -259,11 +257,6 @@ final class DesignPreviewSplitRenderer {
     }
 
     // MARK: - Prism geometry
-
-    private static func edgeThickness(for dimensions: DesignDimensions) -> Float {
-        let minDim = Float(min(dimensions.widthMeters, min(dimensions.depthMeters, dimensions.heightMeters)))
-        return min(Style.maxEdgeThicknessMeters, max(Style.minEdgeThicknessMeters, minDim * 0.12))
-    }
 
     private static func prismEdges(footprint: [SIMD2<Float>], height: Float) -> [(SIMD3<Float>, SIMD3<Float>)] {
         let n = footprint.count

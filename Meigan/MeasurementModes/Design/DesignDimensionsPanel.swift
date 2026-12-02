@@ -68,6 +68,14 @@ struct DesignDimensionsPanel: View {
             panelHeader
             unitPicker
 
+            if state.isEditDimensionsBlocked {
+                Text("Doesn't fit here")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color(red: 1.0, green: 0.55, blue: 0.55))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel("Doesn't fit here")
+            }
+
             ForEach(DesignAxis.allCases) { axis in
                 DesignDimensionCard(
                     draft: $state.draft,
@@ -83,7 +91,7 @@ struct DesignDimensionsPanel: View {
 
     private var panelHeader: some View {
         HStack(spacing: 6) {
-            Text("Dimensions")
+            Text(state.isEditingSelectedItem ? "Editing item" : "Dimensions")
                 .font(.headline)
                 .foregroundStyle(.white.opacity(0.95))
                 .lineLimit(1)
@@ -145,7 +153,7 @@ struct DesignDimensionsPanel: View {
                 Image(systemName: "slider.horizontal.3")
                     .font(.caption.weight(.semibold))
 
-                Text(state.draft.compactSummary() ?? "Dimensions")
+                Text(state.draft.compactSummary() ?? (state.isEditingSelectedItem ? "Editing item" : "Dimensions"))
                     .font(.caption.monospacedDigit().weight(.semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)

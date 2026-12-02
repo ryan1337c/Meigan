@@ -18,6 +18,21 @@ struct DesignCompactDimensionsCard: View {
         let axis = state.selectedAxis
 
         VStack(spacing: 10) {
+            if state.isEditingSelectedItem {
+                HStack(spacing: 6) {
+                    Text("Editing item")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.9))
+                    Spacer(minLength: 0)
+                    if state.isEditDimensionsBlocked {
+                        Text("Doesn't fit here")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color(red: 1.0, green: 0.55, blue: 0.55))
+                    }
+                }
+                .padding(.horizontal, 4)
+            }
+
             HStack(spacing: 6) {
                 axisSelector
                 unitMenu

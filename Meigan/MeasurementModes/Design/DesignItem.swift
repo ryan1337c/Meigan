@@ -74,28 +74,43 @@ nonisolated struct DesignItem: Identifiable, Equatable, Sendable {
         basePosition + SIMD3<Float>(0, Float(dimensions.heightMeters) * 0.5, 0)
     }
 
-    /// World-space canonical edges for the Width (front-bottom), Depth (right-bottom),
-    /// and Height (front-right vertical) billboard labels.
-    var edgeLabelSegments: DesignItemEdgeSegments {
+    /// Canonical W/D/H label edges in item-local space (origin at the base center, +Y up).
+    /// Midpoints of these segments are the rest poses of the billboard labels.
+    var localEdgeLabelSegments: DesignItemEdgeSegments {
         let halfW = Float(dimensions.widthMeters) * 0.5
         let halfD = Float(dimensions.depthMeters) * 0.5
         let h = Float(dimensions.heightMeters)
-        let rot = worldOrientation
+        return DesignItemEdgeSegments(
+            width: DesignEdgeSegment(
+                start: SIMD3<Float>(-halfW, 0, halfD),
+                end: SIMD3<Float>(halfW, 0, halfD),
+                lengthMeters: dimensions.widthMeters
+            ),
+            depth: DesignEdgeSegment(
+                start: SIMD3<Float>(halfW, 0, halfD),
+                end: SIMD3<Float>(halfW, 0, -halfD),
+                lengthMeters: dimensions.depthMeters
+            ),
+            height: DesignEdgeSegment(
+                start: SIMD3<Float>(halfW, 0, halfD),
+                end: SIMD3<Float>(halfW, h, halfD),
+                lengthMeters: dimensions.heightMeters
+            )
+        )
+    }
 
+    /// World-space canonical edges for the Width (front-bottom), Depth (right-bottom),
+    /// and Height (front-right vertical) billboard labels.
+    var edgeLabelSegments: DesignItemEdgeSegments {
+        let rot = worldOrientation
         func toWorld(_ local: SIMD3<Float>) -> SIMD3<Float> {
             basePosition + simd_act(rot, local)
         }
-
-        let frontLeftBottom = toWorld(SIMD3<Float>(-halfW, 0, halfD))
-        let frontRightBottom = toWorld(SIMD3<Float>(halfW, 0, halfD))
-        let backRightBottom = toWorld(SIMD3<Float>(halfW, 0, -halfD))
-        let frontRightTop = toWorld(SIMD3<Float>(halfW, h, halfD))
-
-        return DesignItemEdgeSegments(
-            width: DesignEdgeSegment(start: frontLeftBottom, end: frontRightBottom, lengthMeters: dimensions.widthMeters),
-            depth: DesignEdgeSegment(start: frontRightBottom, end: backRightBottom, lengthMeters: dimensions.depthMeters),
-            height: DesignEdgeSegment(start: frontRightBottom, end: frontRightTop, lengthMeters: dimensions.heightMeters)
-        )
+        func mapped(_ segment: DesignEdgeSegment) -> DesignEdgeSegment {
+            DesignEdgeSegment(start: toWorld(segment.start), end: toWorld(segment.end), lengthMeters: segment.lengthMeters)
+        }
+        let local = localEdgeLabelSegments
+        return DesignItemEdgeSegments(width: mapped(local.width), depth: mapped(local.depth), height: mapped(local.height))
     }
 
     /// Returns `true` when `normal` points upward within `minHorizontalNormalY` of world `+Y`.
