@@ -9,19 +9,28 @@
 import ARKit
 import Foundation
 import RealityKit
+import UIKit
 import simd
 
 /// Groups Design Mode's coordinator-owned state so `ARSceneView.Coordinator` stays lean.
 @MainActor
 final class DesignCoordinatorState {
     let session = DesignSession()
+    let selectionController = DesignSelectionController()
     let collisionChecker: any DesignCollisionChecker
     var renderer: DesignItemRenderer?
+    var manipulationHandler: DesignManipulationHandler?
     var appliedDimensions: DesignDimensions?
+    var isKeypadOpen = false
+    var lastProcessedDeleteToken = 0
+    var dismissKeypadToken = 0
+    var editDimensionsBlocked = false
     var lastPreviewYaw: Float = 0
     var fitHysteresis = DesignFitHysteresis()
     var lastEvaluatedVolume: DesignPlacementVolume?
     var lastPublishedStatus = DesignSceneStatus()
+    /// After a place, the ghost stays hidden until the reticle moves off this item.
+    var previewSuppression: DesignPreviewSuppression?
 
     init() {
         if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) {
@@ -48,11 +57,149 @@ extension ARSceneView.Coordinator {
 
     func setupDesignRenderer(in arView: ARView) {
         designCoordinatorState.renderer = DesignItemRenderer(in: arView)
+        designCoordinatorState.manipulationHandler = DesignManipulationHandler(coordinator: self, arView: arView)
     }
 
     func syncDesignInputFromSwiftUI(_ input: DesignSceneInput) {
-        designCoordinatorState.renderer?.setPreviewHidden(input.isPreviewHidden)
-        syncDesignDimensionsFromSwiftUI(input.dimensions)
+        let state = designCoordinatorState
+        state.isKeypadOpen = input.isKeypadOpen
+        state.renderer?.setPreviewHidden(input.isPreviewHidden)
+
+        if input.deleteSelectedToken != state.lastProcessedDeleteToken {
+            state.lastProcessedDeleteToken = input.deleteSelectedToken
+            deleteSelectedDesignItem()
+            return
+        }
+
+        if let editingID = input.editingItemID,
+           editingID == state.selectionController.selectedItemID {
+            applyEditedDimensionsToSelectedItem(input.dimensions, itemID: editingID)
+        } else {
+            syncDesignDimensionsFromSwiftUI(input.dimensions)
+        }
+    }
+
+    func handleDesignSceneTap(hitItemID: UUID?) {
+        let state = designCoordinatorState
+        let action = state.selectionController.resolveTap(
+            hitItemID: hitItemID,
+            isKeypadOpen: state.isKeypadOpen
+        )
+
+        switch action {
+        case .none:
+            return
+
+        case .dismissKeypad:
+            state.dismissKeypadToken += 1
+            publishDesignSceneStatus(
+                hasValidSurface: hasHorizontalDesignSurface,
+                isValidPlacement: state.fitHysteresis.committedResult.isValid
+            )
+
+        case .select(let id):
+            state.editDimensionsBlocked = false
+            state.manipulationHandler?.cancelActiveManipulation()
+            state.renderer?.hidePreview()
+            ringEntity?.isEnabled = false
+            state.renderer?.setSelectedItem(id: id, isBlockedTint: false)
+            if hapticFeedbackEnabled {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
+            if let item = state.session.item(withID: id) {
+                let unit = MeasurementUnit.from(storage: measurementUnitRaw)
+                let label = DesignItemRenderer.accessibilityLabel(for: item.dimensions, unit: unit)
+                UIAccessibility.post(notification: .announcement, argument: "Selected \(label)")
+            }
+            publishDesignSceneStatus(hasValidSurface: hasHorizontalDesignSurface, isValidPlacement: true)
+
+        case .deselect:
+            state.editDimensionsBlocked = false
+            state.manipulationHandler?.cancelActiveManipulation()
+            state.renderer?.setSelectedItem(id: nil, isBlockedTint: false)
+            state.resetFitState()
+            UIAccessibility.post(notification: .announcement, argument: "Selection cleared")
+            publishDesignSceneStatus(hasValidSurface: hasHorizontalDesignSurface, isValidPlacement: true)
+        }
+    }
+
+    private func applyEditedDimensionsToSelectedItem(_ dimensions: DesignDimensions?, itemID: UUID) {
+        let state = designCoordinatorState
+        guard let dimensions,
+              let item = state.session.item(withID: itemID)
+        else {
+            if state.editDimensionsBlocked {
+                state.editDimensionsBlocked = false
+                publishDesignSceneStatus(hasValidSurface: hasHorizontalDesignSurface, isValidPlacement: true)
+            }
+            return
+        }
+
+        guard dimensions != item.dimensions else {
+            if state.editDimensionsBlocked {
+                state.editDimensionsBlocked = false
+                publishDesignSceneStatus(hasValidSurface: hasHorizontalDesignSurface, isValidPlacement: true)
+            }
+            return
+        }
+
+        let candidateVolume = DesignPlacementVolume(
+            basePosition: item.basePosition,
+            yaw: item.yaw,
+            dimensions: dimensions
+        )
+        let otherItems = state.session.items.filter { $0.id != itemID }
+        let fits: Bool
+        if let frame = arView?.session.currentFrame {
+            let ct = frame.camera.transform
+            let camPos = SIMD3<Float>(ct.columns.3.x, ct.columns.3.y, ct.columns.3.z)
+            fits = state.collisionChecker.checkFit(
+                volume: candidateVolume,
+                in: frame,
+                cameraPosition: camPos,
+                placedItems: otherItems
+            ).isValid
+        } else {
+            fits = DesignCollisionGeometry.evaluateWallsAndPlacedItems(
+                volume: candidateVolume,
+                walls: [],
+                placedItems: otherItems
+            ).isValid
+        }
+
+        if fits {
+            state.editDimensionsBlocked = false
+            if let updated = state.session.update(
+                id: item.id,
+                dimensions: dimensions,
+                basePosition: item.basePosition,
+                yaw: item.yaw,
+                planeNormal: item.planeNormal
+            ) {
+                let unit = MeasurementUnit.from(storage: measurementUnitRaw)
+                state.renderer?.updatePlacedItem(updated, unit: unit)
+            }
+        } else {
+            state.editDimensionsBlocked = true
+        }
+
+        publishDesignSceneStatus(hasValidSurface: hasHorizontalDesignSurface, isValidPlacement: true)
+    }
+
+    private func deleteSelectedDesignItem() {
+        let state = designCoordinatorState
+        guard let selectedID = state.selectionController.selectedItemID else { return }
+        state.manipulationHandler?.cancelActiveManipulation()
+        state.session.remove(id: selectedID)
+        state.renderer?.removePlacedItem(id: selectedID)
+        state.selectionController.clearSelection()
+        state.editDimensionsBlocked = false
+        state.resetFitState()
+        UIAccessibility.post(notification: .announcement, argument: "Design item deleted")
+        publishDesignSceneStatus(
+            hasValidSurface: isDesignMode && hasHorizontalDesignSurface,
+            isValidPlacement: true
+        )
     }
 
     func syncDesignDimensionsFromSwiftUI(_ dimensions: DesignDimensions?) {
@@ -85,9 +232,14 @@ extension ARSceneView.Coordinator {
     }
 
     func clearDesignSessionAndVisuals() {
-        designCoordinatorState.session.clear()
-        designCoordinatorState.renderer?.clearAll()
-        designCoordinatorState.resetFitState()
+        let state = designCoordinatorState
+        state.manipulationHandler?.cancelActiveManipulation()
+        state.selectionController.clearSelection()
+        state.editDimensionsBlocked = false
+        state.session.clear()
+        state.renderer?.clearAll()
+        state.previewSuppression = nil
+        state.resetFitState()
         publishDesignSceneStatus(
             hasValidSurface: isDesignMode && hasHorizontalDesignSurface,
             isValidPlacement: true
@@ -95,13 +247,20 @@ extension ARSceneView.Coordinator {
     }
 
     func publishDesignSceneStatus(hasValidSurface: Bool, isValidPlacement: Bool) {
+        let state = designCoordinatorState
+        let selectedID = state.selectionController.selectedItemID
+        let selectedDims = selectedID.flatMap { state.session.item(withID: $0)?.dimensions }
         let next = DesignSceneStatus(
-            placedItemCount: designCoordinatorState.session.count,
+            placedItemCount: state.session.count,
             hasValidSurface: hasValidSurface,
-            isValidPlacement: isValidPlacement
+            isValidPlacement: isValidPlacement,
+            selectedItemID: selectedID,
+            selectedItemDimensions: selectedDims,
+            editDimensionsBlocked: state.editDimensionsBlocked,
+            dismissKeypadToken: state.dismissKeypadToken
         )
-        guard next != designCoordinatorState.lastPublishedStatus else { return }
-        designCoordinatorState.lastPublishedStatus = next
+        guard next != state.lastPublishedStatus else { return }
+        state.lastPublishedStatus = next
         DispatchQueue.main.async {
             self.designSceneStatus = next
         }

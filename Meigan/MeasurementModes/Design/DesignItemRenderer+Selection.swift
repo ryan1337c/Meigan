@@ -1,0 +1,173 @@
+//
+//  DesignItemRenderer+Selection.swift
+//  Meigan
+//
+//  Selection highlights, hit-test collision shapes, live item updates/removal,
+//  and RealityKit AccessibilityComponent labels for placed Design Items.
+//
+
+import Foundation
+import RealityKit
+import UIKit
+import simd
+
+extension DesignItemRenderer {
+    /// Attaches a unit-box collision shape (auto-scaled with `visual.fill`) and VoiceOver
+    /// accessibility metadata to a newly placed Design Item visual.
+    func attachPlacedItemMetadata(
+        to visual: RenderedItem,
+        for item: DesignItem,
+        unit: MeasurementUnit
+    ) {
+        visual.fill.collision = CollisionComponent(
+            shapes: [.generateBox(size: SIMD3<Float>(repeating: 1))]
+        )
+        entityItemIDMap[ObjectIdentifier(visual.fill)] = item.id
+        applyAccessibilityComponent(to: visual.fill, item: item, unit: unit, isSelected: item.id == selectedItemID)
+    }
+
+    /// Resolves a hit-tested RealityKit entity back to its owning placed `DesignItem.id`.
+    func placedItemID(for entity: Entity) -> UUID? {
+        var current: Entity? = entity
+        while let node = current {
+            if let id = entityItemIDMap[ObjectIdentifier(node)] {
+                return id
+            }
+            current = node.parent
+        }
+        return nil
+    }
+
+    /// Updates a placed Design Item's pose, geometry, edge labels, and accessibility label in place.
+    func updatePlacedItem(_ item: DesignItem, unit: MeasurementUnit) {
+        guard let index = placedEntries.firstIndex(where: { $0.item.id == item.id }) else { return }
+        let oldDims = placedEntries[index].item.dimensions
+        let visual = placedEntries[index].visual
+
+        placedEntries[index].item = item
+        visual.root.position = item.basePosition
+        visual.root.orientation = item.worldOrientation
+
+        if oldDims != item.dimensions {
+            let isSelected = item.id == selectedItemID
+            Self.applyDimensions(
+                item.dimensions,
+                to: visual,
+                edgeMultiplier: isSelected ? Style.selectedEdgeMultiplier : 1.0
+            )
+            for oldLabel in placedEntries[index].labelEntities {
+                oldLabel.removeFromParent()
+            }
+            let rebuilt = Self.makeEdgeLabelEntities(for: item, unit: unit)
+            Self.attachEdgeLabels(rebuilt, to: visual, of: item)
+            placedEntries[index].labelEntities = rebuilt
+            applyAccessibilityComponent(to: visual.fill, item: item, unit: unit, isSelected: isSelected)
+        }
+    }
+
+    /// Removes a single placed Design Item's 3D visual and edge labels.
+    func removePlacedItem(id: UUID) {
+        guard let index = placedEntries.firstIndex(where: { $0.item.id == id }) else { return }
+        let entry = placedEntries.remove(at: index)
+        entityItemIDMap.removeValue(forKey: ObjectIdentifier(entry.visual.fill))
+        entry.visual.root.removeFromParent()
+        for label in entry.labelEntities {
+            label.removeFromParent()
+        }
+        if selectedItemID == id {
+            selectedItemID = nil
+            isSelectedBlockedTint = false
+        }
+    }
+
+    /// Applies selection highlight (thicker bright white-cyan edges) or temporary coral-red
+    /// contact tint to the selected item, restoring normal sky-blue on all other items.
+    func setSelectedItem(id: UUID?, isBlockedTint: Bool = false) {
+        let previousID = selectedItemID
+        let previousBlocked = isSelectedBlockedTint
+        guard id != previousID || isBlockedTint != previousBlocked else { return }
+
+        selectedItemID = id
+        isSelectedBlockedTint = (id != nil) && isBlockedTint
+
+        for entry in placedEntries {
+            let itemID = entry.item.id
+            guard itemID == id || itemID == previousID else { continue }
+            let isSelected = (itemID == id)
+            let fillMat: UnlitMaterial
+            let edgeMat: UnlitMaterial
+            let edgeMult: Float
+
+            if isSelected {
+                fillMat = isBlockedTint ? coralFillMaterial : selectedFillMaterial
+                edgeMat = isBlockedTint ? coralEdgeMaterial : selectedEdgeMaterial
+                edgeMult = Style.selectedEdgeMultiplier
+            } else {
+                fillMat = normalFillMaterial
+                edgeMat = normalEdgeMaterial
+                edgeMult = 1.0
+            }
+
+            entry.visual.fill.model?.materials = [fillMat]
+            for edge in entry.visual.edges {
+                edge.model?.materials = [edgeMat]
+            }
+            Self.applyDimensions(entry.item.dimensions, to: entry.visual, edgeMultiplier: edgeMult)
+            updateAccessibilitySelection(on: entry.visual.fill, isSelected: isSelected)
+        }
+    }
+
+    func applyAccessibilityComponent(
+        to entity: Entity,
+        item: DesignItem,
+        unit: MeasurementUnit,
+        isSelected: Bool
+    ) {
+        if #available(iOS 17.0, *) {
+            var component = AccessibilityComponent()
+            component.isAccessibilityElement = true
+            component.label = LocalizedStringResource(
+                stringLiteral: Self.accessibilityLabel(for: item.dimensions, unit: unit)
+            )
+            component.traits = isSelected ? [.button, .selected] : [.button]
+            entity.components.set(component)
+        }
+    }
+
+    private func updateAccessibilitySelection(on entity: Entity, isSelected: Bool) {
+        if #available(iOS 17.0, *) {
+            guard var component = entity.components[AccessibilityComponent.self] else { return }
+            component.traits = isSelected ? [.button, .selected] : [.button]
+            entity.components.set(component)
+        }
+    }
+
+    static func accessibilityLabel(for dimensions: DesignDimensions, unit: MeasurementUnit) -> String {
+        let w = MeasurementUnit.formatDistanceForMesh3D(meters: Float(dimensions.widthMeters), unit: unit)
+        let d = MeasurementUnit.formatDistanceForMesh3D(meters: Float(dimensions.depthMeters), unit: unit)
+        let h = MeasurementUnit.formatDistanceForMesh3D(meters: Float(dimensions.heightMeters), unit: unit)
+        return "Design item, \(w) by \(d) by \(h)"
+    }
+
+    /// Parents each W/D/H label to the item visual at the local edge midpoint, so the
+    /// labels inherit drag, twist, and level changes from `visual.root`.
+    static func attachEdgeLabels(_ labels: [Entity], to visual: RenderedItem, of item: DesignItem) {
+        for (label, segment) in zip(labels, item.localEdgeLabelSegments.all) {
+            label.removeFromParent()
+            label.position = (segment.start + segment.end) * 0.5
+            visual.root.addChild(label)
+        }
+    }
+
+    /// World-space W/D/H edges from the item's live visual pose (not a stored copy of the item).
+    static func worldEdgeLabelSegments(for entry: PlacedEntry) -> [DesignEdgeSegment] {
+        let root = entry.visual.root
+        return entry.item.localEdgeLabelSegments.all.map { segment in
+            DesignEdgeSegment(
+                start: root.convert(position: segment.start, to: nil),
+                end: root.convert(position: segment.end, to: nil),
+                lengthMeters: segment.lengthMeters
+            )
+        }
+    }
+}

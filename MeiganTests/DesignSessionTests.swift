@@ -60,4 +60,49 @@ struct DesignSessionTests {
         #expect(session.canPlace)
         #expect(!session.isAtLimit)
     }
+
+    @Test func removeDeletesItemByIDAndFreesSlotUnderLimit() throws {
+        let session = DesignSession(maxCount: 2)
+        let dims = try sampleDimensions()
+
+        let first = try #require(session.place(dimensions: dims, basePosition: .zero, yaw: 0, planeNormal: SIMD3<Float>(0, 1, 0)))
+        let second = try #require(session.place(dimensions: dims, basePosition: SIMD3<Float>(1, 0, 0), yaw: 0, planeNormal: SIMD3<Float>(0, 1, 0)))
+        #expect(session.isAtLimit)
+
+        let removed = session.remove(id: first.id)
+        #expect(removed == first)
+        #expect(session.count == 1)
+        #expect(session.canPlace)
+        #expect(session.item(withID: first.id) == nil)
+        #expect(session.item(withID: second.id) == second)
+        #expect(session.remove(id: UUID()) == nil)
+
+        let replacement = session.place(dimensions: dims, basePosition: SIMD3<Float>(2, 0, 0), yaw: 0, planeNormal: SIMD3<Float>(0, 1, 0))
+        #expect(replacement != nil)
+        #expect(session.count == 2)
+    }
+
+    @Test func updateMutatesItemInPlacePreservingID() throws {
+        let session = DesignSession()
+        let dims = try sampleDimensions()
+        let updatedDims = try #require(DesignDimensions(widthMeters: 1.5, depthMeters: 0.8, heightMeters: 0.6))
+
+        let item = try #require(session.place(dimensions: dims, basePosition: .zero, yaw: 0, planeNormal: SIMD3<Float>(0, 1, 0)))
+        let updated = session.update(
+            id: item.id,
+            dimensions: updatedDims,
+            basePosition: SIMD3<Float>(0.5, 0.7, -0.3),
+            yaw: .pi / 2,
+            planeNormal: SIMD3<Float>(0, 1, 0)
+        )
+
+        #expect(updated?.id == item.id)
+        #expect(updated?.dimensions == updatedDims)
+        #expect(updated?.basePosition == SIMD3<Float>(0.5, 0.7, -0.3))
+        #expect(updated?.yaw == .pi / 2)
+        #expect(session.item(withID: item.id) == updated)
+        #expect(session.count == 1)
+
+        #expect(session.update(id: UUID(), dimensions: updatedDims, basePosition: .zero, yaw: 0, planeNormal: SIMD3<Float>(0, 1, 0)) == nil)
+    }
 }

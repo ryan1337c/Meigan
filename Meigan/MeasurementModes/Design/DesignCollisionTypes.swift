@@ -110,6 +110,11 @@ nonisolated struct DesignOBB: Equatable, Sendable {
 /// A bounded vertical plane extracted from an ARKit vertical `ARPlaneAnchor`.
 /// `normal` is unit-length in XZ and oriented toward the camera (clear) side.
 nonisolated struct DesignWallPlane: Equatable, Sendable {
+    /// Thickness of the collision slab extruded along the wall normal (2.5 cm).
+    static let slabThicknessMeters: Float = 0.025
+    /// Extra downward reach below an item's base so a wall meets the floor or baseboard.
+    static let downwardMarginMeters: Float = 0.02
+
     let center: SIMD3<Float>
     /// Unit normal pointing toward the camera / clear side.
     let normal: SIMD3<Float>

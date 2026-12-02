@@ -14,6 +14,9 @@ extension ARSceneView.Coordinator {
     // MARK: - Measurements (committed segments, draft preview, 3D label)
 
     func setupMeasurementEntities(in arView: ARView) {
+        // App-wide: virtual content must not stamp a contact shadow onto the surface it sits on.
+        arView.renderOptions.insert(.disableGroundingShadows)
+
         let anchor = AnchorEntity(world: .zero)
         arView.scene.addAnchor(anchor)
         measurementAnchor = anchor

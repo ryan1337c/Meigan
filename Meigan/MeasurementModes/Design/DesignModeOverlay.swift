@@ -66,7 +66,14 @@ struct DesignModeOverlay: View {
         }
         .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.88), value: state.activeAxis)
         .animation(reduceMotion ? nil : DesignDimensionsPanel.panelAnimation, value: state.isPanelExpanded)
+        .onAppear {
+            state.syncFromSceneStatus(state.sceneStatus)
+        }
+        .onChange(of: state.sceneStatus) { newStatus in
+            state.syncFromSceneStatus(newStatus)
+        }
         .onDisappear {
+            // Only runs when leaving Design mode (the overlay stays mounted during coaching).
             state.endEditing()
             state.isPreviewHidden = false
         }
@@ -111,9 +118,10 @@ struct DesignModeOverlay: View {
     // MARK: - Preview toggle
 
     /// iPhone landscape: the side keypad covers the top-trailing corner, so hide the toggle while typing.
+    /// Also hidden while a placed Design Item is selected (its prior value restores on deselect).
     @ViewBuilder
     private var previewToggleLayer: some View {
-        if !(layout == .compactLandscape && isEditing) {
+        if !state.isEditingSelectedItem && !(layout == .compactLandscape && isEditing) {
             DesignPreviewToggleButton(isPreviewHidden: $state.isPreviewHidden)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 .transition(.opacity)

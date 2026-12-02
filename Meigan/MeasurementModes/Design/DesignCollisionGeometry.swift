@@ -99,10 +99,62 @@ nonisolated enum DesignCollisionGeometry {
         return true
     }
 
-    /// Tests whether a trimmed scene-collision OBB intersects a bounded vertical wall rectangle.
+    /// Tests whether a trimmed scene-collision OBB intersects a bounded vertical wall slab
+    /// (thickened, and extended down to the bottom of the OBB).
     static func obbIntersectsWall(_ obb: DesignOBB, wall: DesignWallPlane) -> Bool {
-        let (c0, c1, c2, c3) = wall.corners
-        return obbIntersectsTriangle(obb, c0, c1, c2) || obbIntersectsTriangle(obb, c0, c2, c3)
+        let extendDownToY = obb.center.y - obb.halfExtents.y - DesignWallPlane.downwardMarginMeters
+        return DesignWallCollision.obbIntersectsSlab(obb, wall: wall, extendDownToY: extendDownToY)
+    }
+
+    /// Overlap test for shape collision volumes. Box v1 is an OBB; compound boxes
+    /// test any pair, and convex hulls use a conservative AABB until a hull SAT is added.
+    static func volumesOverlap(_ a: DesignCollisionVolume, _ b: DesignCollisionVolume) -> Bool {
+        let leftBoxes = obbs(in: a)
+        let rightBoxes = obbs(in: b)
+        if !leftBoxes.isEmpty, !rightBoxes.isEmpty {
+            return leftBoxes.contains { l in rightBoxes.contains { obbsOverlap(l, $0) } }
+        }
+        let left = aabb(of: a)
+        let right = aabb(of: b)
+        return aabbsOverlap(minA: left.min, maxA: left.max, minB: right.min, maxB: right.max)
+    }
+
+    private static func obbs(in volume: DesignCollisionVolume) -> [DesignOBB] {
+        switch volume {
+        case .orientedBox(let box): return [box]
+        case .compoundBoxes(let boxes): return boxes
+        case .convexHull: return []
+        }
+    }
+
+    private static func aabb(of volume: DesignCollisionVolume) -> (min: SIMD3<Float>, max: SIMD3<Float>) {
+        switch volume {
+        case .orientedBox(let box):
+            return box.worldAABB
+        case .compoundBoxes(let boxes):
+            guard let first = boxes.first else {
+                return (SIMD3<Float>.zero, SIMD3<Float>.zero)
+            }
+            var lo = first.worldAABB.min
+            var hi = first.worldAABB.max
+            for box in boxes.dropFirst() {
+                let a = box.worldAABB
+                lo = simd_min(lo, a.min)
+                hi = simd_max(hi, a.max)
+            }
+            return (lo, hi)
+        case .convexHull(let vertices):
+            guard let first = vertices.first else {
+                return (SIMD3<Float>.zero, SIMD3<Float>.zero)
+            }
+            var lo = first
+            var hi = first
+            for v in vertices.dropFirst() {
+                lo = simd_min(lo, v)
+                hi = simd_max(hi, v)
+            }
+            return (lo, hi)
+        }
     }
 
     /// Evaluates walls + placed items (pure, testable seam shared by both collision checkers).
@@ -115,11 +167,12 @@ nonisolated enum DesignCollisionGeometry {
         walls: [DesignWallPlane],
         placedItems: [DesignItem]
     ) -> DesignFitResult {
-        // 1. Placed Design Items (full height with ~5 mm total inward tolerance)
-        let candidateItemOBB = volume.shrunkForItemOverlap()
+        // 1. Placed Design Items (full height with ~5 mm inward tolerance on the candidate)
+        let candidateVolume = DesignBoxGeometry(dimensions: volume.dimensions)
+            .collisionVolume(at: DesignItemPose(basePosition: volume.basePosition, yaw: volume.yaw))
+            .inset(by: DesignPlacementVolume.placedItemOverlapToleranceMeters)
         for item in placedItems {
-            let placedOBB = DesignPlacementVolume(item: item).shrunkForItemOverlap(tolerance: 0)
-            if obbsOverlap(candidateItemOBB, placedOBB) {
+            if volumesOverlap(candidateVolume, item.shape.collisionVolume(at: item.pose)) {
                 return .blockedWhole
             }
         }

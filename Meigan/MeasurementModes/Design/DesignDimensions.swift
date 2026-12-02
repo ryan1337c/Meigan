@@ -269,4 +269,23 @@ nonisolated struct DesignDimensionDraft: Equatable, Sendable {
         let h = unit.formatForInput(meters: dims.heightMeters, locale: locale)
         return "\(w) × \(d) × \(h) \(unit.symbol)"
     }
+
+    /// Creates a draft populated from validated `DesignDimensions` in `unit`, preserving
+    /// exact canonical metres until the user edits an axis.
+    static func populated(
+        from dimensions: DesignDimensions,
+        unit: DesignInputUnit,
+        locale: Locale = .current
+    ) -> DesignDimensionDraft {
+        var draft = DesignDimensionDraft(
+            unit: unit,
+            widthText: unit.formatForInput(meters: dimensions.widthMeters, locale: locale),
+            depthText: unit.formatForInput(meters: dimensions.depthMeters, locale: locale),
+            heightText: unit.formatForInput(meters: dimensions.heightMeters, locale: locale)
+        )
+        draft.canonicalMeters[.width] = dimensions.widthMeters
+        draft.canonicalMeters[.depth] = dimensions.depthMeters
+        draft.canonicalMeters[.height] = dimensions.heightMeters
+        return draft
+    }
 }

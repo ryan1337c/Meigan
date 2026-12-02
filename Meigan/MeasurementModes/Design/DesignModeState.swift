@@ -8,11 +8,15 @@
 
 import Foundation
 
-/// Coordinator-reported placement status for Design Mode, consumed by SwiftUI chrome.
+/// Coordinator-reported placement and selection status for Design Mode, consumed by SwiftUI chrome.
 nonisolated struct DesignSceneStatus: Equatable, Sendable {
     var placedItemCount: Int = 0
     var hasValidSurface: Bool = false
     var isValidPlacement: Bool = true
+    var selectedItemID: UUID? = nil
+    var selectedItemDimensions: DesignDimensions? = nil
+    var editDimensionsBlocked: Bool = false
+    var dismissKeypadToken: Int = 0
 
     var isAtLimit: Bool {
         placedItemCount >= DesignSession.defaultMaxCount
@@ -24,6 +28,10 @@ nonisolated struct DesignSceneInput: Equatable, Sendable {
     var dimensions: DesignDimensions?
     /// Hides only the live ghost preview; placement logic and placed items are unaffected.
     var isPreviewHidden: Bool = false
+    var isKeypadOpen: Bool = false
+    /// Non-nil when SwiftUI's `dimensions` represent edits to the selected Design Item.
+    var editingItemID: UUID? = nil
+    var deleteSelectedToken: Int = 0
 }
 
 nonisolated struct DesignModeState: Equatable, Sendable {
@@ -37,11 +45,25 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     var sceneStatus = DesignSceneStatus()
     /// When true the ghost preview is hidden. Not persisted; reset when leaving Design Mode.
     var isPreviewHidden: Bool = false
+    /// ID of the placed Design Item currently loaded into the panel for live editing.
+    private(set) var activeEditItemID: UUID? = nil
+    /// Incremented when the user taps the glass Delete button for the selected item.
+    var deleteSelectedToken: Int = 0
+    private var stashedNewItemDraft: DesignDimensionDraft? = nil
+    private var lastHandledDismissKeypadToken: Int = 0
     private var hasSeededInitialUnit: Bool
 
     init(initialUnit: DesignInputUnit = .centimeters, isSeeded: Bool = false) {
         self.draft = DesignDimensionDraft(unit: initialUnit)
         self.hasSeededInitialUnit = isSeeded
+    }
+
+    var isEditingSelectedItem: Bool {
+        activeEditItemID != nil
+    }
+
+    var isEditDimensionsBlocked: Bool {
+        isEditingSelectedItem && sceneStatus.editDimensionsBlocked
     }
 
     /// Seeds the panel's starting unit once from Settings (`cm` for Metric, `in` for Imperial).
@@ -61,12 +83,47 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     }
 
     func sceneInput(locale: Locale = .current) -> DesignSceneInput {
-        DesignSceneInput(dimensions: validatedDimensions(locale: locale), isPreviewHidden: isPreviewHidden)
+        DesignSceneInput(
+            dimensions: validatedDimensions(locale: locale),
+            isPreviewHidden: isPreviewHidden,
+            isKeypadOpen: activeAxis != nil,
+            editingItemID: activeEditItemID,
+            deleteSelectedToken: deleteSelectedToken
+        )
     }
 
     /// True when the current live preview passes scene and placed-item fit checks.
     var isValidPlacement: Bool {
         sceneStatus.isValidPlacement
+    }
+
+    /// Reconciles SwiftUI panel state with coordinator-published selection and keypad signals.
+    mutating func syncFromSceneStatus(_ status: DesignSceneStatus, locale: Locale = .current) {
+        if status.dismissKeypadToken != lastHandledDismissKeypadToken {
+            lastHandledDismissKeypadToken = status.dismissKeypadToken
+            endEditing()
+        }
+
+        guard status.selectedItemID != activeEditItemID else { return }
+
+        if let newID = status.selectedItemID, let dims = status.selectedItemDimensions {
+            if activeEditItemID == nil {
+                stashedNewItemDraft = draft
+            }
+            activeEditItemID = newID
+            draft = DesignDimensionDraft.populated(from: dims, unit: draft.unit, locale: locale)
+            endEditing()
+        } else {
+            activeEditItemID = nil
+            if var restored = stashedNewItemDraft {
+                if restored.unit != draft.unit {
+                    restored.switchUnit(to: draft.unit, locale: locale)
+                }
+                draft = restored
+                stashedNewItemDraft = nil
+            }
+            endEditing()
+        }
     }
 
     // MARK: - Keypad focus

@@ -12,8 +12,11 @@ import UIKit
 extension ARMeasurementView {
     @ViewBuilder
     func designModeOverlay(isSelected: Bool, isCoachingActive: Bool, footerHeight: CGFloat) -> some View {
-        if isSelected, !isCoachingActive {
+        if isSelected {
             DesignModeOverlay(state: $designState, footerHeight: footerHeight)
+                .opacity(isCoachingActive ? 0 : 1)
+                .allowsHitTesting(!isCoachingActive)
+                .accessibilityHidden(isCoachingActive)
         }
     }
 
@@ -32,13 +35,16 @@ extension ARMeasurementView {
             && !isFlattenScanActive
     }
 
-    /// Hide preview is a view mode: no crosshair, no placing, no aiming hints.
+    /// Hide preview or an active item selection suppresses crosshair, placing, and aiming hints.
     private var isDesignViewOnly: Bool {
-        designState.isPreviewHidden
+        designState.isPreviewHidden || designState.isEditingSelectedItem
     }
 
-    /// Target flag for the HUD; false in Design view mode so the crosshair dot hides.
-    /// (`isPreviewHidden` resets when leaving Design, so other modes are unaffected.)
+    var isDesignItemSelected: Bool {
+        designState.isEditingSelectedItem
+    }
+
+    /// Target flag for the HUD; false in Design view mode or while editing a selected item.
     var overlayHasValidTarget: Bool {
         hasValidTarget && !isDesignViewOnly
     }
@@ -52,6 +58,9 @@ extension ARMeasurementView {
     }
 
     var designGuideText: String {
+        if designState.isEditingSelectedItem {
+            return ""
+        }
         if designState.sceneStatus.isAtLimit {
             return "Maximum of \(DesignSession.defaultMaxCount) items placed — tap Clear All to start over"
         }
@@ -64,6 +73,14 @@ extension ARMeasurementView {
     func handleDesignPlaceTap() {
         guard canPlaceDesignItem else { return }
         placeMarkToken += 1
+        if settings.hapticFeedbackEnabled {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        }
+    }
+
+    func handleDesignDeleteTap() {
+        guard designState.isEditingSelectedItem else { return }
+        designState.deleteSelectedToken += 1
         if settings.hapticFeedbackEnabled {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         }
