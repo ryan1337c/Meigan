@@ -36,6 +36,33 @@ struct DesignCollisionTests {
         #expect(DesignCollisionGeometry.evaluateWallsAndPlacedItems(volume: rotated, walls: [], placedItems: [placed]) == .blockedWhole)
     }
 
+    /// A 45° roll increases the XZ diagonal reach so a 2 mm true overlap is still inside the
+    /// old 5 mm face skin (~7 mm along the diagonal) but is blocked at the 0.5 mm skin.
+    @Test func tiltedCornerTwoMillimetersInsideNeighborIsBlocked() throws {
+        let cube = try dims(0.5, 0.5, 0.5)
+        let neighbor = DesignItem(
+            dimensions: cube,
+            basePosition: .zero,
+            yaw: 0,
+            planeNormal: SIMD3<Float>(0, 1, 0)
+        )
+        let roll = DesignOrientation.quaternion(from: DesignEulerAngles(degrees: 0, 0, 45))
+        let half = Float(0.25)
+        let reachX = half * sqrtf(2)
+        let overlap: Float = 0.002
+        let volume = DesignPlacementVolume(
+            basePosition: SIMD3<Float>(half + reachX - overlap, reachX - half, 0),
+            orientation: roll,
+            dimensions: cube
+        )
+        #expect(DesignCollisionGeometry.evaluateWallsAndPlacedItems(
+            volume: volume,
+            walls: [],
+            placedItems: [neighbor]
+        ) == .blockedWhole)
+        #expect(abs(DesignPlacementVolume.placedItemOverlapToleranceMeters - 0.0005) < 1e-8)
+    }
+
     // MARK: - OBB–Triangle & 1.5 cm supporting-surface margin
 
     @Test func obbTriangleIgnoresGeometryWithinSupportingSurfaceMargin() throws {

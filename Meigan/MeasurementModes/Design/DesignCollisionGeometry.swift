@@ -27,30 +27,32 @@ nonisolated enum DesignCollisionGeometry {
         minA.z <= maxB.z && maxA.z >= minB.z
     }
 
-    /// Exact 3D SAT overlap test for two upright OBBs (both aligned with world `+Y`).
+    /// Exact 3D SAT overlap test for two OBBs in any orientation (15 axes).
+    /// Touching faces count as separated so flush stacking and side-by-side placement are allowed.
     static func obbsOverlap(_ a: DesignOBB, _ b: DesignOBB) -> Bool {
-        // 1. Vertical Y overlap (strict `<` so flush stacking doesn't collide).
-        if abs(a.center.y - b.center.y) >= (a.halfExtents.y + b.halfExtents.y) {
-            return false
+        let delta = b.center - a.center
+        let aAxes = [a.axisX, a.axisY, a.axisZ]
+        let bAxes = [b.axisX, b.axisY, b.axisZ]
+
+        func separated(on axis: SIMD3<Float>) -> Bool {
+            abs(simd_dot(delta, axis)) >= a.projectedRadius(onto: axis) + b.projectedRadius(onto: axis)
         }
 
-        // 2. Horizontal 2D SAT across the 4 face normals in XZ.
-        let delta = b.center - a.center
-        let axes = [a.axisX, a.axisZ, b.axisX, b.axisZ]
-        for axis in axes {
-            let dist = abs(simd_dot(delta, axis))
-            let projA = abs(simd_dot(a.axisX, axis)) * a.halfExtents.x
-                + abs(simd_dot(a.axisZ, axis)) * a.halfExtents.z
-            let projB = abs(simd_dot(b.axisX, axis)) * b.halfExtents.x
-                + abs(simd_dot(b.axisZ, axis)) * b.halfExtents.z
-            if dist >= (projA + projB) {
-                return false
+        for axis in aAxes + bAxes where separated(on: axis) {
+            return false
+        }
+        // Edge–edge axes; near-parallel pairs are already covered by the face axes.
+        for edgeA in aAxes {
+            for edgeB in bAxes {
+                let axis = simd_cross(edgeA, edgeB)
+                guard simd_length_squared(axis) > 1e-6 else { continue }
+                if separated(on: simd_normalize(axis)) { return false }
             }
         }
         return true
     }
 
-    /// Exact 3D SAT intersection test between an upright OBB and a world-space triangle.
+    /// Exact 3D SAT intersection test between an OBB and a world-space triangle.
     static func obbIntersectsTriangle(
         _ obb: DesignOBB,
         _ v0World: SIMD3<Float>,
@@ -102,7 +104,7 @@ nonisolated enum DesignCollisionGeometry {
     /// Tests whether a trimmed scene-collision OBB intersects a bounded vertical wall slab
     /// (thickened, and extended down to the bottom of the OBB).
     static func obbIntersectsWall(_ obb: DesignOBB, wall: DesignWallPlane) -> Bool {
-        let extendDownToY = obb.center.y - obb.halfExtents.y - DesignWallPlane.downwardMarginMeters
+        let extendDownToY = obb.worldAABB.min.y - DesignWallPlane.downwardMarginMeters
         return DesignWallCollision.obbIntersectsSlab(obb, wall: wall, extendDownToY: extendDownToY)
     }
 
@@ -167,9 +169,9 @@ nonisolated enum DesignCollisionGeometry {
         walls: [DesignWallPlane],
         placedItems: [DesignItem]
     ) -> DesignFitResult {
-        // 1. Placed Design Items (full height with ~5 mm inward tolerance on the candidate)
+        // 1. Placed Design Items (full height with 0.5 mm inward tolerance on the candidate)
         let candidateVolume = DesignBoxGeometry(dimensions: volume.dimensions)
-            .collisionVolume(at: DesignItemPose(basePosition: volume.basePosition, yaw: volume.yaw))
+            .collisionVolume(at: DesignItemPose(volume))
             .inset(by: DesignPlacementVolume.placedItemOverlapToleranceMeters)
         for item in placedItems {
             if volumesOverlap(candidateVolume, item.shape.collisionVolume(at: item.pose)) {
@@ -207,11 +209,12 @@ nonisolated enum DesignCollisionGeometry {
 
     /// Splits a volume's local XZ footprint rectangle `[-w/2, w/2] × [-d/2, d/2]` sequentially
     /// across one or more vertical wall planes into a clear polygon and disjoint blocked polygons.
+    /// Tilted volumes have no flat footprint to split and return `nil` (treated as fully blocked).
     static func splitFootprint(
         volume: DesignPlacementVolume,
         byWalls walls: [DesignWallPlane]
     ) -> DesignFootprintSplit? {
-        guard !walls.isEmpty else { return nil }
+        guard !walls.isEmpty, volume.isUpright else { return nil }
 
         let hw = volume.halfWidth
         let hd = volume.halfDepth

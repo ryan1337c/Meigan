@@ -2,8 +2,9 @@
 //  DesignManipulationSolver.swift
 //  Meigan
 //
-//  Pure nonisolated geometry & collision-resolution solver for dragging and twisting
-//  a selected Design Item across horizontal surfaces and stacked item tops.
+//  Pure nonisolated geometry & collision-resolution solver for dragging a selected
+//  Design Item across horizontal surfaces and stacked item tops. Rotation is resolved
+//  by `DesignRotationController` (allow-but-red, revert on release).
 //
 
 import Foundation
@@ -13,12 +14,6 @@ import simd
 nonisolated struct DesignDragStepResult: Equatable, Sendable {
     let basePosition: SIMD3<Float>
     let planeNormal: SIMD3<Float>
-    let wasBlocked: Bool
-}
-
-/// Result of resolving one vertical-axis twist step for a selected Design Item.
-nonisolated struct DesignTwistStepResult: Equatable, Sendable {
-    let yaw: Float
     let wasBlocked: Bool
 }
 
@@ -36,8 +31,10 @@ nonisolated enum DesignManipulationSolver {
     /// Absolute floor for a substep; always capped at half the smaller side so a thin box cannot skip a wall.
     static let minSubstepMeters: Float = 0.001
 
-    static func maxDragSubstep(for dimensions: DesignDimensions) -> Float {
-        let minExtent = min(Float(dimensions.widthMeters), Float(dimensions.depthMeters))
+    /// Tilted items also count their height, since any face can end up facing the motion.
+    static func maxDragSubstep(for dimensions: DesignDimensions, isUpright: Bool = true) -> Float {
+        let footprintMin = min(Float(dimensions.widthMeters), Float(dimensions.depthMeters))
+        let minExtent = isUpright ? footprintMin : min(footprintMin, Float(dimensions.heightMeters))
         return min(minExtent * 0.5, max(minSubstepMeters, minExtent * substepExtentFraction))
     }
 
@@ -118,7 +115,7 @@ nonisolated enum DesignManipulationSolver {
         let sweep = sweepFurthestValid(
             from: startItem.basePosition,
             to: SIMD3<Float>(flatTarget.x, startItem.basePosition.y, flatTarget.z),
-            yaw: startItem.yaw,
+            orientation: startItem.orientation,
             dimensions: startItem.dimensions,
             isRoughlyValid: sweepCheap,
             isFullyValid: sweepFull
@@ -157,7 +154,7 @@ nonisolated enum DesignManipulationSolver {
             let slid = sweepFurthestValid(
                 from: contactPos,
                 to: slideTarget,
-                yaw: startItem.yaw,
+                orientation: startItem.orientation,
                 dimensions: startItem.dimensions,
                 isRoughlyValid: sweepCheap,
                 isFullyValid: sweepFull
@@ -176,88 +173,6 @@ nonisolated enum DesignManipulationSolver {
         )
     }
 
-    /// Largest yaw change in one twist substep: a footprint corner travels at most
-    /// `maxDragSubstep`, so a thin wall cannot be skipped when the gesture (or gain)
-    /// produces a large delta. The target yaw itself is not capped.
-    static func maxTwistSubstepRadians(for dimensions: DesignDimensions) -> Float {
-        let halfW = Float(dimensions.widthMeters) * 0.5
-        let halfD = Float(dimensions.depthMeters) * 0.5
-        let radius = hypot(halfW, halfD)
-        return maxDragSubstep(for: dimensions) / max(radius, 1e-4)
-    }
-
-    /// Resolves one vertical-axis twist step. Sweeps from the current yaw to
-    /// `candidateYaw` (the already-gained target) in substeps; a clear path commits
-    /// the full angle, and a blocked mid-angle stops at the last valid yaw.
-    static func resolveTwistStep(
-        item: DesignItem,
-        candidateYaw: Float,
-        isValidVolume: @escaping (DesignPlacementVolume) -> Bool
-    ) -> DesignTwistStepResult {
-        let startYaw = item.yaw
-        let delta = candidateYaw - startYaw
-        if abs(delta) <= 1e-6 {
-            let volume = DesignPlacementVolume(
-                basePosition: item.basePosition,
-                yaw: startYaw,
-                dimensions: item.dimensions
-            )
-            return DesignTwistStepResult(yaw: startYaw, wasBlocked: !isValidVolume(volume))
-        }
-
-        let maxStep = max(1e-4, maxTwistSubstepRadians(for: item.dimensions))
-        let steps = max(1, Int(ceil(abs(delta) / maxStep)))
-        var lastValid = startYaw
-        for step in 1...steps {
-            let yaw = startYaw + delta * (Float(step) / Float(steps))
-            let volume = DesignPlacementVolume(
-                basePosition: item.basePosition,
-                yaw: yaw,
-                dimensions: item.dimensions
-            )
-            if isValidVolume(volume) {
-                lastValid = yaw
-                continue
-            }
-            let contact = binarySearchFurthestValidYaw(
-                from: lastValid,
-                to: yaw,
-                item: item,
-                isValidVolume: isValidVolume
-            )
-            return DesignTwistStepResult(yaw: contact, wasBlocked: true)
-        }
-        return DesignTwistStepResult(yaw: lastValid, wasBlocked: false)
-    }
-
-    private static func binarySearchFurthestValidYaw(
-        from startYaw: Float,
-        to targetYaw: Float,
-        item: DesignItem,
-        isValidVolume: (DesignPlacementVolume) -> Bool
-    ) -> Float {
-        var lo: Float = 0
-        var hi: Float = 1
-        var best = startYaw
-        let span = targetYaw - startYaw
-        for _ in 0..<binarySearchSteps {
-            let mid = (lo + hi) * 0.5
-            let yaw = startYaw + span * mid
-            let volume = DesignPlacementVolume(
-                basePosition: item.basePosition,
-                yaw: yaw,
-                dimensions: item.dimensions
-            )
-            if isValidVolume(volume) {
-                lo = mid
-                best = yaw
-            } else {
-                hi = mid
-            }
-        }
-        return best
-    }
-
     /// Intersects a world-space ray with the horizontal plane `y = planeY` in front of `rayOrigin`.
     static func rayPlaneIntersection(
         rayOrigin: SIMD3<Float>,
@@ -270,7 +185,7 @@ nonisolated enum DesignManipulationSolver {
         return rayOrigin + rayDirection * t
     }
 
-    /// Raycasts against the top horizontal rectangles of all placed Design Items except `excludingID`.
+    /// Raycasts against the top horizontal rectangles of all upright placed Design Items except `excludingID`.
     static func raycastItemTopFaces(
         rayOrigin: SIMD3<Float>,
         rayDirection: SIMD3<Float>,
@@ -280,7 +195,7 @@ nonisolated enum DesignManipulationSolver {
         guard rayDirection.y < -1e-4 else { return nil }
         var closest: DesignItemTopFaceHit?
 
-        for item in items where item.id != excludingID {
+        for item in items where item.id != excludingID && item.isUpright {
             let topY = item.basePosition.y + Float(item.dimensions.heightMeters)
             let t = (topY - rayOrigin.y) / rayDirection.y
             guard t > 0.01, t < 30.0, t.isFinite else { continue }
@@ -307,18 +222,18 @@ nonisolated enum DesignManipulationSolver {
     private static func sweepFurthestValid(
         from start: SIMD3<Float>,
         to target: SIMD3<Float>,
-        yaw: Float,
+        orientation: simd_quatf,
         dimensions: DesignDimensions,
         isRoughlyValid: @escaping (DesignPlacementVolume) -> Bool,
         isFullyValid: @escaping (DesignPlacementVolume) -> Bool
     ) -> (position: SIMD3<Float>, wasBlocked: Bool) {
         let totalDist = simd_distance(start, target)
         guard totalDist > 1e-6 else {
-            let startVol = DesignPlacementVolume(basePosition: start, yaw: yaw, dimensions: dimensions)
+            let startVol = DesignPlacementVolume(basePosition: start, orientation: orientation, dimensions: dimensions)
             return (start, !isFullyValid(startVol))
         }
 
-        let maxSubstep = maxDragSubstep(for: dimensions)
+        let maxSubstep = maxDragSubstep(for: dimensions, isUpright: DesignOrientation.isUpright(orientation))
         let steps = max(1, Int(ceil(totalDist / max(maxSubstep, 1e-4))))
 
         var lastValid = start
@@ -326,7 +241,7 @@ nonisolated enum DesignManipulationSolver {
         for step in 1...steps {
             let t = Float(step) / Float(steps)
             let candidatePos = start + (target - start) * t
-            let vol = DesignPlacementVolume(basePosition: candidatePos, yaw: yaw, dimensions: dimensions)
+            let vol = DesignPlacementVolume(basePosition: candidatePos, orientation: orientation, dimensions: dimensions)
             if isRoughlyValid(vol), isFullyValid(vol) {
                 lastValid = candidatePos
                 continue
@@ -337,18 +252,18 @@ nonisolated enum DesignManipulationSolver {
                 : binarySearchFurthestValid(
                     from: lastValid,
                     to: candidatePos,
-                    yaw: yaw,
+                    orientation: orientation,
                     dimensions: dimensions,
                     isValidVolume: isRoughlyValid
                 )
-            let cheapVol = DesignPlacementVolume(basePosition: cheapContact, yaw: yaw, dimensions: dimensions)
+            let cheapVol = DesignPlacementVolume(basePosition: cheapContact, orientation: orientation, dimensions: dimensions)
             if isFullyValid(cheapVol) {
                 lastValid = cheapContact
             } else {
                 lastValid = binarySearchFurthestValid(
                     from: lastValid,
                     to: cheapContact,
-                    yaw: yaw,
+                    orientation: orientation,
                     dimensions: dimensions,
                     isValidVolume: isFullyValid
                 )
@@ -357,14 +272,14 @@ nonisolated enum DesignManipulationSolver {
             break
         }
 
-        let endVol = DesignPlacementVolume(basePosition: lastValid, yaw: yaw, dimensions: dimensions)
+        let endVol = DesignPlacementVolume(basePosition: lastValid, orientation: orientation, dimensions: dimensions)
         return (lastValid, blocked || !isFullyValid(endVol))
     }
 
     private static func binarySearchFurthestValid(
         from start: SIMD3<Float>,
         to target: SIMD3<Float>,
-        yaw: Float,
+        orientation: simd_quatf,
         dimensions: DesignDimensions,
         isValidVolume: @escaping (DesignPlacementVolume) -> Bool
     ) -> SIMD3<Float> {
@@ -374,7 +289,7 @@ nonisolated enum DesignManipulationSolver {
         for _ in 0..<binarySearchSteps {
             let mid = (lo + hi) * 0.5
             let pos = start + (target - start) * mid
-            let vol = DesignPlacementVolume(basePosition: pos, yaw: yaw, dimensions: dimensions)
+            let vol = DesignPlacementVolume(basePosition: pos, orientation: orientation, dimensions: dimensions)
             if isValidVolume(vol) {
                 lo = mid
                 best = pos

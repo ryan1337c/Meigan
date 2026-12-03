@@ -50,14 +50,16 @@ nonisolated enum DesignWallCollision {
     }
 
     static func expanded(_ wall: DesignWallPlane, for volume: DesignPlacementVolume) -> ExpandedWall {
-        expanded(wall, downToY: volume.basePosition.y - DesignWallPlane.downwardMarginMeters)
+        expanded(wall, downToY: volume.lowestY - DesignWallPlane.downwardMarginMeters)
     }
 
-    /// True when the upright OBB overlaps the wall's thickened, downward-extended slab.
+    /// True when the OBB overlaps the wall's thickened, downward-extended slab.
+    /// Tilted boxes use their world Y range and XZ shadow (conservative near the wall's top edge).
     static func obbIntersectsSlab(_ obb: DesignOBB, wall: DesignWallPlane, extendDownToY: Float) -> Bool {
         let expandedWall = expanded(wall, downToY: extendDownToY)
-        let itemMinY = obb.center.y - obb.halfExtents.y
-        let itemMaxY = obb.center.y + obb.halfExtents.y
+        let bounds = obb.worldAABB
+        let itemMinY = bounds.min.y
+        let itemMaxY = bounds.max.y
         if itemMaxY < expandedWall.minY || itemMinY > expandedWall.maxY { return false }
         return !separatedInXZ(obb: obb, wall: expandedWall)
     }
@@ -70,16 +72,15 @@ nonisolated enum DesignWallCollision {
 
     /// Half-extent of the volume projected onto the wall normal.
     static func projectedRadius(_ volume: DesignPlacementVolume, onto normal: SIMD3<Float>) -> Float {
-        abs(simd_dot(volume.axisX, normal)) * volume.halfWidth
-            + abs(simd_dot(volume.axisY, normal)) * volume.halfHeight
-            + abs(simd_dot(volume.axisZ, normal)) * volume.halfDepth
+        volume.obb.projectedRadius(onto: normal)
     }
 
     /// Depth of the volume inside this wall's bounded slab, or 0 if it does not overlap.
     static func penetrationDepth(_ volume: DesignPlacementVolume, wall: DesignWallPlane) -> Float {
         let expandedWall = expanded(wall, for: volume)
-        let itemMinY = volume.basePosition.y
-        let itemMaxY = volume.basePosition.y + Float(volume.dimensions.heightMeters)
+        let bounds = volume.worldAABB
+        let itemMinY = bounds.min.y
+        let itemMaxY = bounds.max.y
         if itemMaxY < expandedWall.minY || itemMinY > expandedWall.maxY { return 0 }
 
         let radius = projectedRadius(volume, onto: wall.normal)
@@ -111,17 +112,18 @@ nonisolated enum DesignWallCollision {
             depth = max(depth, penetrationDepth(volume, wall: wall))
         }
         let candidate = DesignBoxGeometry(dimensions: volume.dimensions)
-            .collisionVolume(at: DesignItemPose(basePosition: volume.basePosition, yaw: volume.yaw))
+            .collisionVolume(at: DesignItemPose(volume))
             .inset(by: DesignPlacementVolume.placedItemOverlapToleranceMeters)
         for item in placedItems {
             if DesignCollisionGeometry.volumesOverlap(candidate, item.shape.collisionVolume(at: item.pose)) {
-                let other = DesignPlacementVolume(item: item)
-                let delta = volume.center - other.center
-                let overlapX = volume.halfWidth + other.halfWidth - abs(simd_dot(delta, volume.axisX))
-                let overlapZ = volume.halfDepth + other.halfDepth - abs(simd_dot(delta, volume.axisZ))
-                let overlapY = volume.halfHeight + other.halfHeight - abs(delta.y)
-                if overlapX > 0, overlapZ > 0, overlapY > 0 {
-                    depth = max(depth, min(overlapX, min(overlapZ, overlapY)))
+                let mine = volume.obb
+                let other = DesignPlacementVolume(item: item).obb
+                let delta = mine.center - other.center
+                let overlaps = [mine.axisX, mine.axisY, mine.axisZ].map { axis in
+                    mine.projectedRadius(onto: axis) + other.projectedRadius(onto: axis) - abs(simd_dot(delta, axis))
+                }
+                if let shallowest = overlaps.min(), shallowest > 0 {
+                    depth = max(depth, shallowest)
                 }
             }
         }
@@ -157,7 +159,7 @@ nonisolated enum DesignWallCollision {
             let travel = depth + depenetrationClearanceMeters
             current = DesignPlacementVolume(
                 basePosition: current.basePosition + direction * travel,
-                yaw: current.yaw,
+                orientation: current.orientation,
                 dimensions: current.dimensions
             )
         }
@@ -189,10 +191,7 @@ nonisolated enum DesignWallCollision {
         to candidate: DesignPlacementVolume,
         wall: DesignWallPlane
     ) -> Bool {
-        let downToY = min(
-            start.basePosition.y,
-            candidate.basePosition.y
-        ) - DesignWallPlane.downwardMarginMeters
+        let downToY = min(start.lowestY, candidate.lowestY) - DesignWallPlane.downwardMarginMeters
         let expandedWall = expanded(wall, downToY: downToY)
         let n2 = xz(wall.normal)
         let u2 = xz(wall.tangentU)
@@ -227,34 +226,28 @@ nonisolated enum DesignWallCollision {
         return alongU <= expandedWall.halfWidth + radiusU
     }
 
+    /// 2D SAT between the box's XZ shadow and the wall slab's XZ rectangle. The shadow's
+    /// edge normals are perpendicular to the box axes projected onto XZ.
     private static func separatedInXZ(obb: DesignOBB, wall: ExpandedWall) -> Bool {
         let n2 = xz(wall.normal)
         let u2 = xz(wall.tangentU)
         guard simd_length_squared(n2) > 1e-10, simd_length_squared(u2) > 1e-10 else { return true }
         let nDir = simd_normalize(n2)
         let uDir = simd_normalize(u2)
-        let axisX = xz(obb.axisX)
-        let axisZ = xz(obb.axisZ)
-        let hx = obb.halfExtents.x
-        let hz = obb.halfExtents.z
         let delta = SIMD2<Float>(obb.center.x - wall.center.x, obb.center.z - wall.center.z)
 
-        func radius(_ axis: SIMD2<Float>) -> Float {
-            let dir = simd_length_squared(axis) > 1e-10 ? simd_normalize(axis) : axis
-            return abs(simd_dot(axisX, dir)) * hx + abs(simd_dot(axisZ, dir)) * hz
+        func separated(along dir: SIMD2<Float>) -> Bool {
+            let boxR = obb.projectedRadius(onto: SIMD3<Float>(dir.x, 0, dir.y))
+            let wallR = abs(simd_dot(uDir, dir)) * wall.halfWidth + abs(simd_dot(nDir, dir)) * wall.halfThickness
+            return abs(simd_dot(delta, dir)) >= boxR + wallR
         }
 
-        if abs(simd_dot(delta, nDir)) >= radius(nDir) + wall.halfThickness { return true }
-        if abs(simd_dot(delta, uDir)) >= radius(uDir) + wall.halfWidth { return true }
-        if simd_length_squared(axisX) > 1e-10 {
-            let dir = simd_normalize(axisX)
-            let wallR = abs(simd_dot(uDir, dir)) * wall.halfWidth + abs(simd_dot(nDir, dir)) * wall.halfThickness
-            if abs(simd_dot(delta, dir)) >= radius(dir) + wallR { return true }
-        }
-        if simd_length_squared(axisZ) > 1e-10 {
-            let dir = simd_normalize(axisZ)
-            let wallR = abs(simd_dot(uDir, dir)) * wall.halfWidth + abs(simd_dot(nDir, dir)) * wall.halfThickness
-            if abs(simd_dot(delta, dir)) >= radius(dir) + wallR { return true }
+        if separated(along: nDir) || separated(along: uDir) { return true }
+        for axis in [obb.axisX, obb.axisY, obb.axisZ] {
+            let projected = xz(axis)
+            guard simd_length_squared(projected) > 1e-8 else { continue }
+            let edgeNormal = simd_normalize(SIMD2<Float>(-projected.y, projected.x))
+            if separated(along: edgeNormal) { return true }
         }
         return false
     }
@@ -279,8 +272,6 @@ nonisolated enum DesignWallCollision {
 
     private static func xzRadius(_ volume: DesignPlacementVolume, along direction: SIMD2<Float>) -> Float {
         let dir = simd_length_squared(direction) > 1e-10 ? simd_normalize(direction) : direction
-        let axisX = xz(volume.axisX)
-        let axisZ = xz(volume.axisZ)
-        return abs(simd_dot(axisX, dir)) * volume.halfWidth + abs(simd_dot(axisZ, dir)) * volume.halfDepth
+        return volume.obb.projectedRadius(onto: SIMD3<Float>(dir.x, 0, dir.y))
     }
 }

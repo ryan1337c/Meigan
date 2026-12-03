@@ -35,9 +35,12 @@ extension ARMeasurementView {
             && !isFlattenScanActive
     }
 
-    /// Hide preview or an active item selection suppresses crosshair, placing, and aiming hints.
+    /// Hide preview, a post-place ghost suppression, or an active item selection
+    /// suppresses crosshair, placing, and aiming hints (including "Doesn't fit here").
     private var isDesignViewOnly: Bool {
-        designState.isPreviewHidden || designState.isEditingSelectedItem
+        designState.isPreviewHidden
+            || designState.sceneStatus.isPreviewSuppressed
+            || designState.isEditingSelectedItem
     }
 
     var isDesignItemSelected: Bool {

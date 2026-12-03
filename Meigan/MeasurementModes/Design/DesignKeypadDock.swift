@@ -34,11 +34,11 @@ struct DesignKeypadDock: View {
         if let axis = state.activeAxis {
             VStack(spacing: layout == .compactLandscape ? 8 : 12) {
                 DesignKeypadToolbar(
-                    activeAxis: axis,
+                    fields: DesignAxis.allCases,
+                    activeField: axis,
+                    label: { $0.label },
                     showsFieldArrows: layout != .compactLandscape,
                     onSelect: { state.beginEditing($0) },
-                    onPrevious: { state.focusPrevious() },
-                    onNext: { state.focusNext() },
                     onDone: { state.endEditing() }
                 )
 

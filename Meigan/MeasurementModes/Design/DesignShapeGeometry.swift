@@ -10,20 +10,30 @@
 import Foundation
 import simd
 
-/// World pose of a Design Item: base centre and yaw around world `+Y`.
+/// World pose of a Design Item: base position (center minus half height) and full orientation.
 nonisolated struct DesignItemPose: Equatable, Sendable {
     var basePosition: SIMD3<Float>
-    var yaw: Float
+    var orientation: simd_quatf
 
-    init(basePosition: SIMD3<Float>, yaw: Float) {
+    init(basePosition: SIMD3<Float>, orientation: simd_quatf) {
         self.basePosition = basePosition
-        self.yaw = yaw
+        self.orientation = orientation
+    }
+
+    /// Upright pose turned `yaw` radians around world `+Y`.
+    init(basePosition: SIMD3<Float>, yaw: Float) {
+        self.init(basePosition: basePosition, orientation: DesignOrientation.upright(yaw: yaw))
     }
 
     init(_ item: DesignItem) {
-        self.basePosition = item.basePosition
-        self.yaw = item.yaw
+        self.init(basePosition: item.basePosition, orientation: item.orientation)
     }
+
+    init(_ volume: DesignPlacementVolume) {
+        self.init(basePosition: volume.basePosition, orientation: volume.orientation)
+    }
+
+    var isUpright: Bool { DesignOrientation.isUpright(orientation) }
 }
 
 /// Simple polygon in world XZ, stored as `(x, z)` vertices.
@@ -93,21 +103,28 @@ nonisolated protocol DesignShapeGeometry: Sendable {
     func collisionVolume(at pose: DesignItemPose) -> DesignCollisionVolume
 }
 
-/// Axis-aligned-in-local box: Width × Depth base, Height up, yaw around world `+Y`.
+/// Axis-aligned-in-local box: Width × Depth base, Height up, any orientation about its center.
 nonisolated struct DesignBoxGeometry: DesignShapeGeometry {
     var dimensions: DesignDimensions
 
+    /// Upright: the base rectangle. Tilted: the convex hull of the box's shadow on XZ.
     func footprint(at pose: DesignItemPose) -> DesignXZPolygon {
-        DesignXZPolygon.rectangle(
+        guard pose.isUpright else {
+            let corners = volume(at: pose).obb.corners.map { SIMD2<Float>($0.x, $0.z) }
+            return DesignXZPolygon(vertices: DesignPolygonGeometry.convexHull(corners))
+        }
+        return DesignXZPolygon.rectangle(
             centerX: pose.basePosition.x,
             centerZ: pose.basePosition.z,
             width: Float(dimensions.widthMeters),
             depth: Float(dimensions.depthMeters),
-            yaw: pose.yaw
+            yaw: DesignOrientation.euler(of: pose.orientation).yaw
         )
     }
 
+    /// Only an upright box offers its top as a support; a tilted top is not flat in world space.
     func supportFaces(at pose: DesignItemPose) -> [DesignSupportFace] {
+        guard pose.isUpright else { return [] }
         let topY = pose.basePosition.y + Float(dimensions.heightMeters)
         return [
             DesignSupportFace(
@@ -119,34 +136,27 @@ nonisolated struct DesignBoxGeometry: DesignShapeGeometry {
     }
 
     func collisionVolume(at pose: DesignItemPose) -> DesignCollisionVolume {
-        let volume = DesignPlacementVolume(
-            basePosition: pose.basePosition,
-            yaw: pose.yaw,
-            dimensions: dimensions
-        )
-        return .orientedBox(
-            DesignOBB(
-                center: volume.center,
-                axisX: volume.axisX,
-                axisZ: volume.axisZ,
-                halfExtents: SIMD3<Float>(volume.halfWidth, volume.halfHeight, volume.halfDepth)
-            )
-        )
+        .orientedBox(volume(at: pose).obb)
+    }
+
+    private func volume(at pose: DesignItemPose) -> DesignPlacementVolume {
+        DesignPlacementVolume(basePosition: pose.basePosition, orientation: pose.orientation, dimensions: dimensions)
     }
 }
 
-extension DesignItem {
+nonisolated extension DesignItem {
     var pose: DesignItemPose { DesignItemPose(self) }
 
     /// v1 items are boxes. Swap this for a shape registry when new kinds land.
     var shape: DesignBoxGeometry { DesignBoxGeometry(dimensions: dimensions) }
 }
 
-extension DesignOBB {
+nonisolated extension DesignOBB {
     func inset(by tolerance: Float) -> DesignOBB {
         DesignOBB(
             center: center,
             axisX: axisX,
+            axisY: axisY,
             axisZ: axisZ,
             halfExtents: SIMD3<Float>(
                 max(1e-4, halfExtents.x - tolerance),

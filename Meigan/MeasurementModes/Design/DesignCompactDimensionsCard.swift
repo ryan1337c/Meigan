@@ -4,6 +4,7 @@
 //
 //  iPhone Design card: W / D / H selector (with values), unit menu, collapse, and
 //  steppers (+ slider in portrait) for one axis at a time, sized to stay below the reticle.
+//  While editing a placed item, a Size / Rotate toggle swaps in the Pitch / Yaw / Roll controls.
 //
 
 import SwiftUI
@@ -29,27 +30,34 @@ struct DesignCompactDimensionsCard: View {
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(Color(red: 1.0, green: 0.55, blue: 0.55))
                     }
+                    editModeToggle
                 }
                 .padding(.horizontal, 4)
             }
 
-            HStack(spacing: 6) {
-                axisSelector
-                unitMenu
-                collapseButton
+            if state.isEditingSelectedItem && state.isShowingRotation {
+                DesignCompactRotationControls(state: $state, hapticsEnabled: hapticsEnabled) {
+                    collapseButton
+                }
+            } else {
+                HStack(spacing: 6) {
+                    axisSelector
+                    unitMenu
+                    collapseButton
+                }
+
+                DesignAxisStepperControl(
+                    draft: $state.draft,
+                    axis: axis,
+                    isEditing: state.activeAxis == axis,
+                    showsSlider: showsSlider,
+                    valueFontSize: 32,
+                    hapticsEnabled: hapticsEnabled,
+                    onEditValue: { state.beginEditing(axis) }
+                )
             }
 
-            DesignAxisStepperControl(
-                draft: $state.draft,
-                axis: axis,
-                isEditing: state.activeAxis == axis,
-                showsSlider: showsSlider,
-                valueFontSize: 32,
-                hapticsEnabled: hapticsEnabled,
-                onEditValue: { state.beginEditing(axis) }
-            )
-
-            if case .invalid(let error) = state.draft.state(for: axis) {
+            if !state.isShowingRotation, case .invalid(let error) = state.draft.state(for: axis) {
                 Text(error.message(unit: state.draft.unit))
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(Color(red: 1.0, green: 0.55, blue: 0.55))
@@ -98,6 +106,36 @@ struct DesignCompactDimensionsCard: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Color.white.opacity(0.1))
         )
+    }
+
+    /// Size / Rotate switch for a selected item.
+    private var editModeToggle: some View {
+        HStack(spacing: 2) {
+            modeButton(systemImage: "ruler", label: "Size", isRotation: false)
+            modeButton(systemImage: "rotate.3d", label: "Rotate", isRotation: true)
+        }
+        .padding(2)
+        .background(Capsule().fill(Color.white.opacity(0.1)))
+    }
+
+    private func modeButton(systemImage: String, label: String, isRotation: Bool) -> some View {
+        let isSelected = state.isShowingRotation == isRotation
+        return Button {
+            state.endEditing()
+            state.isShowingRotation = isRotation
+        } label: {
+            Image(systemName: systemImage)
+                .font(.footnote.weight(.semibold))
+                .frame(width: 40, height: 32)
+                .background {
+                    if isSelected { Capsule().fill(Color.accentColor) }
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 
     private var unitMenu: some View {

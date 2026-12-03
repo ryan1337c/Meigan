@@ -24,6 +24,8 @@ nonisolated enum DesignPreviewPolicy {
 
     /// `true` when the reticle has moved off the suppressed item (outside its footprint
     /// and at least `reshowMinDistanceMeters` from the base centre).
+    /// While suppressed, the Place button must not show "Doesn't fit here": the hidden
+    /// ghost still occupies the new item's pose and would otherwise look blocked.
     static func shouldReshowPreview(
         reticleWorld: SIMD3<Float>,
         suppression: DesignPreviewSuppression

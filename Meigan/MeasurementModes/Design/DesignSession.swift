@@ -56,7 +56,7 @@ final class DesignSession {
         id: UUID,
         dimensions: DesignDimensions,
         basePosition: SIMD3<Float>,
-        yaw: Float,
+        orientation: simd_quatf,
         planeNormal: SIMD3<Float>
     ) -> DesignItem? {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return nil }
@@ -66,11 +66,23 @@ final class DesignSession {
             kind: existing.kind,
             dimensions: dimensions,
             basePosition: basePosition,
-            yaw: yaw,
+            orientation: orientation,
             planeNormal: planeNormal
         )
         items[index] = updated
         return updated
+    }
+
+    /// Replaces a stored item with `item` (matched by `id`), keeping its slot.
+    @discardableResult
+    func update(_ item: DesignItem) -> DesignItem? {
+        update(
+            id: item.id,
+            dimensions: item.dimensions,
+            basePosition: item.basePosition,
+            orientation: item.orientation,
+            planeNormal: item.planeNormal
+        )
     }
 
     /// Removes a single Design Item by `id`, freeing a slot under `maxCount`.

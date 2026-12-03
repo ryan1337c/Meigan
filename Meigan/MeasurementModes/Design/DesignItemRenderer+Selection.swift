@@ -45,7 +45,7 @@ extension DesignItemRenderer {
         let visual = placedEntries[index].visual
 
         placedEntries[index].item = item
-        visual.root.position = item.basePosition
+        visual.root.position = item.renderOrigin
         visual.root.orientation = item.worldOrientation
 
         if oldDims != item.dimensions {
