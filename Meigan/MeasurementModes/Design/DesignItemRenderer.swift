@@ -29,11 +29,21 @@ final class DesignItemRenderer {
         static let prohibitionMaxRadiusMeters: Float = 0.14
     }
 
-    struct RenderedItem {
+    final class RenderedItem {
         let root: Entity
         let fill: ModelEntity
-        let edges: [ModelEntity]
+        var edges: [ModelEntity]
+        var activeEdgeCount: Int
+        var usesCustomFillMesh: Bool = false
         let prohibitionIcon: Entity
+
+        init(root: Entity, fill: ModelEntity, edges: [ModelEntity], prohibitionIcon: Entity) {
+            self.root = root
+            self.fill = fill
+            self.edges = edges
+            self.activeEdgeCount = edges.count
+            self.prohibitionIcon = prohibitionIcon
+        }
     }
 
     struct PlacedEntry {
@@ -42,7 +52,7 @@ final class DesignItemRenderer {
         var labelEntities: [Entity]
     }
 
-    private let unitBoxMesh: MeshResource
+    let unitBoxMesh: MeshResource
     private let prohibitionMesh: MeshResource?
     let normalFillMaterial: UnlitMaterial
     let normalEdgeMaterial: UnlitMaterial
@@ -58,7 +68,7 @@ final class DesignItemRenderer {
 
     private let previewItem: RenderedItem
     private let previewSplitRenderer: DesignPreviewSplitRenderer
-    private var lastPreviewDimensions: DesignDimensions?
+    private var lastPreviewShape: DesignShape?
     private var lastPreviewUsingCoralFill = false
     var placedEntries: [PlacedEntry] = []
     var entityItemIDMap: [ObjectIdentifier: UUID] = [:]
@@ -128,10 +138,10 @@ final class DesignItemRenderer {
         cameraWorld: SIMD3<Float>,
         cameraUp: SIMD3<Float>
     ) {
-        let dimensions = volume.dimensions
-        if lastPreviewDimensions != dimensions {
-            Self.applyDimensions(dimensions, to: previewItem)
-            lastPreviewDimensions = dimensions
+        let shape = volume.shape
+        if lastPreviewShape != shape {
+            applyShape(shape, to: previewItem, edgeMaterial: normalEdgeMaterial)
+            lastPreviewShape = shape
         }
 
         previewItem.root.position = volume.center - simd_act(volume.orientation, SIMD3<Float>(0, volume.halfHeight, 0))
@@ -147,7 +157,7 @@ final class DesignItemRenderer {
             previewItem.prohibitionIcon.isEnabled = false
 
         case .blockedWhole:
-            applyWholeBlockedPreview(dimensions: dimensions, volume: volume, cameraWorld: cameraWorld, cameraUp: cameraUp)
+            applyWholeBlockedPreview(shape: shape, volume: volume, cameraWorld: cameraWorld, cameraUp: cameraUp)
 
         case .blockedByWalls(let walls):
             if previewSplitRenderer.showWallSplit(volume: volume, walls: walls) {
@@ -155,7 +165,7 @@ final class DesignItemRenderer {
                 setEdgesEnabled(false, on: previewItem)
                 showProhibitionIcon(volume: volume, cameraWorld: cameraWorld, cameraUp: cameraUp)
             } else {
-                applyWholeBlockedPreview(dimensions: dimensions, volume: volume, cameraWorld: cameraWorld, cameraUp: cameraUp)
+                applyWholeBlockedPreview(shape: shape, volume: volume, cameraWorld: cameraWorld, cameraUp: cameraUp)
             }
         }
     }
@@ -175,7 +185,7 @@ final class DesignItemRenderer {
     }
 
     private func applyWholeBlockedPreview(
-        dimensions: DesignDimensions,
+        shape: DesignShape,
         volume: DesignPlacementVolume,
         cameraWorld: SIMD3<Float>,
         cameraUp: SIMD3<Float>
@@ -183,7 +193,7 @@ final class DesignItemRenderer {
         setPreviewFillMaterial(coral: true)
         previewItem.fill.isEnabled = true
         setEdgesEnabled(false, on: previewItem)
-        previewSplitRenderer.showWholeBlockedEdges(dimensions: dimensions)
+        previewSplitRenderer.showWholeBlockedEdges(shape: shape)
         showProhibitionIcon(volume: volume, cameraWorld: cameraWorld, cameraUp: cameraUp)
     }
 
@@ -194,8 +204,8 @@ final class DesignItemRenderer {
     }
 
     private func setEdgesEnabled(_ enabled: Bool, on visual: RenderedItem) {
-        for edge in visual.edges {
-            edge.isEnabled = enabled
+        for (index, edge) in visual.edges.enumerated() {
+            edge.isEnabled = enabled && index < visual.activeEdgeCount
         }
     }
 
@@ -224,7 +234,7 @@ final class DesignItemRenderer {
             edgeMaterial: normalEdgeMaterial,
             prohibitionMaterial: prohibitionMaterial
         )
-        Self.applyDimensions(item.dimensions, to: visual)
+        applyShape(item.shape, to: visual, edgeMaterial: normalEdgeMaterial)
         visual.root.position = item.renderOrigin
         visual.root.orientation = item.worldOrientation
         visual.root.isEnabled = true
@@ -351,61 +361,8 @@ final class DesignItemRenderer {
         return RenderedItem(root: root, fill: fill, edges: edges, prohibitionIcon: iconRoot)
     }
 
-    /// Positions and scales the fill box, 12 edges, and centered prohibition icon for `dimensions`
-    /// with the local origin at the center of the base (`Y = 0`) and extending upward to `Y = height`.
-    static func applyDimensions(
-        _ dimensions: DesignDimensions,
-        to visual: RenderedItem,
-        edgeMultiplier: Float = 1.0
-    ) {
-        let w = Float(dimensions.widthMeters)
-        let d = Float(dimensions.depthMeters)
-        let h = Float(dimensions.heightMeters)
-        let halfW = w * 0.5
-        let halfD = d * 0.5
-        let halfH = h * 0.5
-
-        visual.fill.position = SIMD3<Float>(0, halfH, 0)
-        visual.fill.scale = SIMD3<Float>(w, h, d)
-
-        let minDim = min(w, min(d, h))
-        let t = DesignEdgeStyle.thickness(for: dimensions, multiplier: edgeMultiplier)
-
-        let xScale = SIMD3<Float>(w + t, t, t)
-        let xPositions: [SIMD3<Float>] = [
-            SIMD3<Float>(0, 0, halfD), SIMD3<Float>(0, 0, -halfD),
-            SIMD3<Float>(0, h, halfD), SIMD3<Float>(0, h, -halfD)
-        ]
-        let zScale = SIMD3<Float>(t, t, d + t)
-        let zPositions: [SIMD3<Float>] = [
-            SIMD3<Float>(-halfW, 0, 0), SIMD3<Float>(halfW, 0, 0),
-            SIMD3<Float>(-halfW, h, 0), SIMD3<Float>(halfW, h, 0)
-        ]
-        let yScale = SIMD3<Float>(t, h + t, t)
-        let yPositions: [SIMD3<Float>] = [
-            SIMD3<Float>(-halfW, halfH, halfD), SIMD3<Float>(halfW, halfH, halfD),
-            SIMD3<Float>(-halfW, halfH, -halfD), SIMD3<Float>(halfW, halfH, -halfD)
-        ]
-
-        for i in 0..<4 {
-            visual.edges[i].position = xPositions[i]
-            visual.edges[i].scale = xScale
-            visual.edges[4 + i].position = zPositions[i]
-            visual.edges[4 + i].scale = zScale
-            visual.edges[8 + i].position = yPositions[i]
-            visual.edges[8 + i].scale = yScale
-        }
-
-        let iconRadius = min(
-            Style.prohibitionMaxRadiusMeters,
-            max(Style.prohibitionMinRadiusMeters, minDim * 0.22)
-        )
-        visual.prohibitionIcon.position = SIMD3<Float>(0, halfH, 0)
-        visual.prohibitionIcon.scale = SIMD3<Float>(repeating: iconRadius)
-    }
-
     static func makeEdgeLabelEntities(for item: DesignItem, unit: MeasurementUnit) -> [Entity] {
-        item.localEdgeLabelSegments.all.map { seg in
+        item.shape.localLabelSegments.map { seg in
             let text = MeasurementUnit.formatDistanceForMesh3D(meters: Float(seg.lengthMeters), unit: unit)
             return ARSceneView.Coordinator.makeMeasurementLabelStack(displayText: text)
         }

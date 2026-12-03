@@ -2,9 +2,8 @@
 //  DesignShapeGeometry.swift
 //  Meigan
 //
-//  Shape-agnostic geometry for Design Items: a world-space footprint, upward
-//  support faces, and a collision volume. `DesignBoxGeometry` is the v1 shape.
-//  A later round table or L-desk plugs in by conforming to `DesignShapeGeometry`.
+//  World-space pose, footprint polygon, support face, and collision volume types
+//  shared across Design Shape definitions and placement/collision logic.
 //
 
 import Foundation
@@ -96,59 +95,8 @@ nonisolated enum DesignCollisionVolume: Equatable, Sendable {
     }
 }
 
-/// Answers footprint, support faces, and collision volume in world space for a pose.
-nonisolated protocol DesignShapeGeometry: Sendable {
-    func footprint(at pose: DesignItemPose) -> DesignXZPolygon
-    func supportFaces(at pose: DesignItemPose) -> [DesignSupportFace]
-    func collisionVolume(at pose: DesignItemPose) -> DesignCollisionVolume
-}
-
-/// Axis-aligned-in-local box: Width × Depth base, Height up, any orientation about its center.
-nonisolated struct DesignBoxGeometry: DesignShapeGeometry {
-    var dimensions: DesignDimensions
-
-    /// Upright: the base rectangle. Tilted: the convex hull of the box's shadow on XZ.
-    func footprint(at pose: DesignItemPose) -> DesignXZPolygon {
-        guard pose.isUpright else {
-            let corners = volume(at: pose).obb.corners.map { SIMD2<Float>($0.x, $0.z) }
-            return DesignXZPolygon(vertices: DesignPolygonGeometry.convexHull(corners))
-        }
-        return DesignXZPolygon.rectangle(
-            centerX: pose.basePosition.x,
-            centerZ: pose.basePosition.z,
-            width: Float(dimensions.widthMeters),
-            depth: Float(dimensions.depthMeters),
-            yaw: DesignOrientation.euler(of: pose.orientation).yaw
-        )
-    }
-
-    /// Only an upright box offers its top as a support; a tilted top is not flat in world space.
-    func supportFaces(at pose: DesignItemPose) -> [DesignSupportFace] {
-        guard pose.isUpright else { return [] }
-        let topY = pose.basePosition.y + Float(dimensions.heightMeters)
-        return [
-            DesignSupportFace(
-                heightY: topY,
-                outline: footprint(at: pose),
-                normal: SIMD3<Float>(0, 1, 0)
-            )
-        ]
-    }
-
-    func collisionVolume(at pose: DesignItemPose) -> DesignCollisionVolume {
-        .orientedBox(volume(at: pose).obb)
-    }
-
-    private func volume(at pose: DesignItemPose) -> DesignPlacementVolume {
-        DesignPlacementVolume(basePosition: pose.basePosition, orientation: pose.orientation, dimensions: dimensions)
-    }
-}
-
 nonisolated extension DesignItem {
     var pose: DesignItemPose { DesignItemPose(self) }
-
-    /// v1 items are boxes. Swap this for a shape registry when new kinds land.
-    var shape: DesignBoxGeometry { DesignBoxGeometry(dimensions: dimensions) }
 }
 
 nonisolated extension DesignOBB {

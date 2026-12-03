@@ -22,8 +22,16 @@ _Avoid_: Form state, Raw dimensions
 The single linear unit (`cm`, `m`, `in`, or `ft`) currently active in the **Design Mode** side panel, seeded from app Settings on start and switched independently thereafter.
 _Avoid_: MeasurementUnit, Settings unit
 
+**Design Shape**:
+The geometric definition of a **Design Item** (such as a box, cylinder, or 3D model), supplying its parameter schema, local bounding box, render geometry, dimension labels, support points, and collision volume.
+_Avoid_: Shape geometry, Geometry source, Item kind
+
+**Design Shape Parameter**:
+A named, bounded scalar input belonging to a **Design Shape** (such as width, depth, height, or diameter) with a unit kind and valid range.
+_Avoid_: Axis, Form field, Dimension input
+
 **Design Item**:
-A virtual object placed in the AR scene during **Design Mode**, defined by its **Design Dimensions**, world pose, and geometry source (such as a box or a 3D model).
+A virtual object placed in the AR scene during **Design Mode**, defined by its **Design Shape** and world pose.
 _Avoid_: Box, Placed box, Prop, Model
 
 **Design Session**:

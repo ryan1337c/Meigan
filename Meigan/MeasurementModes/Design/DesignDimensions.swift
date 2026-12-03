@@ -68,7 +68,7 @@ nonisolated enum DesignAxisState: Equatable, Sendable {
 }
 
 /// Validated physical extents in metres (Width = X left–right, Depth = Z front–back, Height = Y up).
-nonisolated struct DesignDimensions: Equatable, Sendable {
+nonisolated struct DesignDimensions: Equatable, Hashable, Sendable {
     static let minMeters: Double = 0.01
     static let maxMeters: Double = 10.0
 

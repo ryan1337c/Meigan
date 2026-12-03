@@ -170,7 +170,7 @@ nonisolated enum DesignCollisionGeometry {
         placedItems: [DesignItem]
     ) -> DesignFitResult {
         // 1. Placed Design Items (full height with 0.5 mm inward tolerance on the candidate)
-        let candidateVolume = DesignBoxGeometry(dimensions: volume.dimensions)
+        let candidateVolume = volume.shape
             .collisionVolume(at: DesignItemPose(volume))
             .inset(by: DesignPlacementVolume.placedItemOverlapToleranceMeters)
         for item in placedItems {

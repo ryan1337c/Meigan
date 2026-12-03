@@ -32,16 +32,14 @@ final class DesignSession {
     /// Commits a new Design Item at the given pose if below `maxCount`.
     @discardableResult
     func place(
-        kind: DesignItemKind = .box,
-        dimensions: DesignDimensions,
+        shape: DesignShape,
         basePosition: SIMD3<Float>,
         yaw: Float,
         planeNormal: SIMD3<Float>
     ) -> DesignItem? {
         guard canPlace else { return nil }
         let item = DesignItem(
-            kind: kind,
-            dimensions: dimensions,
+            shape: shape,
             basePosition: basePosition,
             yaw: yaw,
             planeNormal: planeNormal
@@ -50,11 +48,27 @@ final class DesignSession {
         return item
     }
 
-    /// Updates an existing Design Item in place, preserving its `id` and `kind`.
+    /// Convenience overload committing a box Design Item from validated dimensions.
+    @discardableResult
+    func place(
+        dimensions: DesignDimensions,
+        basePosition: SIMD3<Float>,
+        yaw: Float,
+        planeNormal: SIMD3<Float>
+    ) -> DesignItem? {
+        place(
+            shape: .box(dimensions),
+            basePosition: basePosition,
+            yaw: yaw,
+            planeNormal: planeNormal
+        )
+    }
+
+    /// Updates an existing Design Item in place, preserving its `id`.
     @discardableResult
     func update(
         id: UUID,
-        dimensions: DesignDimensions,
+        shape: DesignShape,
         basePosition: SIMD3<Float>,
         orientation: simd_quatf,
         planeNormal: SIMD3<Float>
@@ -63,8 +77,7 @@ final class DesignSession {
         let existing = items[index]
         let updated = DesignItem(
             id: existing.id,
-            kind: existing.kind,
-            dimensions: dimensions,
+            shape: shape,
             basePosition: basePosition,
             orientation: orientation,
             planeNormal: planeNormal
@@ -73,12 +86,30 @@ final class DesignSession {
         return updated
     }
 
+    /// Convenience overload updating an existing Design Item as a box from validated dimensions.
+    @discardableResult
+    func update(
+        id: UUID,
+        dimensions: DesignDimensions,
+        basePosition: SIMD3<Float>,
+        orientation: simd_quatf,
+        planeNormal: SIMD3<Float>
+    ) -> DesignItem? {
+        update(
+            id: id,
+            shape: .box(dimensions),
+            basePosition: basePosition,
+            orientation: orientation,
+            planeNormal: planeNormal
+        )
+    }
+
     /// Replaces a stored item with `item` (matched by `id`), keeping its slot.
     @discardableResult
     func update(_ item: DesignItem) -> DesignItem? {
         update(
             id: item.id,
-            dimensions: item.dimensions,
+            shape: item.shape,
             basePosition: item.basePosition,
             orientation: item.orientation,
             planeNormal: item.planeNormal
