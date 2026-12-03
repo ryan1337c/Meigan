@@ -12,18 +12,32 @@ import UIKit
 import simd
 
 extension DesignItemRenderer {
-    /// Attaches a unit-box collision shape (auto-scaled with `visual.fill`) and VoiceOver
+    /// Attaches a hit-test collision shape matching `item.shape` and VoiceOver
     /// accessibility metadata to a newly placed Design Item visual.
     func attachPlacedItemMetadata(
         to visual: RenderedItem,
         for item: DesignItem,
         unit: MeasurementUnit
     ) {
-        visual.fill.collision = CollisionComponent(
-            shapes: [.generateBox(size: SIMD3<Float>(repeating: 1))]
-        )
+        updateHitCollisionShape(for: item.shape, on: visual)
         entityItemIDMap[ObjectIdentifier(visual.fill)] = item.id
         applyAccessibilityComponent(to: visual.fill, item: item, unit: unit, isSelected: item.id == selectedItemID)
+    }
+
+    /// Keeps `visual.fill.collision` aligned with `shape.localBounds` for both unit-box
+    /// (scaled/centered entity) and custom indexed triangle meshes (unit scale at local origin).
+    func updateHitCollisionShape(for shape: DesignShape, on visual: RenderedItem) {
+        let collisionShape: ShapeResource
+        switch shape.meshDescriptor {
+        case .unitBox:
+            collisionShape = .generateBox(size: SIMD3<Float>(repeating: 1))
+        case .indexedTriangles:
+            let bounds = shape.localBounds
+            collisionShape = ShapeResource
+                .generateBox(size: bounds.extents)
+                .offsetBy(translation: bounds.center)
+        }
+        visual.fill.collision = CollisionComponent(shapes: [collisionShape])
     }
 
     /// Resolves a hit-tested RealityKit entity back to its owning placed `DesignItem.id`.
@@ -59,6 +73,7 @@ extension DesignItemRenderer {
                 edgeMaterial: edgeMat,
                 edgeMultiplier: isSelected ? Style.selectedEdgeMultiplier : 1.0
             )
+            updateHitCollisionShape(for: item.shape, on: visual)
             for oldLabel in placedEntries[index].labelEntities {
                 oldLabel.removeFromParent()
             }
@@ -131,7 +146,7 @@ extension DesignItemRenderer {
             var component = AccessibilityComponent()
             component.isAccessibilityElement = true
             component.label = LocalizedStringResource(
-                stringLiteral: Self.accessibilityLabel(for: item.shape.boundingDimensions, unit: unit)
+                stringLiteral: Self.accessibilityLabel(for: item.shape, unit: unit)
             )
             component.traits = isSelected ? [.button, .selected] : [.button]
             entity.components.set(component)
@@ -146,11 +161,14 @@ extension DesignItemRenderer {
         }
     }
 
+    static func accessibilityLabel(for shape: DesignShape, unit: MeasurementUnit) -> String {
+        shape.accessibilityLabel { meters in
+            MeasurementUnit.formatDistanceForMesh3D(meters: Float(meters), unit: unit)
+        }
+    }
+
     static func accessibilityLabel(for dimensions: DesignDimensions, unit: MeasurementUnit) -> String {
-        let w = MeasurementUnit.formatDistanceForMesh3D(meters: Float(dimensions.widthMeters), unit: unit)
-        let d = MeasurementUnit.formatDistanceForMesh3D(meters: Float(dimensions.depthMeters), unit: unit)
-        let h = MeasurementUnit.formatDistanceForMesh3D(meters: Float(dimensions.heightMeters), unit: unit)
-        return "Design item, \(w) by \(d) by \(h)"
+        accessibilityLabel(for: .box(dimensions), unit: unit)
     }
 
     /// Parents each label to the item visual at the local edge midpoint, so the

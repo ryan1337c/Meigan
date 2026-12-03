@@ -13,7 +13,7 @@ struct DesignShapeTests {
         let schema = shape.parameterSchema
 
         #expect(schema.count == 3)
-        #expect(schema.map(\.id) == ["width", "depth", "height"])
+        #expect(schema.map(\.id) == [.width, .depth, .height])
         #expect(schema.map(\.label) == ["Width", "Depth", "Height"])
         for param in schema {
             #expect(param.unit == .length)

@@ -2,8 +2,8 @@
 //  DesignModeState.swift
 //  Meigan
 //
-//  Session-scoped UI state for Design Mode. Preserves typed dimensions and the
-//  in-panel unit across mode switches, independent of later Settings changes.
+//  Session-scoped UI state for Design Mode. Preserves typed dimensions, the selected
+//  shape kind, and the in-panel unit across mode switches, independent of later Settings changes.
 //
 
 import Foundation
@@ -16,6 +16,7 @@ nonisolated struct DesignSceneStatus: Equatable, Sendable {
     /// True while the ghost is hidden after a place so it does not stack on the new item.
     var isPreviewSuppressed: Bool = false
     var selectedItemID: UUID? = nil
+    var selectedItemShape: DesignShape? = nil
     var selectedItemDimensions: DesignDimensions? = nil
     var selectedItemRotation: DesignRotationDegrees? = nil
     var editDimensionsBlocked: Bool = false
@@ -26,15 +27,19 @@ nonisolated struct DesignSceneStatus: Equatable, Sendable {
     var isAtLimit: Bool {
         placedItemCount >= DesignSession.defaultMaxCount
     }
+
+    var resolvedSelectedShape: DesignShape? {
+        selectedItemShape ?? selectedItemDimensions.map { .box($0) }
+    }
 }
 
 /// SwiftUI-to-coordinator input for Design Mode, passed through `ARSceneView` as one value.
 nonisolated struct DesignSceneInput: Equatable, Sendable {
-    var dimensions: DesignDimensions?
+    var shape: DesignShape?
     /// Hides only the live ghost preview; placement logic and placed items are unaffected.
     var isPreviewHidden: Bool = false
     var isKeypadOpen: Bool = false
-    /// Non-nil when SwiftUI's `dimensions` represent edits to the selected Design Item.
+    /// Non-nil when SwiftUI's `shape` represents edits to the selected Design Item.
     var editingItemID: UUID? = nil
     var deleteSelectedToken: Int = 0
     /// Latest Pitch / Yaw / Roll change from the panel; applied once per `token`.
@@ -42,12 +47,14 @@ nonisolated struct DesignSceneInput: Equatable, Sendable {
 }
 
 nonisolated struct DesignModeState: Equatable, Sendable {
+    /// Selected shape kind for the next placed item and live preview.
+    var selectedShapeKind: DesignShapeKind = .box
     var draft: DesignDimensionDraft
     var isPanelExpanded: Bool = true
-    /// Axis currently being typed into with the docked keypad (`nil` hides the keypad).
-    var activeAxis: DesignAxis?
-    /// Axis shown by the single-axis compact (iPhone) card.
-    var selectedAxis: DesignAxis = .width
+    /// Parameter currently being typed into with the docked keypad (`nil` hides the keypad).
+    var activeAxis: DesignShapeParameterID?
+    /// Parameter shown by the single-parameter compact (iPhone) card.
+    var selectedAxis: DesignShapeParameterID = .width
     /// Pitch / Yaw / Roll controls for the selected item.
     var rotation = DesignRotationEditorState()
     /// iPhone card: shows the rotation controls instead of the dimension controls.
@@ -61,11 +68,12 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     /// Incremented when the user taps the glass Delete button for the selected item.
     var deleteSelectedToken: Int = 0
     private var stashedNewItemDraft: DesignDimensionDraft? = nil
+    private var stashedDraftsByKind: [DesignShapeKind: DesignDimensionDraft] = [:]
     private var lastHandledDismissKeypadToken: Int = 0
     private var hasSeededInitialUnit: Bool
 
     init(initialUnit: DesignInputUnit = .centimeters, isSeeded: Bool = false) {
-        self.draft = DesignDimensionDraft(unit: initialUnit)
+        self.draft = DesignDimensionDraft(unit: initialUnit, shapeKind: .box)
         self.hasSeededInitialUnit = isSeeded
     }
 
@@ -82,6 +90,11 @@ nonisolated struct DesignModeState: Equatable, Sendable {
         activeAxis != nil || rotation.activeAxis != nil
     }
 
+    /// Parameter descriptors currently shown by the panel (matches the active shape or selected item).
+    var activeParameterSchema: [DesignShapeParameterDescriptor] {
+        draft.parameterSchema
+    }
+
     /// Seeds the panel's starting unit once from Settings (`cm` for Metric, `in` for Imperial).
     /// Subsequent calls are ignored so later Settings changes do not overwrite the Design panel.
     mutating func seedInitialUnitIfNeeded(from measurementUnit: MeasurementUnit) {
@@ -90,17 +103,21 @@ nonisolated struct DesignModeState: Equatable, Sendable {
         draft.unit = DesignInputUnit.defaultUnit(for: measurementUnit)
     }
 
+    func validatedShape(locale: Locale = .current) -> DesignShape? {
+        draft.validatedShape(locale: locale)
+    }
+
     func validatedDimensions(locale: Locale = .current) -> DesignDimensions? {
         draft.validatedDimensions(locale: locale)
     }
 
     func canPlace(locale: Locale = .current) -> Bool {
-        validatedDimensions(locale: locale) != nil
+        validatedShape(locale: locale) != nil
     }
 
     func sceneInput(locale: Locale = .current) -> DesignSceneInput {
         DesignSceneInput(
-            dimensions: validatedDimensions(locale: locale),
+            shape: validatedShape(locale: locale),
             isPreviewHidden: isPreviewHidden,
             isKeypadOpen: isKeypadOpen,
             editingItemID: activeEditItemID,
@@ -114,6 +131,29 @@ nonisolated struct DesignModeState: Equatable, Sendable {
         sceneStatus.isValidPlacement
     }
 
+    /// Changes the shape for the next placed item without converting any placed items.
+    mutating func selectShapeKind(_ newKind: DesignShapeKind, locale: Locale = .current) {
+        guard !isEditingSelectedItem, newKind != selectedShapeKind else { return }
+        stashedDraftsByKind[selectedShapeKind] = draft
+        selectedShapeKind = newKind
+
+        let currentUnit = draft.unit
+        if var restored = stashedDraftsByKind[newKind] {
+            if restored.unit != currentUnit {
+                restored.switchUnit(to: currentUnit, locale: locale)
+            }
+            draft = restored
+        } else if newKind == .box {
+            draft = DesignDimensionDraft(unit: currentUnit, shapeKind: .box)
+        } else {
+            let defaultShape = DesignShapeCatalog.entry(for: newKind).defaultShape
+            draft = DesignDimensionDraft.populated(from: defaultShape, unit: currentUnit, locale: locale)
+        }
+
+        ensureSelectedAxisInSchema()
+        endEditing()
+    }
+
     /// Reconciles SwiftUI panel state with coordinator-published selection and keypad signals.
     mutating func syncFromSceneStatus(_ status: DesignSceneStatus, locale: Locale = .current) {
         if status.dismissKeypadToken != lastHandledDismissKeypadToken {
@@ -124,12 +164,13 @@ nonisolated struct DesignModeState: Equatable, Sendable {
         rotation.sync(itemID: status.selectedItemID, degrees: status.selectedItemRotation)
         guard status.selectedItemID != activeEditItemID else { return }
 
-        if let newID = status.selectedItemID, let dims = status.selectedItemDimensions {
+        if let newID = status.selectedItemID, let shape = status.resolvedSelectedShape {
             if activeEditItemID == nil {
                 stashedNewItemDraft = draft
             }
             activeEditItemID = newID
-            draft = DesignDimensionDraft.populated(from: dims, unit: draft.unit, locale: locale)
+            draft = DesignDimensionDraft.populated(from: shape, unit: draft.unit, locale: locale)
+            ensureSelectedAxisInSchema()
             endEditing()
         } else {
             activeEditItemID = nil
@@ -141,13 +182,14 @@ nonisolated struct DesignModeState: Equatable, Sendable {
                 draft = restored
                 stashedNewItemDraft = nil
             }
+            ensureSelectedAxisInSchema()
             endEditing()
         }
     }
 
     // MARK: - Keypad focus
 
-    mutating func beginEditing(_ axis: DesignAxis) {
+    mutating func beginEditing(_ axis: DesignShapeParameterID) {
         rotation.endTyping()
         activeAxis = axis
         selectedAxis = axis
@@ -165,18 +207,29 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     }
 
     mutating func focusNext() {
-        guard let next = activeAxis?.next else { return }
-        beginEditing(next)
+        guard let current = activeAxis else { return }
+        let ids = activeParameterSchema.map(\.id)
+        guard let index = ids.firstIndex(of: current), index + 1 < ids.count else { return }
+        beginEditing(ids[index + 1])
     }
 
     mutating func focusPrevious() {
-        guard let previous = activeAxis?.previous else { return }
-        beginEditing(previous)
+        guard let current = activeAxis else { return }
+        let ids = activeParameterSchema.map(\.id)
+        guard let index = ids.firstIndex(of: current), index > 0 else { return }
+        beginEditing(ids[index - 1])
     }
 
     /// Collapsing the panel also dismisses the keypad.
     mutating func setPanelExpanded(_ expanded: Bool) {
         isPanelExpanded = expanded
         if !expanded { endEditing() }
+    }
+
+    private mutating func ensureSelectedAxisInSchema() {
+        let ids = activeParameterSchema.map(\.id)
+        if !ids.contains(selectedAxis), let first = ids.first {
+            selectedAxis = first
+        }
     }
 }

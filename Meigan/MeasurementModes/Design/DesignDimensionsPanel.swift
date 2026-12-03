@@ -67,6 +67,12 @@ struct DesignDimensionsPanel: View {
     private var sidebarContent: some View {
         VStack(alignment: .leading, spacing: 10) {
             panelHeader
+            if !state.isEditingSelectedItem {
+                DesignShapePickerSection(
+                    selectedKind: state.selectedShapeKind,
+                    onSelect: { state.selectShapeKind($0) }
+                )
+            }
             unitPicker
 
             if state.isEditDimensionsBlocked {
@@ -77,13 +83,13 @@ struct DesignDimensionsPanel: View {
                     .accessibilityLabel("Doesn't fit here")
             }
 
-            ForEach(DesignAxis.allCases) { axis in
+            ForEach(state.activeParameterSchema) { parameter in
                 DesignDimensionCard(
                     draft: $state.draft,
-                    axis: axis,
-                    isEditing: state.activeAxis == axis,
+                    parameter: parameter,
+                    isEditing: state.activeAxis == parameter.id,
                     hapticsEnabled: hapticsEnabled,
-                    onEditValue: { state.beginEditing(axis) }
+                    onEditValue: { state.beginEditing(parameter.id) }
                 )
             }
 

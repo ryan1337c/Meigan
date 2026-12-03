@@ -15,7 +15,7 @@ A validated triple of physical extents — width (left–right), depth (front–
 _Avoid_: Size, Measurements, Bounds, BoxSize
 
 **Design Dimension Draft**:
-The unvalidated text input and active **Design Input Unit** currently being edited in the **Design Mode** side panel before becoming valid **Design Dimensions**.
+The unvalidated text input and active **Design Input Unit** currently being edited in the **Design Mode** side panel before becoming a valid **Design Shape**.
 _Avoid_: Form state, Raw dimensions
 
 **Design Input Unit**:
@@ -29,6 +29,14 @@ _Avoid_: Shape geometry, Geometry source, Item kind
 **Design Shape Parameter**:
 A named, bounded scalar input belonging to a **Design Shape** (such as width, depth, height, or diameter) with a unit kind and valid range.
 _Avoid_: Axis, Form field, Dimension input
+
+**Design Shape Catalog**:
+The ordered list of selectable **Design Shapes** offered in the **Design Mode** panel, pairing each shape with its display name, icon, and starting size.
+_Avoid_: Shape list, Shape registry, Shape menu
+
+**Cylinder**:
+A **Design Shape** defined by a circular diameter and a vertical height, with flat top and bottom caps.
+_Avoid_: Tube, Pillar, Drum
 
 **Design Footprint**:
 The two-dimensional ground shadow of a **Design Item** projected onto the horizontal plane at its current pose, used for support coverage and wall-split checks.

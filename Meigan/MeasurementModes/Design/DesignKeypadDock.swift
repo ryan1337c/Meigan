@@ -2,7 +2,7 @@
 //  DesignKeypadDock.swift
 //  Meigan
 //
-//  Docked glass keypad for Design Mode: toolbar, large readout of the active axis,
+//  Docked glass keypad for Design Mode: toolbar, large readout of the active parameter,
 //  and the key grid. Shown while `DesignModeState.activeAxis` is non-nil.
 //
 
@@ -31,28 +31,31 @@ struct DesignKeypadDock: View {
     }
 
     var body: some View {
-        if let axis = state.activeAxis {
+        if let parameterID = state.activeAxis {
+            let schema = state.activeParameterSchema
+            let activeDescriptor = schema.first { $0.id == parameterID }
+
             VStack(spacing: layout == .compactLandscape ? 8 : 12) {
                 DesignKeypadToolbar(
-                    fields: DesignAxis.allCases,
-                    activeField: axis,
-                    label: { $0.label },
+                    fields: schema.map(\.id),
+                    activeField: parameterID,
+                    label: { id in schema.first { $0.id == id }?.label ?? id.label },
                     showsFieldArrows: layout != .compactLandscape,
                     onSelect: { state.beginEditing($0) },
                     onDone: { state.endEditing() }
                 )
 
-                readout(for: axis)
+                readout(for: parameterID, label: activeDescriptor?.label ?? parameterID.label)
 
                 DesignNumericKeypad(
                     arrangement: layout == .regular ? .threeColumns : .fourColumns,
                     decimalSeparator: decimalSeparator,
                     isDecimalEnabled: DesignKeypadInput.canInsertDecimal(
-                        in: state.draft[axis],
+                        in: state.draft[parameterID],
                         decimalSeparator: decimalSeparator
                     ),
                     keyHeight: keyHeight,
-                    onKey: { apply($0, to: axis) }
+                    onKey: { apply($0, to: parameterID) }
                 )
             }
             .padding(layout == .compactLandscape ? 10 : 14)
@@ -61,14 +64,14 @@ struct DesignKeypadDock: View {
         }
     }
 
-    private func readout(for axis: DesignAxis) -> some View {
-        let text = state.draft[axis]
+    private func readout(for parameterID: DesignShapeParameterID, label: String) -> some View {
+        let text = state.draft[parameterID]
         let unit = state.draft.unit
-        let axisState = state.draft.state(for: axis)
+        let axisState = state.draft.state(for: parameterID)
 
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(axis.label.uppercased())
+                Text(label.uppercased())
                     .font(.caption.weight(.semibold))
                     .tracking(0.6)
                     .foregroundStyle(.white.opacity(0.65))
@@ -86,7 +89,7 @@ struct DesignKeypadDock: View {
                     .foregroundStyle(.white.opacity(0.6))
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(axis.label) in \(unit.symbol)")
+            .accessibilityLabel("\(label) in \(unit.symbol)")
             .accessibilityValue(text.isEmpty ? "empty" : text)
 
             if case .invalid(let error) = axisState {
@@ -102,8 +105,8 @@ struct DesignKeypadDock: View {
         }
     }
 
-    private func apply(_ key: DesignKeypadInput.Key, to axis: DesignAxis) {
-        let current = state.draft[axis]
+    private func apply(_ key: DesignKeypadInput.Key, to parameterID: DesignShapeParameterID) {
+        let current = state.draft[parameterID]
         let updated = DesignKeypadInput.apply(
             key,
             to: current,
@@ -111,7 +114,7 @@ struct DesignKeypadDock: View {
             maxFractionDigits: state.draft.unit.inputFractionDigits
         )
         guard updated != current else { return }
-        state.draft[axis] = updated
+        state.draft[parameterID] = updated
         if hapticsEnabled {
             UISelectionFeedbackGenerator().selectionChanged()
         }
