@@ -111,7 +111,7 @@ nonisolated enum DesignWallCollision {
         for wall in walls {
             depth = max(depth, penetrationDepth(volume, wall: wall))
         }
-        let candidate = DesignBoxGeometry(dimensions: volume.dimensions)
+        let candidate = volume.shape
             .collisionVolume(at: DesignItemPose(volume))
             .inset(by: DesignPlacementVolume.placedItemOverlapToleranceMeters)
         for item in placedItems {
@@ -160,7 +160,7 @@ nonisolated enum DesignWallCollision {
             current = DesignPlacementVolume(
                 basePosition: current.basePosition + direction * travel,
                 orientation: current.orientation,
-                dimensions: current.dimensions
+                shape: current.shape
             )
         }
         return current

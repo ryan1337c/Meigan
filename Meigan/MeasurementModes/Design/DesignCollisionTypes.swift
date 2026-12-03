@@ -20,16 +20,19 @@ nonisolated struct DesignPlacementVolume: Equatable, Sendable {
     /// Center minus `height / 2` along world `+Y` (see `DesignItem.basePosition`).
     let basePosition: SIMD3<Float>
     let orientation: simd_quatf
-    let dimensions: DesignDimensions
+    let shape: DesignShape
+
+    /// Bounding-box extents for existing callers during the shape-layer transition.
+    var dimensions: DesignDimensions { shape.boundingDimensions }
 
     var axisX: SIMD3<Float> { simd_act(orientation, SIMD3<Float>(1, 0, 0)) }
     var axisY: SIMD3<Float> { simd_act(orientation, SIMD3<Float>(0, 1, 0)) }
     var axisZ: SIMD3<Float> { simd_act(orientation, SIMD3<Float>(0, 0, 1)) }
 
-    var halfWidth: Float { Float(dimensions.widthMeters) * 0.5 }
-    var halfHeight: Float { Float(dimensions.heightMeters) * 0.5 }
-    var halfDepth: Float { Float(dimensions.depthMeters) * 0.5 }
-    var halfExtents: SIMD3<Float> { SIMD3<Float>(halfWidth, halfHeight, halfDepth) }
+    var halfExtents: SIMD3<Float> { shape.localBounds.halfExtents }
+    var halfWidth: Float { halfExtents.x }
+    var halfHeight: Float { halfExtents.y }
+    var halfDepth: Float { halfExtents.z }
 
     var center: SIMD3<Float> {
         basePosition + SIMD3<Float>(0, halfHeight, 0)
@@ -38,8 +41,8 @@ nonisolated struct DesignPlacementVolume: Equatable, Sendable {
     var yaw: Float { DesignOrientation.euler(of: orientation).yaw }
     var isUpright: Bool { DesignOrientation.isUpright(orientation) }
 
-    /// Half of the rotated box's world-vertical extent (`halfHeight` when upright).
-    var verticalHalfExtent: Float { obb.worldHalfExtents.y }
+    /// Distance from the bounding-box center down to the lowest rotated support point (`halfHeight` when upright).
+    var verticalHalfExtent: Float { shape.verticalHalfExtent(rotatedBy: orientation) }
 
     /// World height of the lowest rotated point.
     var lowestY: Float { center.y - verticalHalfExtent }
@@ -49,19 +52,28 @@ nonisolated struct DesignPlacementVolume: Equatable, Sendable {
         DesignOBB(center: center, axisX: axisX, axisY: axisY, axisZ: axisZ, halfExtents: halfExtents)
     }
 
-    init(basePosition: SIMD3<Float>, orientation: simd_quatf, dimensions: DesignDimensions) {
+    init(basePosition: SIMD3<Float>, orientation: simd_quatf, shape: DesignShape) {
         self.basePosition = basePosition
         self.orientation = DesignOrientation.sanitized(orientation)
-        self.dimensions = dimensions
+        self.shape = shape
     }
 
     /// Upright volume turned `yaw` radians around world `+Y`.
+    init(basePosition: SIMD3<Float>, yaw: Float, shape: DesignShape) {
+        self.init(basePosition: basePosition, orientation: DesignOrientation.upright(yaw: yaw), shape: shape)
+    }
+
+    init(basePosition: SIMD3<Float>, orientation: simd_quatf, dimensions: DesignDimensions) {
+        self.init(basePosition: basePosition, orientation: orientation, shape: .box(dimensions))
+    }
+
+    /// Upright box volume turned `yaw` radians around world `+Y`.
     init(basePosition: SIMD3<Float>, yaw: Float, dimensions: DesignDimensions) {
-        self.init(basePosition: basePosition, orientation: DesignOrientation.upright(yaw: yaw), dimensions: dimensions)
+        self.init(basePosition: basePosition, orientation: DesignOrientation.upright(yaw: yaw), shape: .box(dimensions))
     }
 
     init(item: DesignItem) {
-        self.init(basePosition: item.basePosition, orientation: item.orientation, dimensions: item.dimensions)
+        self.init(basePosition: item.basePosition, orientation: item.orientation, shape: item.shape)
     }
 
     /// World-space AABB enclosing this volume (for fast anchor-bounds culling).

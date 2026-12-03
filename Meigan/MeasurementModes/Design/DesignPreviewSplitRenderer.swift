@@ -36,7 +36,7 @@ final class DesignPreviewSplitRenderer {
     private var lastSplitSignature: SplitSignature?
 
     private struct SplitSignature: Equatable {
-        let dimensions: DesignDimensions
+        let shape: DesignShape
         let clearPoly: [SIMD2<Float>]
         let blockedPolys: [[SIMD2<Float>]]
     }
@@ -76,40 +76,16 @@ final class DesignPreviewSplitRenderer {
         lastSplitSignature = nil
     }
 
-    /// Shows 12 coral-red dashed edges around the full preview box (fill is handled by the main fill entity).
-    func showWholeBlockedEdges(dimensions: DesignDimensions) {
+    /// Shows coral-red dashed edges around the full preview shape (fill is handled by the main fill entity).
+    func showWholeBlockedEdges(shape: DesignShape) {
         root.isEnabled = true
         clearPrismFill.isEnabled = false
         blockedPrismFill.isEnabled = false
         lastSplitSignature = nil
         disablePool(solidEdgePool, startingAt: 0)
 
-        let w = Float(dimensions.widthMeters)
-        let d = Float(dimensions.depthMeters)
-        let h = Float(dimensions.heightMeters)
-        let hw = w * 0.5
-        let hd = d * 0.5
-        let thickness = DesignEdgeStyle.thickness(for: dimensions)
-
-        let segments: [(SIMD3<Float>, SIMD3<Float>)] = [
-            // Bottom rectangle
-            (SIMD3<Float>(-hw, 0, -hd), SIMD3<Float>( hw, 0, -hd)),
-            (SIMD3<Float>( hw, 0, -hd), SIMD3<Float>( hw, 0,  hd)),
-            (SIMD3<Float>( hw, 0,  hd), SIMD3<Float>(-hw, 0,  hd)),
-            (SIMD3<Float>(-hw, 0,  hd), SIMD3<Float>(-hw, 0, -hd)),
-            // Top rectangle
-            (SIMD3<Float>(-hw, h, -hd), SIMD3<Float>( hw, h, -hd)),
-            (SIMD3<Float>( hw, h, -hd), SIMD3<Float>( hw, h,  hd)),
-            (SIMD3<Float>( hw, h,  hd), SIMD3<Float>(-hw, h,  hd)),
-            (SIMD3<Float>(-hw, h,  hd), SIMD3<Float>(-hw, h, -hd)),
-            // Vertical edges
-            (SIMD3<Float>(-hw, 0, -hd), SIMD3<Float>(-hw, h, -hd)),
-            (SIMD3<Float>( hw, 0, -hd), SIMD3<Float>( hw, h, -hd)),
-            (SIMD3<Float>( hw, 0,  hd), SIMD3<Float>( hw, h,  hd)),
-            (SIMD3<Float>(-hw, 0,  hd), SIMD3<Float>(-hw, h,  hd))
-        ]
-
-        appendDashedEdges(segments, thickness: thickness)
+        let thickness = DesignEdgeStyle.thickness(for: shape)
+        appendDashedEdges(shape.localEdgeSegments, thickness: thickness)
     }
 
     /// Renders the preview split along one or more `walls`: sky-blue solid clear prism +
@@ -125,12 +101,12 @@ final class DesignPreviewSplitRenderer {
         }
 
         root.isEnabled = true
-        let dims = volume.dimensions
-        let h = Float(dims.heightMeters)
-        let thickness = DesignEdgeStyle.thickness(for: dims)
+        let shape = volume.shape
+        let h = shape.localBounds.extents.y
+        let thickness = DesignEdgeStyle.thickness(for: shape)
 
         let signature = SplitSignature(
-            dimensions: dims,
+            shape: shape,
             clearPoly: split.clearPolygon,
             blockedPolys: split.blockedPolygons
         )

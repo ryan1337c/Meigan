@@ -179,7 +179,6 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
         }
 
         guard let item = state.session.place(
-            kind: .box,
             dimensions: dimensions,
             basePosition: basePosition,
             yaw: state.lastPreviewYaw,

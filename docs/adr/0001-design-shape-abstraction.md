@@ -1,0 +1,5 @@
+# Design Shape Abstraction
+
+`DesignShape` is a value-type `enum` (`case box(DesignDimensions)`, with future cases like `.cylinder(...)` and `.model(DesignModelRef)` carrying a hull) whose cases delegate to per-shape structs conforming to a non-generic `DesignShapeDefinition` protocol (no associated types), rather than a protocol + runtime registry with existential `any DesignShape`. Using a value enum gives `Equatable`, `Hashable`, `Sendable`, exhaustive switching across passes, and future `Codable` without type-erasure boilerplate, while the non-generic internal protocol keeps each shape's geometry in its own small file and stays free of `RealityKit`.
+
+All `DesignShapeDefinition` local-space geometry uses a **base-center origin** (`Y ∈ [0, height]`, bounding-box center at `(0, height/2, 0)`), and rotation and resting height always pivot about the shape's **bounding-box center** rather than its center of mass. This keeps placement, edge labels, and preview rendering consistent across symmetric and asymmetric shapes (e.g. L-shapes and imported models).

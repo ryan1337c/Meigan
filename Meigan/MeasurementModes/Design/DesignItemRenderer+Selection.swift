@@ -41,18 +41,22 @@ extension DesignItemRenderer {
     /// Updates a placed Design Item's pose, geometry, edge labels, and accessibility label in place.
     func updatePlacedItem(_ item: DesignItem, unit: MeasurementUnit) {
         guard let index = placedEntries.firstIndex(where: { $0.item.id == item.id }) else { return }
-        let oldDims = placedEntries[index].item.dimensions
+        let oldShape = placedEntries[index].item.shape
         let visual = placedEntries[index].visual
 
         placedEntries[index].item = item
         visual.root.position = item.renderOrigin
         visual.root.orientation = item.worldOrientation
 
-        if oldDims != item.dimensions {
+        if oldShape != item.shape {
             let isSelected = item.id == selectedItemID
-            Self.applyDimensions(
-                item.dimensions,
+            let edgeMat: UnlitMaterial = isSelected
+                ? (isSelectedBlockedTint ? coralEdgeMaterial : selectedEdgeMaterial)
+                : normalEdgeMaterial
+            applyShape(
+                item.shape,
                 to: visual,
+                edgeMaterial: edgeMat,
                 edgeMultiplier: isSelected ? Style.selectedEdgeMultiplier : 1.0
             )
             for oldLabel in placedEntries[index].labelEntities {
@@ -112,7 +116,7 @@ extension DesignItemRenderer {
             for edge in entry.visual.edges {
                 edge.model?.materials = [edgeMat]
             }
-            Self.applyDimensions(entry.item.dimensions, to: entry.visual, edgeMultiplier: edgeMult)
+            applyShape(entry.item.shape, to: entry.visual, edgeMaterial: edgeMat, edgeMultiplier: edgeMult)
             updateAccessibilitySelection(on: entry.visual.fill, isSelected: isSelected)
         }
     }
@@ -149,20 +153,20 @@ extension DesignItemRenderer {
         return "Design item, \(w) by \(d) by \(h)"
     }
 
-    /// Parents each W/D/H label to the item visual at the local edge midpoint, so the
+    /// Parents each label to the item visual at the local edge midpoint, so the
     /// labels inherit drag, twist, and level changes from `visual.root`.
     static func attachEdgeLabels(_ labels: [Entity], to visual: RenderedItem, of item: DesignItem) {
-        for (label, segment) in zip(labels, item.localEdgeLabelSegments.all) {
+        for (label, segment) in zip(labels, item.shape.localLabelSegments) {
             label.removeFromParent()
             label.position = (segment.start + segment.end) * 0.5
             visual.root.addChild(label)
         }
     }
 
-    /// World-space W/D/H edges from the item's live visual pose (not a stored copy of the item).
+    /// World-space label edges from the item's live visual pose (not a stored copy of the item).
     static func worldEdgeLabelSegments(for entry: PlacedEntry) -> [DesignEdgeSegment] {
         let root = entry.visual.root
-        return entry.item.localEdgeLabelSegments.all.map { segment in
+        return entry.item.shape.localLabelSegments.map { segment in
             DesignEdgeSegment(
                 start: root.convert(position: segment.start, to: nil),
                 end: root.convert(position: segment.end, to: nil),

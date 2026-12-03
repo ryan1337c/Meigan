@@ -99,8 +99,7 @@ struct DesignItemTests {
     @Test func centerPositionOffsetsBaseByHalfHeightAlongWorldUp() throws {
         let dims = try #require(DesignDimensions(widthMeters: 1.0, depthMeters: 0.6, heightMeters: 0.8))
         let item = DesignItem(
-            kind: .box,
-            dimensions: dims,
+            shape: .box(dims),
             basePosition: SIMD3<Float>(2, 0.5, -1),
             yaw: 0,
             planeNormal: SIMD3<Float>(0, 1, 0)
@@ -111,8 +110,7 @@ struct DesignItemTests {
     @Test func edgeLabelSegmentsMatchItemDimensionsAndOrientation() throws {
         let dims = try #require(DesignDimensions(widthMeters: 1.2, depthMeters: 0.5, heightMeters: 0.8))
         let item = DesignItem(
-            kind: .box,
-            dimensions: dims,
+            shape: .box(dims),
             basePosition: SIMD3<Float>(1, 0, 2),
             yaw: Float.pi / 2,
             planeNormal: SIMD3<Float>(0, 1, 0)
@@ -131,14 +129,12 @@ struct DesignItemTests {
     @Test func edgeLabelSegmentsFollowBasePositionAndYaw() throws {
         let dims = try #require(DesignDimensions(widthMeters: 1.2, depthMeters: 0.5, heightMeters: 0.8))
         let atOrigin = DesignItem(
-            kind: .box,
             dimensions: dims,
             basePosition: .zero,
             yaw: 0,
             planeNormal: SIMD3<Float>(0, 1, 0)
         )
         let moved = DesignItem(
-            kind: .box,
             dimensions: dims,
             basePosition: SIMD3<Float>(3, 0.4, -2),
             yaw: Float.pi / 2,

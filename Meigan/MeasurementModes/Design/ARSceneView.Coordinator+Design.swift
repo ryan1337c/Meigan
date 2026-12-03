@@ -156,7 +156,6 @@ extension ARSceneView.Coordinator {
         // Resize about the same contact height so a tilted item stays resting on its support.
         let resized = DesignItem(
             id: item.id,
-            kind: item.kind,
             dimensions: dimensions,
             basePosition: item.basePosition,
             orientation: item.orientation,

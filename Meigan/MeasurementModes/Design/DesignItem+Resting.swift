@@ -21,16 +21,16 @@ nonisolated extension DesignItem {
         return surfaceY + volume.verticalHalfExtent - volume.halfHeight
     }
 
-    /// Same item with a new pose; `id`, `kind`, and `dimensions` are preserved.
+    /// Same item with a new pose or shape; `id` is preserved.
     func with(
+        shape: DesignShape? = nil,
         basePosition: SIMD3<Float>? = nil,
         orientation: simd_quatf? = nil,
         planeNormal: SIMD3<Float>? = nil
     ) -> DesignItem {
         DesignItem(
             id: id,
-            kind: kind,
-            dimensions: dimensions,
+            shape: shape ?? self.shape,
             basePosition: basePosition ?? self.basePosition,
             orientation: orientation ?? self.orientation,
             planeNormal: planeNormal ?? self.planeNormal
