@@ -58,7 +58,7 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
         }
 
         guard isHorizontal,
-              let dimensions = state.appliedDimensions,
+              let shape = state.appliedShape,
               state.session.canPlace,
               let renderer = state.renderer
         else {
@@ -95,7 +95,7 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
         let volume = DesignPlacementVolume(
             basePosition: basePosition,
             yaw: yaw,
-            dimensions: dimensions
+            shape: shape
         )
 
         let now = CACurrentMediaTime()
@@ -134,7 +134,7 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
         guard let host else { return }
         let state = host.designCoordinatorState
         guard !state.selectionController.isSelected else { return }
-        guard let dimensions = state.appliedDimensions,
+        guard let shape = state.appliedShape,
               state.session.canPlace,
               let normal = host.latestReticleSurfaceNormal,
               DesignItem.isHorizontalUpwardSurface(normal: normal),
@@ -146,10 +146,10 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
         let volume = DesignPlacementVolume(
             basePosition: basePosition,
             yaw: state.lastPreviewYaw,
-            dimensions: dimensions
+            shape: shape
         )
 
-        // If pose or dimensions moved since the last throttled check, verify synchronously before committing.
+        // If pose or shape moved since the last throttled check, verify synchronously before committing.
         if state.lastEvaluatedVolume != volume, let frame {
             let ct = frame.camera.transform
             let camPos = SIMD3<Float>(ct.columns.3.x, ct.columns.3.y, ct.columns.3.z)
@@ -179,7 +179,7 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
         }
 
         guard let item = state.session.place(
-            dimensions: dimensions,
+            shape: shape,
             basePosition: basePosition,
             yaw: state.lastPreviewYaw,
             planeNormal: normal

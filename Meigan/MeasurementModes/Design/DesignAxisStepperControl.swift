@@ -3,7 +3,7 @@
 //  Meigan
 //
 //  -/+ steppers around a tappable value (opens the docked keypad) and an optional
-//  slider for one Design axis. Shared by the iPad side-panel cards and the iPhone card.
+//  slider for one Design Shape Parameter. Shared by the iPad side-panel cards and the iPhone card.
 //
 
 import SwiftUI
@@ -11,7 +11,7 @@ import UIKit
 
 struct DesignAxisStepperControl: View {
     @Binding var draft: DesignDimensionDraft
-    let axis: DesignAxis
+    let parameter: DesignShapeParameterDescriptor
     let isEditing: Bool
     let showsSlider: Bool
     let valueFontSize: CGFloat
@@ -21,20 +21,20 @@ struct DesignAxisStepperControl: View {
     @ScaledMetric(relativeTo: .title3) private var stepperSize: CGFloat = 48
 
     private var unit: DesignInputUnit { draft.unit }
-    private var text: String { draft[axis] }
+    private var text: String { draft[parameter.id] }
 
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                stepButton(direction: -1, systemImage: "minus", label: "Decrease \(axis.label)")
+                stepButton(direction: -1, systemImage: "minus", label: "Decrease \(parameter.label)")
                 valueButton
-                stepButton(direction: 1, systemImage: "plus", label: "Increase \(axis.label)")
+                stepButton(direction: 1, systemImage: "plus", label: "Increase \(parameter.label)")
             }
 
             if showsSlider {
                 Slider(value: sliderValue, in: unit.sliderRange, step: unit.stepSize)
                     .tint(Color(red: 0.35, green: 0.78, blue: 0.98))
-                    .accessibilityLabel("\(axis.label) slider")
+                    .accessibilityLabel("\(parameter.label) slider")
                     .accessibilityValue(text.isEmpty ? "empty" : "\(text) \(unit.symbol)")
             }
         }
@@ -61,7 +61,7 @@ struct DesignAxisStepperControl: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(axis.label) in \(unit.symbol)")
+        .accessibilityLabel("\(parameter.label) in \(unit.symbol)")
         .accessibilityValue(text.isEmpty ? "empty" : text)
         .accessibilityHint("Opens the number pad")
         .accessibilityAddTraits(isEditing ? [.isSelected] : [])
@@ -78,10 +78,10 @@ struct DesignAxisStepperControl: View {
         Binding(
             get: {
                 let range = unit.sliderRange
-                let value = draft.displayValue(for: axis) ?? range.lowerBound
+                let value = draft.displayValue(for: parameter.id) ?? range.lowerBound
                 return min(max(value, range.lowerBound), range.upperBound)
             },
-            set: { draft.setValue($0, for: axis) }
+            set: { draft.setValue($0, for: parameter.id) }
         )
     }
 
@@ -101,14 +101,14 @@ struct DesignAxisStepperControl: View {
     }
 
     private func step(_ direction: Int) {
-        draft.step(axis, by: direction)
+        draft.step(parameter.id, by: direction)
         if hapticsEnabled {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         }
     }
 }
 
-/// Blinking insertion caret for the axis being typed into; static under Reduce Motion.
+/// Blinking insertion caret for the parameter being typed into; static under Reduce Motion.
 struct DesignEditingCaret: View {
     let height: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

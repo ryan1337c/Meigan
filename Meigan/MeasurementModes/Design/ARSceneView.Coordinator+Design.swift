@@ -22,7 +22,7 @@ final class DesignCoordinatorState {
     var manipulationHandler: DesignManipulationHandler?
     var rotationController: DesignRotationController?
     var lastProcessedRotationEditToken = 0
-    var appliedDimensions: DesignDimensions?
+    var appliedShape: DesignShape?
     var isKeypadOpen = false
     var lastProcessedDeleteToken = 0
     var dismissKeypadToken = 0
@@ -83,9 +83,9 @@ extension ARSceneView.Coordinator {
 
         if let editingID = input.editingItemID,
            editingID == state.selectionController.selectedItemID {
-            applyEditedDimensionsToSelectedItem(input.dimensions, itemID: editingID)
+            applyEditedShapeToSelectedItem(input.shape, itemID: editingID)
         } else {
-            syncDesignDimensionsFromSwiftUI(input.dimensions)
+            syncDesignShapeFromSwiftUI(input.shape)
         }
     }
 
@@ -118,7 +118,7 @@ extension ARSceneView.Coordinator {
             }
             if let item = state.session.item(withID: id) {
                 let unit = MeasurementUnit.from(storage: measurementUnitRaw)
-                let label = DesignItemRenderer.accessibilityLabel(for: item.shape.boundingDimensions, unit: unit)
+                let label = DesignItemRenderer.accessibilityLabel(for: item.shape, unit: unit)
                 UIAccessibility.post(notification: .announcement, argument: "Selected \(label)")
             }
             publishDesignSceneStatus(hasValidSurface: hasHorizontalDesignSurface, isValidPlacement: true)
@@ -133,10 +133,11 @@ extension ARSceneView.Coordinator {
         }
     }
 
-    private func applyEditedDimensionsToSelectedItem(_ dimensions: DesignDimensions?, itemID: UUID) {
+    private func applyEditedShapeToSelectedItem(_ shape: DesignShape?, itemID: UUID) {
         let state = designCoordinatorState
-        guard let dimensions,
-              let item = state.session.item(withID: itemID)
+        guard let shape,
+              let item = state.session.item(withID: itemID),
+              shape.kind == item.shape.kind
         else {
             if state.editDimensionsBlocked {
                 state.editDimensionsBlocked = false
@@ -145,7 +146,7 @@ extension ARSceneView.Coordinator {
             return
         }
 
-        guard dimensions != item.shape.boundingDimensions else {
+        guard shape != item.shape else {
             if state.editDimensionsBlocked {
                 state.editDimensionsBlocked = false
                 publishDesignSceneStatus(hasValidSurface: hasHorizontalDesignSurface, isValidPlacement: true)
@@ -154,13 +155,9 @@ extension ARSceneView.Coordinator {
         }
 
         // Resize about the same contact height so a tilted item stays resting on its support.
-        let resized = DesignItem(
-            id: item.id,
-            dimensions: dimensions,
-            basePosition: item.basePosition,
-            orientation: item.orientation,
-            planeNormal: item.planeNormal
-        ).reoriented(to: item.orientation, contactY: item.lowestY)
+        let resized = item
+            .with(shape: shape)
+            .reoriented(to: item.orientation, contactY: item.lowestY)
         let candidateVolume = DesignPlacementVolume(item: resized)
         let otherItems = state.session.items.filter { $0.id != itemID }
         let fits: Bool
@@ -210,10 +207,10 @@ extension ARSceneView.Coordinator {
         )
     }
 
-    func syncDesignDimensionsFromSwiftUI(_ dimensions: DesignDimensions?) {
-        let changed = designCoordinatorState.appliedDimensions != dimensions
-        designCoordinatorState.appliedDimensions = dimensions
-        if dimensions == nil {
+    func syncDesignShapeFromSwiftUI(_ shape: DesignShape?) {
+        let changed = designCoordinatorState.appliedShape != shape
+        designCoordinatorState.appliedShape = shape
+        if shape == nil {
             designCoordinatorState.renderer?.hidePreview()
             designCoordinatorState.resetFitState()
             publishDesignSceneStatus(hasValidSurface: hasHorizontalDesignSurface, isValidPlacement: true)
@@ -264,6 +261,7 @@ extension ARSceneView.Coordinator {
             isValidPlacement: isValidPlacement,
             isPreviewSuppressed: state.previewSuppression != nil,
             selectedItemID: selectedID,
+            selectedItemShape: selectedItem?.shape,
             selectedItemDimensions: selectedItem?.shape.boundingDimensions,
             selectedItemRotation: selectedItem.map { DesignRotationDegrees(DesignOrientation.euler(of: $0.orientation)) },
             editDimensionsBlocked: state.editDimensionsBlocked,

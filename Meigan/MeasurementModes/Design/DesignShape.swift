@@ -10,6 +10,33 @@
 import Foundation
 import simd
 
+/// Typed identifier for an editable parameter on a Design Shape.
+nonisolated enum DesignShapeParameterID: String, CaseIterable, Equatable, Hashable, Identifiable, Sendable {
+    case width
+    case depth
+    case height
+    case diameter
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .width:    return "Width"
+        case .depth:    return "Depth"
+        case .height:   return "Height"
+        case .diameter: return "Diameter"
+        }
+    }
+}
+
+/// Discriminator for the available Design Shape families in `DesignShapeCatalog`.
+nonisolated enum DesignShapeKind: String, CaseIterable, Equatable, Hashable, Identifiable, Sendable {
+    case box
+    case cylinder
+
+    var id: String { rawValue }
+}
+
 /// Unit family for a Design Shape Parameter.
 nonisolated enum DesignParameterUnit: Equatable, Hashable, Sendable {
     case length
@@ -17,7 +44,7 @@ nonisolated enum DesignParameterUnit: Equatable, Hashable, Sendable {
 
 /// Read-only metadata describing a single editable parameter on a Design Shape.
 nonisolated struct DesignShapeParameterDescriptor: Equatable, Hashable, Sendable, Identifiable {
-    let id: String
+    let id: DesignShapeParameterID
     let label: String
     let unit: DesignParameterUnit
     let min: Double
@@ -65,6 +92,7 @@ nonisolated struct DesignSnapFeatures: Equatable, Sendable {
 
 /// Non-generic geometry contract implemented by each concrete Design Shape.
 nonisolated protocol DesignShapeDefinition: Sendable {
+    var kind: DesignShapeKind { get }
     var parameterSchema: [DesignShapeParameterDescriptor] { get }
     var localBounds: DesignLocalBounds { get }
     var boundingDimensions: DesignDimensions { get }
@@ -73,6 +101,13 @@ nonisolated protocol DesignShapeDefinition: Sendable {
     var localLabelSegments: [DesignEdgeSegment] { get }
     var localSupportPoints: [SIMD3<Float>] { get }
     var snapFeatures: DesignSnapFeatures { get }
+    /// True when the extruded side wall is curved (e.g. cylinder), so split previews omit vertical seam lines.
+    var hasCurvedWall: Bool { get }
+
+    func parameterValue(for id: DesignShapeParameterID) -> Double?
+    func updatingParameter(id: DesignShapeParameterID, value: Double) -> DesignShape?
+    func compactSummary(unit: DesignInputUnit, locale: Locale) -> String
+    func accessibilityLabel(formatDistance: (Double) -> String) -> String
 
     func footprint(at pose: DesignItemPose) -> DesignXZPolygon
     func supportFaces(at pose: DesignItemPose) -> [DesignSupportFace]
@@ -80,6 +115,8 @@ nonisolated protocol DesignShapeDefinition: Sendable {
 }
 
 nonisolated extension DesignShapeDefinition {
+    var hasCurvedWall: Bool { false }
+
     /// World-space bounding-box center (the rotation pivot) for this shape at `pose`.
     func worldCenter(at pose: DesignItemPose) -> SIMD3<Float> {
         pose.basePosition + localBounds.center
@@ -105,17 +142,21 @@ nonisolated extension DesignShapeDefinition {
 }
 
 /// Value-type geometric definition of a Design Item.
-/// Future passes add cases (e.g. `.cylinder`, `.prism`, `.lShape`, `.model(DesignModelRef)`).
+/// Future passes add cases (e.g. `.prism`, `.lShape`, `.model(DesignModelRef)`).
 nonisolated enum DesignShape: Equatable, Hashable, Sendable {
     case box(DesignDimensions)
+    case cylinder(DesignCylinderDimensions)
 
     var definition: any DesignShapeDefinition {
         switch self {
         case .box(let dimensions):
             return DesignBoxShape(dimensions: dimensions)
+        case .cylinder(let dimensions):
+            return DesignCylinderShape(dimensions: dimensions)
         }
     }
 
+    var kind: DesignShapeKind { definition.kind }
     var parameterSchema: [DesignShapeParameterDescriptor] { definition.parameterSchema }
     var localBounds: DesignLocalBounds { definition.localBounds }
     var boundingDimensions: DesignDimensions { definition.boundingDimensions }
@@ -124,6 +165,24 @@ nonisolated enum DesignShape: Equatable, Hashable, Sendable {
     var localLabelSegments: [DesignEdgeSegment] { definition.localLabelSegments }
     var localSupportPoints: [SIMD3<Float>] { definition.localSupportPoints }
     var snapFeatures: DesignSnapFeatures { definition.snapFeatures }
+    var hasCurvedWall: Bool { definition.hasCurvedWall }
+
+    func parameterValue(for id: DesignShapeParameterID) -> Double? {
+        definition.parameterValue(for: id)
+    }
+
+    /// Returns a new `DesignShape` with `id` updated to `value` (in metres), or `nil` if invalid.
+    func updatingParameter(id: DesignShapeParameterID, value: Double) -> DesignShape? {
+        definition.updatingParameter(id: id, value: value)
+    }
+
+    func compactSummary(unit: DesignInputUnit, locale: Locale = .current) -> String {
+        definition.compactSummary(unit: unit, locale: locale)
+    }
+
+    func accessibilityLabel(formatDistance: (Double) -> String) -> String {
+        definition.accessibilityLabel(formatDistance: formatDistance)
+    }
 
     func worldCenter(at pose: DesignItemPose) -> SIMD3<Float> {
         definition.worldCenter(at: pose)

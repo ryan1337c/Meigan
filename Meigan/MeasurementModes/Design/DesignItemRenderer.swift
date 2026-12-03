@@ -35,6 +35,7 @@ final class DesignItemRenderer {
         var edges: [ModelEntity]
         var activeEdgeCount: Int
         var usesCustomFillMesh: Bool = false
+        var appliedFillShape: DesignShape? = nil
         let prohibitionIcon: Entity
 
         init(root: Entity, fill: ModelEntity, edges: [ModelEntity], prohibitionIcon: Entity) {

@@ -116,14 +116,15 @@ struct DesignItemTests {
             planeNormal: SIMD3<Float>(0, 1, 0)
         )
 
-        let segments = item.edgeLabelSegments
-        #expect(abs(simd_distance(segments.width.start, segments.width.end) - 1.2) < 1e-5)
-        #expect(abs(simd_distance(segments.depth.start, segments.depth.end) - 0.5) < 1e-5)
-        #expect(abs(simd_distance(segments.height.start, segments.height.end) - 0.8) < 1e-5)
+        let segments = item.worldLabelSegments
+        #expect(segments.count == 3)
+        #expect(abs(simd_distance(segments[0].start, segments[0].end) - 1.2) < 1e-5)
+        #expect(abs(simd_distance(segments[1].start, segments[1].end) - 0.5) < 1e-5)
+        #expect(abs(simd_distance(segments[2].start, segments[2].end) - 0.8) < 1e-5)
 
         // Height edge runs vertically from base Y to base Y + height
-        #expect(abs(segments.height.start.y - 0) < 1e-5)
-        #expect(abs(segments.height.end.y - 0.8) < 1e-5)
+        #expect(abs(segments[2].start.y - 0) < 1e-5)
+        #expect(abs(segments[2].end.y - 0.8) < 1e-5)
     }
 
     @Test func edgeLabelSegmentsFollowBasePositionAndYaw() throws {
@@ -141,15 +142,15 @@ struct DesignItemTests {
             planeNormal: SIMD3<Float>(0, 1, 0)
         )
 
-        let local = atOrigin.localEdgeLabelSegments
-        #expect(simd_distance(local.width.start, SIMD3<Float>(-0.6, 0, 0.25)) < 1e-5)
-        #expect(local.all.map { ($0.start + $0.end) * 0.5 }.count == 3)
+        let local = atOrigin.shape.localLabelSegments
+        #expect(simd_distance(local[0].start, SIMD3<Float>(-0.6, 0, 0.25)) < 1e-5)
+        #expect(local.map { ($0.start + $0.end) * 0.5 }.count == 3)
 
         // Translating and yawing the item must move every world-space label edge by the same pose.
-        let originWorld = atOrigin.edgeLabelSegments
-        let movedWorld = moved.edgeLabelSegments
+        let originWorld = atOrigin.worldLabelSegments
+        let movedWorld = moved.worldLabelSegments
         let rot = moved.worldOrientation
-        for (from, to) in zip(originWorld.all, movedWorld.all) {
+        for (from, to) in zip(originWorld, movedWorld) {
             let expectedStart = moved.basePosition + simd_act(rot, from.start)
             let expectedEnd = moved.basePosition + simd_act(rot, from.end)
             #expect(simd_distance(to.start, expectedStart) < 1e-5)

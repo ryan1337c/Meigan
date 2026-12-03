@@ -12,30 +12,80 @@ import simd
 nonisolated struct DesignBoxShape: DesignShapeDefinition, Equatable, Hashable, Sendable {
     let dimensions: DesignDimensions
 
+    var kind: DesignShapeKind { .box }
+
     var parameterSchema: [DesignShapeParameterDescriptor] {
         [
             DesignShapeParameterDescriptor(
-                id: DesignAxis.width.rawValue,
-                label: DesignAxis.width.label,
+                id: .width,
+                label: DesignShapeParameterID.width.label,
                 unit: .length,
                 min: DesignDimensions.minMeters,
                 max: DesignDimensions.maxMeters
             ),
             DesignShapeParameterDescriptor(
-                id: DesignAxis.depth.rawValue,
-                label: DesignAxis.depth.label,
+                id: .depth,
+                label: DesignShapeParameterID.depth.label,
                 unit: .length,
                 min: DesignDimensions.minMeters,
                 max: DesignDimensions.maxMeters
             ),
             DesignShapeParameterDescriptor(
-                id: DesignAxis.height.rawValue,
-                label: DesignAxis.height.label,
+                id: .height,
+                label: DesignShapeParameterID.height.label,
                 unit: .length,
                 min: DesignDimensions.minMeters,
                 max: DesignDimensions.maxMeters
             )
         ]
+    }
+
+    func parameterValue(for id: DesignShapeParameterID) -> Double? {
+        switch id {
+        case .width:  return dimensions.widthMeters
+        case .depth:  return dimensions.depthMeters
+        case .height: return dimensions.heightMeters
+        default:      return nil
+        }
+    }
+
+    func updatingParameter(id: DesignShapeParameterID, value: Double) -> DesignShape? {
+        switch id {
+        case .width:
+            return DesignDimensions(
+                widthMeters: value,
+                depthMeters: dimensions.depthMeters,
+                heightMeters: dimensions.heightMeters
+            ).map { .box($0) }
+        case .depth:
+            return DesignDimensions(
+                widthMeters: dimensions.widthMeters,
+                depthMeters: value,
+                heightMeters: dimensions.heightMeters
+            ).map { .box($0) }
+        case .height:
+            return DesignDimensions(
+                widthMeters: dimensions.widthMeters,
+                depthMeters: dimensions.depthMeters,
+                heightMeters: value
+            ).map { .box($0) }
+        default:
+            return nil
+        }
+    }
+
+    func compactSummary(unit: DesignInputUnit, locale: Locale) -> String {
+        let w = unit.formatForInput(meters: dimensions.widthMeters, locale: locale)
+        let d = unit.formatForInput(meters: dimensions.depthMeters, locale: locale)
+        let h = unit.formatForInput(meters: dimensions.heightMeters, locale: locale)
+        return "\(w) × \(d) × \(h) \(unit.symbol)"
+    }
+
+    func accessibilityLabel(formatDistance: (Double) -> String) -> String {
+        let w = formatDistance(dimensions.widthMeters)
+        let d = formatDistance(dimensions.depthMeters)
+        let h = formatDistance(dimensions.heightMeters)
+        return "Design item, \(w) by \(d) by \(h)"
     }
 
     private var halfW: Float { Float(dimensions.widthMeters) * 0.5 }

@@ -2,9 +2,10 @@
 //  DesignCompactDimensionsCard.swift
 //  Meigan
 //
-//  iPhone Design card: W / D / H selector (with values), unit menu, collapse, and
-//  steppers (+ slider in portrait) for one axis at a time, sized to stay below the reticle.
-//  While editing a placed item, a Size / Rotate toggle swaps in the Pitch / Yaw / Roll controls.
+//  iPhone Design card: shape-parameter selector (with values), compact shape menu,
+//  unit menu, collapse, and steppers (+ slider in portrait) for one parameter at a time,
+//  sized to stay below the reticle. While editing a placed item, a Size / Rotate toggle
+//  swaps in the Pitch / Yaw / Roll controls.
 //
 
 import SwiftUI
@@ -15,8 +16,13 @@ struct DesignCompactDimensionsCard: View {
     let hapticsEnabled: Bool
     let onCollapse: () -> Void
 
+    private var activeParameter: DesignShapeParameterDescriptor {
+        let schema = state.activeParameterSchema
+        return schema.first { $0.id == state.selectedAxis } ?? schema[0]
+    }
+
     var body: some View {
-        let axis = state.selectedAxis
+        let parameter = activeParameter
 
         VStack(spacing: 10) {
             if state.isEditingSelectedItem {
@@ -41,23 +47,29 @@ struct DesignCompactDimensionsCard: View {
                 }
             } else {
                 HStack(spacing: 6) {
-                    axisSelector
+                    if !state.isEditingSelectedItem {
+                        DesignCompactShapeMenu(
+                            selectedKind: state.selectedShapeKind,
+                            onSelect: { state.selectShapeKind($0) }
+                        )
+                    }
+                    parameterSelector
                     unitMenu
                     collapseButton
                 }
 
                 DesignAxisStepperControl(
                     draft: $state.draft,
-                    axis: axis,
-                    isEditing: state.activeAxis == axis,
+                    parameter: parameter,
+                    isEditing: state.activeAxis == parameter.id,
                     showsSlider: showsSlider,
                     valueFontSize: 32,
                     hapticsEnabled: hapticsEnabled,
-                    onEditValue: { state.beginEditing(axis) }
+                    onEditValue: { state.beginEditing(parameter.id) }
                 )
             }
 
-            if !state.isShowingRotation, case .invalid(let error) = state.draft.state(for: axis) {
+            if !state.isShowingRotation, case .invalid(let error) = state.draft.state(for: parameter.id) {
                 Text(error.message(unit: state.draft.unit))
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(Color(red: 1.0, green: 0.55, blue: 0.55))
@@ -68,19 +80,22 @@ struct DesignCompactDimensionsCard: View {
         .foregroundStyle(.white)
     }
 
-    private var axisSelector: some View {
-        HStack(spacing: 2) {
-            ForEach(DesignAxis.allCases) { axis in
-                let isSelected = axis == state.selectedAxis
-                let text = state.draft[axis]
+    private var parameterSelector: some View {
+        let selectedID = activeParameter.id
+        return HStack(spacing: 2) {
+            ForEach(state.activeParameterSchema) { parameter in
+                let isSelected = parameter.id == selectedID
+                let text = state.draft[parameter.id]
                 Button {
-                    state.selectedAxis = axis
-                    if state.activeAxis != nil { state.beginEditing(axis) }
+                    state.selectedAxis = parameter.id
+                    if state.activeAxis != nil { state.beginEditing(parameter.id) }
                 } label: {
                     VStack(spacing: 1) {
-                        Text(axis.label.uppercased())
+                        Text(parameter.label.uppercased())
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.white.opacity(isSelected ? 0.85 : 0.6))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                         Text(text.isEmpty ? "–" : text)
                             .font(.callout.weight(.semibold).monospacedDigit())
                             .lineLimit(1)
@@ -96,7 +111,7 @@ struct DesignCompactDimensionsCard: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(axis.label)
+                .accessibilityLabel(parameter.label)
                 .accessibilityValue(text.isEmpty ? "empty" : "\(text) \(state.draft.unit.symbol)")
                 .accessibilityAddTraits(isSelected ? [.isSelected] : [])
             }

@@ -94,11 +94,13 @@ nonisolated struct DesignDimensions: Equatable, Hashable, Sendable {
         SIMD3<Float>(Float(widthMeters), Float(heightMeters), Float(depthMeters))
     }
 
-    /// Parses and validates a single dimension text field in the given unit.
+    /// Parses and validates a single dimension text field in the given unit and range.
     /// Accepts both `.` and the locale's decimal separator without altering the raw input.
     static func parseAxis(
         _ raw: String,
         unit: DesignInputUnit,
+        minMeters: Double = DesignDimensions.minMeters,
+        maxMeters: Double = DesignDimensions.maxMeters,
         locale: Locale = .current
     ) -> DesignAxisState {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -180,22 +182,24 @@ nonisolated struct DesignDimensions: Equatable, Hashable, Sendable {
 }
 
 /// Unvalidated text input and active unit for the Design Mode side panel.
-/// Preserves canonical metres across explicit unit switches so boundary values do not
-/// become invalid or drift from display rounding.
+/// Driven by `shapeKind`'s `parameterSchema` and preserves canonical metres across
+/// explicit unit switches so boundary values do not become invalid or drift.
 nonisolated struct DesignDimensionDraft: Equatable, Sendable {
+    var shapeKind: DesignShapeKind
     var unit: DesignInputUnit
-    var widthText: String {
-        didSet { canonicalMeters[.width] = nil }
-    }
-    var depthText: String {
-        didSet { canonicalMeters[.depth] = nil }
-    }
-    var heightText: String {
-        didSet { canonicalMeters[.height] = nil }
+    private var texts: [DesignShapeParameterID: String]
+    /// Stored canonical metres preserved across explicit unit switches until the user edits that parameter.
+    private var canonicalMeters: [DesignShapeParameterID: Double] = [:]
+
+    var parameterSchema: [DesignShapeParameterDescriptor] {
+        DesignShapeCatalog.entry(for: shapeKind).defaultShape.parameterSchema
     }
 
-    /// Stored canonical metres preserved across explicit unit switches until the user edits that axis.
-    private var canonicalMeters: [DesignAxis: Double] = [:]
+    init(unit: DesignInputUnit, shapeKind: DesignShapeKind) {
+        self.shapeKind = shapeKind
+        self.unit = unit
+        self.texts = [:]
+    }
 
     init(
         unit: DesignInputUnit,
@@ -203,89 +207,116 @@ nonisolated struct DesignDimensionDraft: Equatable, Sendable {
         depthText: String = "",
         heightText: String = ""
     ) {
+        self.shapeKind = .box
         self.unit = unit
-        self.widthText = widthText
-        self.depthText = depthText
-        self.heightText = heightText
+        self.texts = [
+            .width: widthText,
+            .depth: depthText,
+            .height: heightText
+        ]
     }
 
-    subscript(axis: DesignAxis) -> String {
-        get {
-            switch axis {
-            case .width:  return widthText
-            case .depth:  return depthText
-            case .height: return heightText
-            }
-        }
+    var widthText: String {
+        get { self[.width] }
+        set { self[.width] = newValue }
+    }
+
+    var depthText: String {
+        get { self[.depth] }
+        set { self[.depth] = newValue }
+    }
+
+    var heightText: String {
+        get { self[.height] }
+        set { self[.height] = newValue }
+    }
+
+    subscript(parameterID: DesignShapeParameterID) -> String {
+        get { texts[parameterID] ?? "" }
         set {
-            switch axis {
-            case .width:  widthText = newValue
-            case .depth:  depthText = newValue
-            case .height: heightText = newValue
-            }
+            texts[parameterID] = newValue
+            canonicalMeters[parameterID] = nil
         }
     }
 
-    func state(for axis: DesignAxis, locale: Locale = .current) -> DesignAxisState {
-        if let stored = canonicalMeters[axis] {
+    func state(for parameterID: DesignShapeParameterID, locale: Locale = .current) -> DesignAxisState {
+        if let stored = canonicalMeters[parameterID] {
             return .valid(meters: stored)
         }
-        return DesignDimensions.parseAxis(self[axis], unit: unit, locale: locale)
+        let descriptor = parameterSchema.first { $0.id == parameterID }
+        return DesignDimensions.parseAxis(
+            self[parameterID],
+            unit: unit,
+            minMeters: descriptor?.min ?? DesignDimensions.minMeters,
+            maxMeters: descriptor?.max ?? DesignDimensions.maxMeters,
+            locale: locale
+        )
+    }
+
+    /// Validates every parameter in `parameterSchema` and applies them through `DesignShape.updatingParameter`.
+    func validatedShape(locale: Locale = .current) -> DesignShape? {
+        var shape = DesignShapeCatalog.entry(for: shapeKind).defaultShape
+        for descriptor in parameterSchema {
+            guard let meters = state(for: descriptor.id, locale: locale).meters,
+                  let updated = shape.updatingParameter(id: descriptor.id, value: meters)
+            else { return nil }
+            shape = updated
+        }
+        return shape
     }
 
     func validatedDimensions(locale: Locale = .current) -> DesignDimensions? {
-        guard let w = state(for: .width, locale: locale).meters,
-              let d = state(for: .depth, locale: locale).meters,
-              let h = state(for: .height, locale: locale).meters
-        else { return nil }
-        return DesignDimensions(widthMeters: w, depthMeters: d, heightMeters: h)
+        validatedShape(locale: locale)?.boundingDimensions
     }
 
-    /// Converts each valid axis from its stored metres into `newUnit` and clears blank/invalid axes.
+    /// Converts each valid parameter from its stored metres into `newUnit` and clears blank/invalid fields.
     mutating func switchUnit(to newUnit: DesignInputUnit, locale: Locale = .current) {
         guard newUnit != unit else { return }
-        let resolved: [DesignAxis: Double?] = [
-            .width: state(for: .width, locale: locale).meters,
-            .depth: state(for: .depth, locale: locale).meters,
-            .height: state(for: .height, locale: locale).meters
-        ]
+        let schema = parameterSchema
+        var resolved: [DesignShapeParameterID: Double?] = [:]
+        for descriptor in schema {
+            resolved[descriptor.id] = state(for: descriptor.id, locale: locale).meters
+        }
         unit = newUnit
-        for axis in DesignAxis.allCases {
-            if let meters = resolved[axis] ?? nil {
-                self[axis] = newUnit.formatForInput(meters: meters, locale: locale)
-                canonicalMeters[axis] = meters
+        for descriptor in schema {
+            if let meters = resolved[descriptor.id] ?? nil {
+                self[descriptor.id] = newUnit.formatForInput(meters: meters, locale: locale)
+                canonicalMeters[descriptor.id] = meters
             } else {
-                self[axis] = ""
-                canonicalMeters[axis] = nil
+                self[descriptor.id] = ""
+                canonicalMeters[descriptor.id] = nil
             }
         }
     }
 
-    /// Compact summary shown on the collapsed glass pill once all three axes are valid.
+    /// Compact summary shown on the collapsed glass pill once all parameters are valid.
     func compactSummary(locale: Locale = .current) -> String? {
-        guard let dims = validatedDimensions(locale: locale) else { return nil }
-        let w = unit.formatForInput(meters: dims.widthMeters, locale: locale)
-        let d = unit.formatForInput(meters: dims.depthMeters, locale: locale)
-        let h = unit.formatForInput(meters: dims.heightMeters, locale: locale)
-        return "\(w) × \(d) × \(h) \(unit.symbol)"
+        validatedShape(locale: locale)?.compactSummary(unit: unit, locale: locale)
     }
 
-    /// Creates a draft populated from validated `DesignDimensions` in `unit`, preserving
-    /// exact canonical metres until the user edits an axis.
+    /// Creates a draft populated from a validated `DesignShape` in `unit`, preserving
+    /// exact canonical metres until the user edits a parameter.
+    static func populated(
+        from shape: DesignShape,
+        unit: DesignInputUnit,
+        locale: Locale = .current
+    ) -> DesignDimensionDraft {
+        var draft = DesignDimensionDraft(unit: unit, shapeKind: shape.kind)
+        for descriptor in shape.parameterSchema {
+            if let meters = shape.parameterValue(for: descriptor.id) {
+                draft[descriptor.id] = unit.formatForInput(meters: meters, locale: locale)
+                draft.canonicalMeters[descriptor.id] = meters
+            }
+        }
+        return draft
+    }
+
+    /// Creates a box draft populated from validated `DesignDimensions` in `unit`.
     static func populated(
         from dimensions: DesignDimensions,
         unit: DesignInputUnit,
         locale: Locale = .current
     ) -> DesignDimensionDraft {
-        var draft = DesignDimensionDraft(
-            unit: unit,
-            widthText: unit.formatForInput(meters: dimensions.widthMeters, locale: locale),
-            depthText: unit.formatForInput(meters: dimensions.depthMeters, locale: locale),
-            heightText: unit.formatForInput(meters: dimensions.heightMeters, locale: locale)
-        )
-        draft.canonicalMeters[.width] = dimensions.widthMeters
-        draft.canonicalMeters[.depth] = dimensions.depthMeters
-        draft.canonicalMeters[.height] = dimensions.heightMeters
-        return draft
+        populated(from: .box(dimensions), unit: unit, locale: locale)
     }
 }

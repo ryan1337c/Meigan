@@ -20,7 +20,7 @@ extension DesignItemRenderer {
         edgeMultiplier: Float = 1.0
     ) {
         let bounds = shape.localBounds
-        applyFillMesh(shape.meshDescriptor, bounds: bounds, to: visual)
+        applyFillMesh(for: shape, bounds: bounds, to: visual)
         applyEdgeSegments(
             shape.localEdgeSegments,
             thickness: DesignEdgeStyle.thickness(for: shape, multiplier: edgeMultiplier),
@@ -31,23 +31,28 @@ extension DesignItemRenderer {
     }
 
     private func applyFillMesh(
-        _ descriptor: DesignShapeMesh,
+        for shape: DesignShape,
         bounds: DesignLocalBounds,
         to visual: RenderedItem
     ) {
-        switch descriptor {
+        switch shape.meshDescriptor {
         case .unitBox:
             if visual.usesCustomFillMesh {
                 visual.fill.model?.mesh = unitBoxMesh
                 visual.usesCustomFillMesh = false
             }
+            visual.appliedFillShape = shape
             visual.fill.position = bounds.center
             visual.fill.scale = bounds.extents
 
         case .indexedTriangles(let positions, let indices):
+            if visual.usesCustomFillMesh, visual.appliedFillShape == shape {
+                return
+            }
             if let mesh = Self.generateTriangleMesh(positions: positions, indices: indices) {
                 visual.fill.model?.mesh = mesh
                 visual.usesCustomFillMesh = true
+                visual.appliedFillShape = shape
                 visual.fill.position = .zero
                 visual.fill.scale = SIMD3<Float>(repeating: 1)
             }

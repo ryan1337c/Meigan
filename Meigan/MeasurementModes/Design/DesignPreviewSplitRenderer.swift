@@ -129,9 +129,17 @@ final class DesignPreviewSplitRenderer {
             blockedPrismFill.isEnabled = true
         }
 
+        let originalLocalFootprint: [SIMD2<Float>] = shape.hasCurvedWall
+            ? Self.localFootprint(for: volume)
+            : []
+
         // Solid sky-blue edges for the clear prism
         var solidCursor = 0
-        for segment in Self.prismEdges(footprint: split.clearPolygon, height: h) {
+        for segment in Self.prismEdges(
+            footprint: split.clearPolygon,
+            height: h,
+            omitOriginalVerticals: shape.hasCurvedWall ? originalLocalFootprint : nil
+        ) {
             appendSolidEdge(from: segment.start, to: segment.end, thickness: thickness, cursor: &solidCursor)
         }
         disablePool(solidEdgePool, startingAt: solidCursor)
@@ -139,7 +147,11 @@ final class DesignPreviewSplitRenderer {
         // Dashed coral-red edges for every blocked prism
         var blockedEdges: [DesignEdgeSegment] = []
         for poly in split.blockedPolygons {
-            blockedEdges.append(contentsOf: Self.prismEdges(footprint: poly, height: h))
+            blockedEdges.append(contentsOf: Self.prismEdges(
+                footprint: poly,
+                height: h,
+                omitOriginalVerticals: shape.hasCurvedWall ? originalLocalFootprint : nil
+            ))
         }
         appendDashedEdges(blockedEdges, thickness: thickness)
 
@@ -241,7 +253,21 @@ final class DesignPreviewSplitRenderer {
 
     // MARK: - Prism geometry
 
-    private static func prismEdges(footprint: [SIMD2<Float>], height: Float) -> [DesignEdgeSegment] {
+    private static func localFootprint(for volume: DesignPlacementVolume) -> [SIMD2<Float>] {
+        let baseXZ = SIMD2<Float>(volume.basePosition.x, volume.basePosition.z)
+        let axisX2 = SIMD2<Float>(volume.axisX.x, volume.axisX.z)
+        let axisZ2 = SIMD2<Float>(volume.axisZ.x, volume.axisZ.z)
+        return volume.shape.footprint(at: volume.pose).vertices.map { worldPoint in
+            let rel = worldPoint - baseXZ
+            return SIMD2<Float>(simd_dot(rel, axisX2), simd_dot(rel, axisZ2))
+        }
+    }
+
+    private static func prismEdges(
+        footprint: [SIMD2<Float>],
+        height: Float,
+        omitOriginalVerticals: [SIMD2<Float>]? = nil
+    ) -> [DesignEdgeSegment] {
         let n = footprint.count
         var edges: [DesignEdgeSegment] = []
         edges.reserveCapacity(n * 3)
@@ -254,7 +280,13 @@ final class DesignPreviewSplitRenderer {
             let bTop = SIMD3<Float>(b.x, height, b.y)
             edges.append(DesignEdgeSegment(start: aBot, end: bBot))
             edges.append(DesignEdgeSegment(start: aTop, end: bTop))
-            edges.append(DesignEdgeSegment(start: aBot, end: aTop))
+
+            let isOriginalCurvedVertex = omitOriginalVerticals.map { originals in
+                originals.contains { simd_distance_squared($0, a) < 1e-8 }
+            } ?? false
+            if !isOriginalCurvedVertex {
+                edges.append(DesignEdgeSegment(start: aBot, end: aTop))
+            }
         }
         return edges
     }

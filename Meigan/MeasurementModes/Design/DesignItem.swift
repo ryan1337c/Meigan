@@ -26,15 +26,6 @@ nonisolated struct DesignEdgeSegment: Equatable, Sendable {
     }
 }
 
-/// The three canonical edge segments (Width, Depth, Height) of a placed Design Item.
-nonisolated struct DesignItemEdgeSegments: Equatable, Sendable {
-    let width: DesignEdgeSegment
-    let depth: DesignEdgeSegment
-    let height: DesignEdgeSegment
-
-    var all: [DesignEdgeSegment] { [width, depth, height] }
-}
-
 /// A virtual object placed in the AR scene during Design Mode.
 nonisolated struct DesignItem: Identifiable, Equatable, Sendable {
     /// Minimum `+Y` component of a unit surface normal to qualify as an upward horizontal surface (~32° tolerance).
@@ -133,29 +124,17 @@ nonisolated struct DesignItem: Identifiable, Equatable, Sendable {
         shape.renderOrigin(at: pose)
     }
 
-    /// Canonical W/D/H label edges in item-local space (origin at the local base center, +Y up).
-    /// Midpoints of these segments are the rest poses of the billboard labels.
-    var localEdgeLabelSegments: DesignItemEdgeSegments {
-        let segments = shape.localLabelSegments
-        if segments.count >= 3 {
-            return DesignItemEdgeSegments(width: segments[0], depth: segments[1], height: segments[2])
-        }
-        let fallback = DesignBoxShape(dimensions: shape.boundingDimensions).localLabelSegments
-        return DesignItemEdgeSegments(width: fallback[0], depth: fallback[1], height: fallback[2])
-    }
-
-    /// World-space canonical edges for the Width (front-bottom), Depth (right-bottom),
-    /// and Height (front-right vertical) billboard labels.
-    var edgeLabelSegments: DesignItemEdgeSegments {
+    /// World-space dimension label segments derived from `shape.localLabelSegments`.
+    var worldLabelSegments: [DesignEdgeSegment] {
         let rot = worldOrientation
-        func toWorld(_ local: SIMD3<Float>) -> SIMD3<Float> {
-            renderOrigin + simd_act(rot, local)
+        let origin = renderOrigin
+        return shape.localLabelSegments.map { segment in
+            DesignEdgeSegment(
+                start: origin + simd_act(rot, segment.start),
+                end: origin + simd_act(rot, segment.end),
+                lengthMeters: segment.lengthMeters
+            )
         }
-        func mapped(_ segment: DesignEdgeSegment) -> DesignEdgeSegment {
-            DesignEdgeSegment(start: toWorld(segment.start), end: toWorld(segment.end), lengthMeters: segment.lengthMeters)
-        }
-        let local = localEdgeLabelSegments
-        return DesignItemEdgeSegments(width: mapped(local.width), depth: mapped(local.depth), height: mapped(local.height))
     }
 
     /// Returns `true` when `normal` points upward within `minHorizontalNormalY` of world `+Y`.

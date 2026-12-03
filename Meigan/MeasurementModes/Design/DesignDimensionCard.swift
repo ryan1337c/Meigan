@@ -2,26 +2,26 @@
 //  DesignDimensionCard.swift
 //  Meigan
 //
-//  One Width / Depth / Height card in the iPad Design side panel: label, big
-//  tappable value, -/+ steppers and a slider. Replaces `DesignAxisInputRow`.
+//  One shape-parameter card in the iPad Design side panel: label, big tappable value,
+//  -/+ steppers and a slider. Driven by `DesignShapeParameterDescriptor`.
 //
 
 import SwiftUI
 
 struct DesignDimensionCard: View {
     @Binding var draft: DesignDimensionDraft
-    let axis: DesignAxis
+    let parameter: DesignShapeParameterDescriptor
     let isEditing: Bool
     let hapticsEnabled: Bool
     let onEditValue: () -> Void
 
     var body: some View {
-        let axisState = draft.state(for: axis)
+        let axisState = draft.state(for: parameter.id)
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
 
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(axis.label)
+                Text(parameter.label)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white.opacity(0.75))
 
@@ -35,7 +35,7 @@ struct DesignDimensionCard: View {
 
             DesignAxisStepperControl(
                 draft: $draft,
-                axis: axis,
+                parameter: parameter,
                 isEditing: isEditing,
                 showsSlider: true,
                 valueFontSize: 30,
