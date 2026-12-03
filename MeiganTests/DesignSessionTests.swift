@@ -97,7 +97,7 @@ struct DesignSessionTests {
         )
 
         #expect(updated?.id == item.id)
-        #expect(updated?.dimensions == updatedDims)
+        #expect(updated?.shape.boundingDimensions == updatedDims)
         #expect(updated?.basePosition == SIMD3<Float>(0.5, 0.7, -0.3))
         #expect(abs((updated?.yaw ?? 0) - .pi / 2) < 1e-5)
         #expect(session.item(withID: item.id) == updated)

@@ -55,7 +55,7 @@ extension DesignItemRenderer {
     }
 
     private func applyEdgeSegments(
-        _ segments: [(SIMD3<Float>, SIMD3<Float>)],
+        _ segments: [DesignEdgeSegment],
         thickness: Float,
         edgeMaterial: UnlitMaterial,
         to visual: RenderedItem
@@ -67,7 +67,9 @@ extension DesignItemRenderer {
         }
 
         var activeCount = 0
-        for (a, b) in segments {
+        for segment in segments {
+            let a = segment.start
+            let b = segment.end
             let delta = b - a
             let len = simd_length(delta)
             guard len > 1e-5 else { continue }

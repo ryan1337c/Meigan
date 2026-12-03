@@ -18,7 +18,7 @@ nonisolated extension DesignItem {
     /// `basePosition.y` that puts the lowest rotated point on a support at `surfaceY`.
     func restingBaseY(onSurfaceY surfaceY: Float) -> Float {
         let volume = DesignPlacementVolume(item: self)
-        return surfaceY + volume.verticalHalfExtent - volume.halfHeight
+        return surfaceY + volume.verticalHalfExtent - shape.localBounds.center.y
     }
 
     /// Same item with a new pose or shape; `id` is preserved.

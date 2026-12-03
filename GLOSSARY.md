@@ -23,12 +23,24 @@ The single linear unit (`cm`, `m`, `in`, or `ft`) currently active in the **Desi
 _Avoid_: MeasurementUnit, Settings unit
 
 **Design Shape**:
-The geometric definition of a **Design Item** (such as a box, cylinder, or 3D model), supplying its parameter schema, local bounding box, render geometry, dimension labels, support points, and collision volume.
+The geometric definition of a **Design Item** (such as a box, cylinder, or 3D model), supplying its parameter schema, local bounding box, render geometry, dimension labels, support points, and **Design Collision Volume**.
 _Avoid_: Shape geometry, Geometry source, Item kind
 
 **Design Shape Parameter**:
 A named, bounded scalar input belonging to a **Design Shape** (such as width, depth, height, or diameter) with a unit kind and valid range.
 _Avoid_: Axis, Form field, Dimension input
+
+**Design Footprint**:
+The two-dimensional ground shadow of a **Design Item** projected onto the horizontal plane at its current pose, used for support coverage and wall-split checks.
+_Avoid_: Base rect, Shadow polygon, Ground outline
+
+**Design Support Face**:
+An upward-facing flat surface on a **Design Item** onto which another **Design Item** can be stacked.
+_Avoid_: Top face, Top rect, Stacking plane
+
+**Design Collision Volume**:
+The three-dimensional solid region occupied by a **Design Item** at a given pose, used to test clearance against walls, reconstructed room geometry, and other placed **Design Items**.
+_Avoid_: Hitbox, Bounding box, Physics body
 
 **Design Item**:
 A virtual object placed in the AR scene during **Design Mode**, defined by its **Design Shape** and world pose.

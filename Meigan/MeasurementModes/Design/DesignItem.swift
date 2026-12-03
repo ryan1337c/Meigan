@@ -9,11 +9,21 @@
 import Foundation
 import simd
 
-/// A world-space edge segment used to position and billboard a dimension readout label.
+/// A local- or world-space edge segment used for shape wireframes and billboarded dimension labels.
 nonisolated struct DesignEdgeSegment: Equatable, Sendable {
     let start: SIMD3<Float>
     let end: SIMD3<Float>
     let lengthMeters: Double
+
+    init(start: SIMD3<Float>, end: SIMD3<Float>, lengthMeters: Double) {
+        self.start = start
+        self.end = end
+        self.lengthMeters = lengthMeters
+    }
+
+    init(start: SIMD3<Float>, end: SIMD3<Float>) {
+        self.init(start: start, end: end, lengthMeters: Double(simd_distance(start, end)))
+    }
 }
 
 /// The three canonical edge segments (Width, Depth, Height) of a placed Design Item.
@@ -39,9 +49,6 @@ nonisolated struct DesignItem: Identifiable, Equatable, Sendable {
     let orientation: simd_quatf
     /// Unit surface normal recorded from the placement raycast hit.
     let planeNormal: SIMD3<Float>
-
-    /// Bounding-box extents for existing callers during the shape-layer transition.
-    var dimensions: DesignDimensions { shape.boundingDimensions }
 
     init(
         id: UUID = UUID(),
@@ -118,12 +125,12 @@ nonisolated struct DesignItem: Identifiable, Equatable, Sendable {
 
     /// Center of the item's bounding box in world space: the rotation pivot.
     var centerPosition: SIMD3<Float> {
-        basePosition + SIMD3<Float>(0, shape.localBounds.center.y, 0)
+        shape.worldCenter(at: pose)
     }
 
     /// Where the visual root sits: the local base centre after rotating about the center.
     var renderOrigin: SIMD3<Float> {
-        centerPosition - simd_act(orientation, SIMD3<Float>(0, shape.localBounds.center.y, 0))
+        shape.renderOrigin(at: pose)
     }
 
     /// Canonical W/D/H label edges in item-local space (origin at the local base center, +Y up).
@@ -133,7 +140,7 @@ nonisolated struct DesignItem: Identifiable, Equatable, Sendable {
         if segments.count >= 3 {
             return DesignItemEdgeSegments(width: segments[0], depth: segments[1], height: segments[2])
         }
-        let fallback = DesignBoxShape(dimensions: dimensions).localLabelSegments
+        let fallback = DesignBoxShape(dimensions: shape.boundingDimensions).localLabelSegments
         return DesignItemEdgeSegments(width: fallback[0], depth: fallback[1], height: fallback[2])
     }
 

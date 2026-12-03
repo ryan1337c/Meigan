@@ -69,7 +69,7 @@ struct DesignManipulationTests {
 
         #expect(result.wasBlocked)
         // Must never commit an overlapping pose
-        let committedVolume = DesignPlacementVolume(basePosition: result.basePosition, yaw: item.yaw, dimensions: item.dimensions)
+        let committedVolume = DesignPlacementVolume(basePosition: result.basePosition, yaw: item.yaw, shape: item.shape)
         #expect(check(committedVolume))
         // Stopped near contact with wall (z >= -0.2) AND slid substantially toward x = 1.0
         #expect(result.basePosition.z >= -0.205)
@@ -110,7 +110,7 @@ struct DesignManipulationTests {
         )
 
         #expect(result.wasBlocked)
-        let committedVolume = DesignPlacementVolume(basePosition: result.basePosition, yaw: moving.yaw, dimensions: moving.dimensions)
+        let committedVolume = DesignPlacementVolume(basePosition: result.basePosition, yaw: moving.yaw, shape: moving.shape)
         #expect(check(committedVolume))
         #expect(result.basePosition.x > 0.5)
     }
@@ -230,7 +230,7 @@ struct DesignManipulationTests {
         let committed = DesignPlacementVolume(
             basePosition: result.basePosition,
             yaw: item.yaw,
-            dimensions: item.dimensions
+            shape: item.shape
         )
         #expect(check(committed))
         #expect(result.wasBlocked)
@@ -277,7 +277,7 @@ struct DesignManipulationTests {
         let committed = DesignPlacementVolume(
             basePosition: result.basePosition,
             yaw: item.yaw,
-            dimensions: item.dimensions
+            shape: item.shape
         )
         #expect(check(committed))
         // Pushed back into the room along +Z, clear of the slab.

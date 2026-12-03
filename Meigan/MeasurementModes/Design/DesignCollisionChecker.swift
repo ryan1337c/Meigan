@@ -188,14 +188,14 @@ final class LiDARDesignCollisionChecker: DesignCollisionChecker {
             return planeResult
         }
 
-        guard let sceneOBB = volume.trimmedForSceneCollision() else {
+        guard let sceneVolume = volume.trimmedCollisionVolume() else {
             #if DEBUG
             DesignWallDiagnostics.endTrace(result: planeResult)
             #endif
             return planeResult
         }
 
-        let volumeAABB = sceneOBB.worldAABB
+        let volumeAABB = sceneVolume.worldAABB
         let supportingCutoffY = volume.lowestY + DesignPlacementVolume.supportingSurfaceMarginMeters
         let excludedWalls: [DesignWallPlane]
         if case .blockedByWalls(let walls) = planeResult {
@@ -215,7 +215,7 @@ final class LiDARDesignCollisionChecker: DesignCollisionChecker {
 
             if meshAnchorIntersects(
                 meshAnchor,
-                obb: sceneOBB,
+                volume: sceneVolume,
                 volumeAABB: volumeAABB,
                 supportingCutoffY: supportingCutoffY,
                 excludedWalls: excludedWalls
@@ -311,7 +311,7 @@ final class LiDARDesignCollisionChecker: DesignCollisionChecker {
 
     private func meshAnchorIntersects(
         _ anchor: ARMeshAnchor,
-        obb: DesignOBB,
+        volume: DesignCollisionVolume,
         volumeAABB: (min: SIMD3<Float>, max: SIMD3<Float>),
         supportingCutoffY: Float,
         excludedWalls: [DesignWallPlane]
@@ -392,7 +392,7 @@ final class LiDARDesignCollisionChecker: DesignCollisionChecker {
                 if belongsToExcludedWall { continue }
             }
 
-            if DesignCollisionGeometry.obbIntersectsTriangle(obb, v0, v1, v2) {
+            if DesignCollisionGeometry.volumeIntersectsTriangle(volume, v0, v1, v2) {
                 #if DEBUG
                 DesignWallDiagnostics.noteMeshHit(id: anchor.identifier, point: (v0 + v1 + v2) / 3)
                 #endif

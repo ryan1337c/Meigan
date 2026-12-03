@@ -17,13 +17,12 @@ nonisolated struct DesignPlacementVolume: Equatable, Sendable {
     /// allows flush side-by-side and stacked placement (touching faces count as clear).
     static let placedItemOverlapToleranceMeters: Float = 0.0005
 
-    /// Center minus `height / 2` along world `+Y` (see `DesignItem.basePosition`).
+    /// Center minus `localBounds.center.y` along world `+Y` (see `DesignItem.basePosition`).
     let basePosition: SIMD3<Float>
     let orientation: simd_quatf
     let shape: DesignShape
 
-    /// Bounding-box extents for existing callers during the shape-layer transition.
-    var dimensions: DesignDimensions { shape.boundingDimensions }
+    var pose: DesignItemPose { DesignItemPose(self) }
 
     var axisX: SIMD3<Float> { simd_act(orientation, SIMD3<Float>(1, 0, 0)) }
     var axisY: SIMD3<Float> { simd_act(orientation, SIMD3<Float>(0, 1, 0)) }
@@ -35,7 +34,11 @@ nonisolated struct DesignPlacementVolume: Equatable, Sendable {
     var halfDepth: Float { halfExtents.z }
 
     var center: SIMD3<Float> {
-        basePosition + SIMD3<Float>(0, halfHeight, 0)
+        shape.worldCenter(at: pose)
+    }
+
+    var renderOrigin: SIMD3<Float> {
+        shape.renderOrigin(at: pose)
     }
 
     var yaw: Float { DesignOrientation.euler(of: orientation).yaw }
@@ -83,20 +86,17 @@ nonisolated struct DesignPlacementVolume: Equatable, Sendable {
     /// never triggers a hit. Upright: trimmed from below. Tilted: raised by `margin`, so the
     /// lowest corner or edge clears the support. Returns `nil` if the item is shorter than `margin`.
     func trimmedForSceneCollision(margin: Float = supportingSurfaceMarginMeters) -> DesignOBB? {
-        let h = Float(dimensions.heightMeters)
+        let h = shape.localBounds.extents.y
         let trimmedHeight = h - margin
         guard trimmedHeight > 1e-4 else { return nil }
         guard isUpright else {
-            let full = obb
-            return DesignOBB(
-                center: full.center + SIMD3<Float>(0, margin, 0),
-                axisX: full.axisX,
-                axisY: full.axisY,
-                axisZ: full.axisZ,
-                halfExtents: full.halfExtents
-            )
+            return obb.translated(by: SIMD3<Float>(0, margin, 0))
         }
-        let trimmedCenter = basePosition + SIMD3<Float>(0, margin + trimmedHeight * 0.5, 0)
+        let trimmedCenter = basePosition + SIMD3<Float>(
+            shape.localBounds.center.x,
+            margin + trimmedHeight * 0.5,
+            shape.localBounds.center.z
+        )
         return DesignOBB(
             center: trimmedCenter,
             axisX: axisX,
@@ -104,6 +104,21 @@ nonisolated struct DesignPlacementVolume: Equatable, Sendable {
             axisZ: axisZ,
             halfExtents: SIMD3<Float>(halfWidth, trimmedHeight * 0.5, halfDepth)
         )
+    }
+
+    /// Shape collision volume with the `margin` band above the supporting surface cleared.
+    /// Oriented boxes keep their exact upright bottom-trim / tilted raise; compound boxes
+    /// and convex hulls are raised by `margin` along world `+Y`.
+    func trimmedCollisionVolume(margin: Float = supportingSurfaceMarginMeters) -> DesignCollisionVolume? {
+        guard shape.localBounds.extents.y - margin > 1e-4 else { return nil }
+        switch shape.collisionVolume(at: pose) {
+        case .orientedBox:
+            return trimmedForSceneCollision(margin: margin).map { .orientedBox($0) }
+        case .compoundBoxes(let boxes):
+            return .compoundBoxes(boxes.map { $0.translated(by: SIMD3<Float>(0, margin, 0)) })
+        case .convexHull(let hull):
+            return .convexHull(hull.translated(by: SIMD3<Float>(0, margin, 0)))
+        }
     }
 
     /// Slightly shrunk OBB for placed-item overlap checks so flush side-by-side placement is permitted.

@@ -64,44 +64,64 @@ nonisolated enum DesignWallCollision {
         return !separatedInXZ(obb: obb, wall: expandedWall)
     }
 
+    /// True when a shape collision volume overlaps the wall's thickened, downward-extended slab.
+    static func volumeIntersectsSlab(
+        _ volume: DesignCollisionVolume,
+        wall: DesignWallPlane,
+        extendDownToY: Float
+    ) -> Bool {
+        switch volume {
+        case .orientedBox(let box):
+            return obbIntersectsSlab(box, wall: wall, extendDownToY: extendDownToY)
+        case .compoundBoxes(let boxes):
+            return boxes.contains { obbIntersectsSlab($0, wall: wall, extendDownToY: extendDownToY) }
+        case .convexHull(let hull):
+            let expandedWall = expanded(wall, downToY: extendDownToY)
+            let bounds = hull.worldAABB
+            if bounds.max.y < expandedWall.minY || bounds.min.y > expandedWall.maxY { return false }
+            return !separatedInXZ(hull: hull, wall: expandedWall)
+        }
+    }
+
     /// Signed distance from the volume centre to the wall mid-plane (positive = along `wall.normal`).
     static func centreSignedDistance(_ volume: DesignPlacementVolume, wall: DesignWallPlane) -> Float {
         let expandedWall = expanded(wall, for: volume)
         return simd_dot(volume.center - expandedWall.center, wall.normal)
     }
 
-    /// Half-extent of the volume projected onto the wall normal.
+    /// Half-extent of the volume projected onto `normal`.
     static func projectedRadius(_ volume: DesignPlacementVolume, onto normal: SIMD3<Float>) -> Float {
-        volume.obb.projectedRadius(onto: normal)
+        let interval = volume.shape.collisionVolume(at: volume.pose).projectedInterval(onto: normal)
+        return (interval.max - interval.min) * 0.5
     }
 
     /// Depth of the volume inside this wall's bounded slab, or 0 if it does not overlap.
     static func penetrationDepth(_ volume: DesignPlacementVolume, wall: DesignWallPlane) -> Float {
         let expandedWall = expanded(wall, for: volume)
-        let bounds = volume.worldAABB
-        let itemMinY = bounds.min.y
-        let itemMaxY = bounds.max.y
-        if itemMaxY < expandedWall.minY || itemMinY > expandedWall.maxY { return 0 }
+        let collision = volume.shape.collisionVolume(at: volume.pose)
+        let bounds = collision.worldAABB
+        if bounds.max.y < expandedWall.minY || bounds.min.y > expandedWall.maxY { return 0 }
 
-        let radius = projectedRadius(volume, onto: wall.normal)
-        let distance = simd_dot(volume.center - expandedWall.center, wall.normal)
-        let overlapAlongNormal = radius + expandedWall.halfThickness - abs(distance)
+        let normalInterval = collision.projectedInterval(onto: wall.normal)
+        let wallNormalProj = simd_dot(expandedWall.center, wall.normal)
+        let exitPositive = (wallNormalProj + expandedWall.halfThickness) - normalInterval.min
+        let exitNegative = normalInterval.max - (wallNormalProj - expandedWall.halfThickness)
+        let overlapAlongNormal = min(exitPositive, exitNegative)
         guard overlapAlongNormal > 0 else { return 0 }
 
-        let delta = SIMD2<Float>(
-            volume.center.x - expandedWall.center.x,
-            volume.center.z - expandedWall.center.z
-        )
         let u2 = xz(wall.tangentU)
         guard simd_length_squared(u2) > 1e-10 else { return 0 }
         let uDir = simd_normalize(u2)
-        let alongU = abs(simd_dot(delta, uDir))
-        let radiusU = xzRadius(volume, along: uDir)
-        guard alongU < radiusU + expandedWall.halfWidth else { return 0 }
+        let uDir3 = SIMD3<Float>(uDir.x, 0, uDir.y)
+        let uInterval = collision.projectedInterval(onto: uDir3)
+        let wallUProj = simd_dot(expandedWall.center, uDir3)
+        guard uInterval.max > wallUProj - expandedWall.halfWidth,
+              uInterval.min < wallUProj + expandedWall.halfWidth
+        else { return 0 }
         return overlapAlongNormal
     }
 
-    /// Maximum wall-slab penetration plus a conservative placed-item term.
+    /// Maximum wall-slab penetration plus a placed-item overlap term.
     static func penetrationDepth(
         volume: DesignPlacementVolume,
         walls: [DesignWallPlane],
@@ -111,19 +131,30 @@ nonisolated enum DesignWallCollision {
         for wall in walls {
             depth = max(depth, penetrationDepth(volume, wall: wall))
         }
+        let candidateOBB = volume.obb
         let candidate = volume.shape
-            .collisionVolume(at: DesignItemPose(volume))
+            .collisionVolume(at: volume.pose)
             .inset(by: DesignPlacementVolume.placedItemOverlapToleranceMeters)
         for item in placedItems {
-            if DesignCollisionGeometry.volumesOverlap(candidate, item.shape.collisionVolume(at: item.pose)) {
-                let mine = volume.obb
-                let other = DesignPlacementVolume(item: item).obb
-                let delta = mine.center - other.center
-                let overlaps = [mine.axisX, mine.axisY, mine.axisZ].map { axis in
-                    mine.projectedRadius(onto: axis) + other.projectedRadius(onto: axis) - abs(simd_dot(delta, axis))
-                }
-                if let shallowest = overlaps.min(), shallowest > 0 {
-                    depth = max(depth, shallowest)
+            let otherVolume = DesignPlacementVolume(item: item)
+            guard DesignCollisionGeometry.obbsOverlap(candidateOBB, otherVolume.obb) else { continue }
+            let otherCollision = item.shape.collisionVolume(at: item.pose)
+            if DesignCollisionGeometry.volumesOverlap(candidate, otherCollision) {
+                if case (.orientedBox, .orientedBox) = (candidate, otherCollision) {
+                    let mine = candidateOBB
+                    let other = otherVolume.obb
+                    let delta = mine.center - other.center
+                    let overlaps = [mine.axisX, mine.axisY, mine.axisZ].map { axis in
+                        mine.projectedRadius(onto: axis) + other.projectedRadius(onto: axis) - abs(simd_dot(delta, axis))
+                    }
+                    if let shallowest = overlaps.min(), shallowest > 0 {
+                        depth = max(depth, shallowest)
+                    }
+                } else {
+                    let satDepth = DesignCollisionGeometry.volumeOverlapDepth(candidate, otherCollision)
+                    if satDepth > 0 {
+                        depth = max(depth, satDepth)
+                    }
                 }
             }
         }
@@ -252,6 +283,35 @@ nonisolated enum DesignWallCollision {
         return false
     }
 
+    /// 2D SAT between a convex hull's XZ shadow and the wall slab's XZ rectangle.
+    private static func separatedInXZ(hull: DesignConvexHull, wall: ExpandedWall) -> Bool {
+        guard !hull.vertices.isEmpty else { return true }
+        let n2 = xz(wall.normal)
+        let u2 = xz(wall.tangentU)
+        guard simd_length_squared(n2) > 1e-10, simd_length_squared(u2) > 1e-10 else { return true }
+        let nDir = simd_normalize(n2)
+        let uDir = simd_normalize(u2)
+        let wallCenter2 = SIMD2<Float>(wall.center.x, wall.center.z)
+
+        func separated(along dir: SIMD2<Float>) -> Bool {
+            let hullInterval = hull.projectedInterval(onto: SIMD3<Float>(dir.x, 0, dir.y))
+            let wallCenterProj = simd_dot(wallCenter2, dir)
+            let wallR = abs(simd_dot(uDir, dir)) * wall.halfWidth + abs(simd_dot(nDir, dir)) * wall.halfThickness
+            return hullInterval.max <= wallCenterProj - wallR || hullInterval.min >= wallCenterProj + wallR
+        }
+
+        if separated(along: nDir) || separated(along: uDir) { return true }
+        let shadow = DesignPolygonGeometry.convexHull(hull.vertices.map { SIMD2<Float>($0.x, $0.z) })
+        guard shadow.count >= 3 else { return false }
+        for i in 0..<shadow.count {
+            let edge = shadow[(i + 1) % shadow.count] - shadow[i]
+            guard simd_length_squared(edge) > 1e-8 else { continue }
+            let edgeNormal = simd_normalize(SIMD2<Float>(-edge.y, edge.x))
+            if separated(along: edgeNormal) { return true }
+        }
+        return false
+    }
+
     private static func deepestWall(
         _ volume: DesignPlacementVolume,
         walls: [DesignWallPlane]
@@ -272,6 +332,6 @@ nonisolated enum DesignWallCollision {
 
     private static func xzRadius(_ volume: DesignPlacementVolume, along direction: SIMD2<Float>) -> Float {
         let dir = simd_length_squared(direction) > 1e-10 ? simd_normalize(direction) : direction
-        return volume.obb.projectedRadius(onto: SIMD3<Float>(dir.x, 0, dir.y))
+        return projectedRadius(volume, onto: SIMD3<Float>(dir.x, 0, dir.y))
     }
 }

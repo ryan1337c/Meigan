@@ -200,7 +200,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
                     volume: DesignPlacementVolume(
                         basePosition: result.basePosition,
                         orientation: item.orientation,
-                        dimensions: item.dimensions
+                        shape: item.shape
                     ),
                     walls: walls
                 )
@@ -301,12 +301,12 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
         let proposed = DesignPlacementVolume(
             basePosition: result.basePosition,
             orientation: item.orientation,
-            dimensions: item.dimensions
+            shape: item.shape
         )
         let committed = DesignPlacementVolume(
             basePosition: guarded.basePosition,
             orientation: item.orientation,
-            dimensions: item.dimensions
+            shape: item.shape
         )
         DesignWallDiagnostics.logDragStep(candidate: proposed, walls: walls, wasBlocked: result.wasBlocked || guarded.wasBlocked)
         DesignWallDiagnostics.logPenetrationIfNeeded(volume: committed, walls: walls)
@@ -350,7 +350,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
         if result.basePosition != item.basePosition || result.planeNormal != item.planeNormal {
             if let updated = state.session.update(
                 id: item.id,
-                dimensions: item.dimensions,
+                shape: item.shape,
                 basePosition: result.basePosition,
                 orientation: item.orientation,
                 planeNormal: result.planeNormal

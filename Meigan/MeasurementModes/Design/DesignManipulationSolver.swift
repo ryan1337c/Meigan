@@ -32,9 +32,10 @@ nonisolated enum DesignManipulationSolver {
     static let minSubstepMeters: Float = 0.001
 
     /// Tilted items also count their height, since any face can end up facing the motion.
-    static func maxDragSubstep(for dimensions: DesignDimensions, isUpright: Bool = true) -> Float {
-        let footprintMin = min(Float(dimensions.widthMeters), Float(dimensions.depthMeters))
-        let minExtent = isUpright ? footprintMin : min(footprintMin, Float(dimensions.heightMeters))
+    static func maxDragSubstep(for shape: DesignShape, isUpright: Bool = true) -> Float {
+        let extents = shape.localBounds.extents
+        let footprintMin = min(extents.x, extents.z)
+        let minExtent = isUpright ? footprintMin : min(footprintMin, extents.y)
         return min(minExtent * 0.5, max(minSubstepMeters, minExtent * substepExtentFraction))
     }
 
@@ -116,7 +117,7 @@ nonisolated enum DesignManipulationSolver {
             from: startItem.basePosition,
             to: SIMD3<Float>(flatTarget.x, startItem.basePosition.y, flatTarget.z),
             orientation: startItem.orientation,
-            dimensions: startItem.dimensions,
+            shape: startItem.shape,
             isRoughlyValid: sweepCheap,
             isFullyValid: sweepFull
         )
@@ -155,7 +156,7 @@ nonisolated enum DesignManipulationSolver {
                 from: contactPos,
                 to: slideTarget,
                 orientation: startItem.orientation,
-                dimensions: startItem.dimensions,
+                shape: startItem.shape,
                 isRoughlyValid: sweepCheap,
                 isFullyValid: sweepFull
             ).position
@@ -185,7 +186,7 @@ nonisolated enum DesignManipulationSolver {
         return rayOrigin + rayDirection * t
     }
 
-    /// Raycasts against the top horizontal rectangles of all upright placed Design Items except `excludingID`.
+    /// Raycasts against the upward support faces of all placed Design Items except `excludingID`.
     static func raycastItemTopFaces(
         rayOrigin: SIMD3<Float>,
         rayDirection: SIMD3<Float>,
@@ -195,19 +196,17 @@ nonisolated enum DesignManipulationSolver {
         guard rayDirection.y < -1e-4 else { return nil }
         var closest: DesignItemTopFaceHit?
 
-        for item in items where item.id != excludingID && item.isUpright {
-            let topY = item.basePosition.y + Float(item.dimensions.heightMeters)
-            let t = (topY - rayOrigin.y) / rayDirection.y
-            guard t > 0.01, t < 30.0, t.isFinite else { continue }
-            if let existing = closest, t >= existing.distance { continue }
+        for item in items where item.id != excludingID {
+            for face in item.shape.supportFaces(at: item.pose) {
+                let t = (face.heightY - rayOrigin.y) / rayDirection.y
+                guard t > 0.01, t < 30.0, t.isFinite else { continue }
+                if let existing = closest, t >= existing.distance { continue }
 
-            let hitPoint = rayOrigin + rayDirection * t
-            let volume = DesignPlacementVolume(item: item)
-            let rel = hitPoint - item.basePosition
-            let localX = simd_dot(rel, volume.axisX)
-            let localZ = simd_dot(rel, volume.axisZ)
-            if abs(localX) <= volume.halfWidth && abs(localZ) <= volume.halfDepth {
-                closest = DesignItemTopFaceHit(itemID: item.id, point: hitPoint, distance: t)
+                let hitPoint = rayOrigin + rayDirection * t
+                let hitXZ = SIMD2<Float>(hitPoint.x, hitPoint.z)
+                if DesignSurfaceSnapper.contains(face.outline, point: hitXZ) {
+                    closest = DesignItemTopFaceHit(itemID: item.id, point: hitPoint, distance: t)
+                }
             }
         }
 
@@ -216,24 +215,24 @@ nonisolated enum DesignManipulationSolver {
 
     // MARK: - Private helpers
 
-    /// Sweeps from `start` to `target` in substeps small enough that a box cannot skip a
+    /// Sweeps from `start` to `target` in substeps small enough that a shape cannot skip a
     /// thin wall, applying the full test on each sample and binary-searching only the
     /// first blocked substep interval.
     private static func sweepFurthestValid(
         from start: SIMD3<Float>,
         to target: SIMD3<Float>,
         orientation: simd_quatf,
-        dimensions: DesignDimensions,
+        shape: DesignShape,
         isRoughlyValid: @escaping (DesignPlacementVolume) -> Bool,
         isFullyValid: @escaping (DesignPlacementVolume) -> Bool
     ) -> (position: SIMD3<Float>, wasBlocked: Bool) {
         let totalDist = simd_distance(start, target)
         guard totalDist > 1e-6 else {
-            let startVol = DesignPlacementVolume(basePosition: start, orientation: orientation, dimensions: dimensions)
+            let startVol = DesignPlacementVolume(basePosition: start, orientation: orientation, shape: shape)
             return (start, !isFullyValid(startVol))
         }
 
-        let maxSubstep = maxDragSubstep(for: dimensions, isUpright: DesignOrientation.isUpright(orientation))
+        let maxSubstep = maxDragSubstep(for: shape, isUpright: DesignOrientation.isUpright(orientation))
         let steps = max(1, Int(ceil(totalDist / max(maxSubstep, 1e-4))))
 
         var lastValid = start
@@ -241,7 +240,7 @@ nonisolated enum DesignManipulationSolver {
         for step in 1...steps {
             let t = Float(step) / Float(steps)
             let candidatePos = start + (target - start) * t
-            let vol = DesignPlacementVolume(basePosition: candidatePos, orientation: orientation, dimensions: dimensions)
+            let vol = DesignPlacementVolume(basePosition: candidatePos, orientation: orientation, shape: shape)
             if isRoughlyValid(vol), isFullyValid(vol) {
                 lastValid = candidatePos
                 continue
@@ -253,10 +252,10 @@ nonisolated enum DesignManipulationSolver {
                     from: lastValid,
                     to: candidatePos,
                     orientation: orientation,
-                    dimensions: dimensions,
+                    shape: shape,
                     isValidVolume: isRoughlyValid
                 )
-            let cheapVol = DesignPlacementVolume(basePosition: cheapContact, orientation: orientation, dimensions: dimensions)
+            let cheapVol = DesignPlacementVolume(basePosition: cheapContact, orientation: orientation, shape: shape)
             if isFullyValid(cheapVol) {
                 lastValid = cheapContact
             } else {
@@ -264,7 +263,7 @@ nonisolated enum DesignManipulationSolver {
                     from: lastValid,
                     to: cheapContact,
                     orientation: orientation,
-                    dimensions: dimensions,
+                    shape: shape,
                     isValidVolume: isFullyValid
                 )
             }
@@ -272,7 +271,7 @@ nonisolated enum DesignManipulationSolver {
             break
         }
 
-        let endVol = DesignPlacementVolume(basePosition: lastValid, orientation: orientation, dimensions: dimensions)
+        let endVol = DesignPlacementVolume(basePosition: lastValid, orientation: orientation, shape: shape)
         return (lastValid, blocked || !isFullyValid(endVol))
     }
 
@@ -280,7 +279,7 @@ nonisolated enum DesignManipulationSolver {
         from start: SIMD3<Float>,
         to target: SIMD3<Float>,
         orientation: simd_quatf,
-        dimensions: DesignDimensions,
+        shape: DesignShape,
         isValidVolume: @escaping (DesignPlacementVolume) -> Bool
     ) -> SIMD3<Float> {
         var lo: Float = 0
@@ -289,7 +288,7 @@ nonisolated enum DesignManipulationSolver {
         for _ in 0..<binarySearchSteps {
             let mid = (lo + hi) * 0.5
             let pos = start + (target - start) * mid
-            let vol = DesignPlacementVolume(basePosition: pos, orientation: orientation, dimensions: dimensions)
+            let vol = DesignPlacementVolume(basePosition: pos, orientation: orientation, shape: shape)
             if isValidVolume(vol) {
                 lo = mid
                 best = pos

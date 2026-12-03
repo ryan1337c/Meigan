@@ -118,7 +118,7 @@ extension ARSceneView.Coordinator {
             }
             if let item = state.session.item(withID: id) {
                 let unit = MeasurementUnit.from(storage: measurementUnitRaw)
-                let label = DesignItemRenderer.accessibilityLabel(for: item.dimensions, unit: unit)
+                let label = DesignItemRenderer.accessibilityLabel(for: item.shape.boundingDimensions, unit: unit)
                 UIAccessibility.post(notification: .announcement, argument: "Selected \(label)")
             }
             publishDesignSceneStatus(hasValidSurface: hasHorizontalDesignSurface, isValidPlacement: true)
@@ -145,7 +145,7 @@ extension ARSceneView.Coordinator {
             return
         }
 
-        guard dimensions != item.dimensions else {
+        guard dimensions != item.shape.boundingDimensions else {
             if state.editDimensionsBlocked {
                 state.editDimensionsBlocked = false
                 publishDesignSceneStatus(hasValidSurface: hasHorizontalDesignSurface, isValidPlacement: true)
@@ -264,7 +264,7 @@ extension ARSceneView.Coordinator {
             isValidPlacement: isValidPlacement,
             isPreviewSuppressed: state.previewSuppression != nil,
             selectedItemID: selectedID,
-            selectedItemDimensions: selectedItem?.dimensions,
+            selectedItemDimensions: selectedItem?.shape.boundingDimensions,
             selectedItemRotation: selectedItem.map { DesignRotationDegrees(DesignOrientation.euler(of: $0.orientation)) },
             editDimensionsBlocked: state.editDimensionsBlocked,
             rotationBlocked: state.rotationController?.isShowingBlocked ?? false,

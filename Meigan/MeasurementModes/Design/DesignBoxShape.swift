@@ -53,26 +53,26 @@ nonisolated struct DesignBoxShape: DesignShapeDefinition, Equatable, Hashable, S
 
     var meshDescriptor: DesignShapeMesh { .unitBox }
 
-    var localEdgeSegments: [(SIMD3<Float>, SIMD3<Float>)] {
+    var localEdgeSegments: [DesignEdgeSegment] {
         let hw = halfW
         let hd = halfD
         let h = height
         return [
             // Bottom rectangle
-            (SIMD3<Float>(-hw, 0, -hd), SIMD3<Float>( hw, 0, -hd)),
-            (SIMD3<Float>( hw, 0, -hd), SIMD3<Float>( hw, 0,  hd)),
-            (SIMD3<Float>( hw, 0,  hd), SIMD3<Float>(-hw, 0,  hd)),
-            (SIMD3<Float>(-hw, 0,  hd), SIMD3<Float>(-hw, 0, -hd)),
+            DesignEdgeSegment(start: SIMD3<Float>(-hw, 0, -hd), end: SIMD3<Float>( hw, 0, -hd)),
+            DesignEdgeSegment(start: SIMD3<Float>( hw, 0, -hd), end: SIMD3<Float>( hw, 0,  hd)),
+            DesignEdgeSegment(start: SIMD3<Float>( hw, 0,  hd), end: SIMD3<Float>(-hw, 0,  hd)),
+            DesignEdgeSegment(start: SIMD3<Float>(-hw, 0,  hd), end: SIMD3<Float>(-hw, 0, -hd)),
             // Top rectangle
-            (SIMD3<Float>(-hw, h, -hd), SIMD3<Float>( hw, h, -hd)),
-            (SIMD3<Float>( hw, h, -hd), SIMD3<Float>( hw, h,  hd)),
-            (SIMD3<Float>( hw, h,  hd), SIMD3<Float>(-hw, h,  hd)),
-            (SIMD3<Float>(-hw, h,  hd), SIMD3<Float>(-hw, h, -hd)),
+            DesignEdgeSegment(start: SIMD3<Float>(-hw, h, -hd), end: SIMD3<Float>( hw, h, -hd)),
+            DesignEdgeSegment(start: SIMD3<Float>( hw, h, -hd), end: SIMD3<Float>( hw, h,  hd)),
+            DesignEdgeSegment(start: SIMD3<Float>( hw, h,  hd), end: SIMD3<Float>(-hw, h,  hd)),
+            DesignEdgeSegment(start: SIMD3<Float>(-hw, h,  hd), end: SIMD3<Float>(-hw, h, -hd)),
             // Vertical edges
-            (SIMD3<Float>(-hw, 0, -hd), SIMD3<Float>(-hw, h, -hd)),
-            (SIMD3<Float>( hw, 0, -hd), SIMD3<Float>( hw, h, -hd)),
-            (SIMD3<Float>( hw, 0,  hd), SIMD3<Float>( hw, h,  hd)),
-            (SIMD3<Float>(-hw, 0,  hd), SIMD3<Float>(-hw, h,  hd))
+            DesignEdgeSegment(start: SIMD3<Float>(-hw, 0, -hd), end: SIMD3<Float>(-hw, h, -hd)),
+            DesignEdgeSegment(start: SIMD3<Float>( hw, 0, -hd), end: SIMD3<Float>( hw, h, -hd)),
+            DesignEdgeSegment(start: SIMD3<Float>( hw, 0,  hd), end: SIMD3<Float>( hw, h,  hd)),
+            DesignEdgeSegment(start: SIMD3<Float>(-hw, 0,  hd), end: SIMD3<Float>(-hw, h,  hd))
         ]
     }
 
@@ -149,7 +149,7 @@ nonisolated struct DesignBoxShape: DesignShapeDefinition, Equatable, Hashable, S
     private func obb(at pose: DesignItemPose) -> DesignOBB {
         let orientation = DesignOrientation.sanitized(pose.orientation)
         let halfExtents = localBounds.halfExtents
-        let center = pose.basePosition + SIMD3<Float>(0, halfExtents.y, 0)
+        let center = worldCenter(at: pose)
         return DesignOBB(
             center: center,
             axisX: simd_act(orientation, SIMD3<Float>(1, 0, 0)),

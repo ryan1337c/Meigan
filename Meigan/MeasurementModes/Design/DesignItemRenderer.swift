@@ -144,7 +144,7 @@ final class DesignItemRenderer {
             lastPreviewShape = shape
         }
 
-        previewItem.root.position = volume.center - simd_act(volume.orientation, SIMD3<Float>(0, volume.halfHeight, 0))
+        previewItem.root.position = volume.renderOrigin
         previewItem.root.orientation = volume.orientation
         previewItem.root.isEnabled = !isPreviewHidden
 

@@ -191,7 +191,7 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
         state.previewSuppression = DesignPreviewSuppression(
             basePosition: basePosition,
             yaw: item.yaw,
-            dimensions: dimensions
+            shape: item.shape
         )
         state.renderer?.hidePreview()
         host.publishDesignSceneStatus(hasValidSurface: true, isValidPlacement: !state.session.isAtLimit)
