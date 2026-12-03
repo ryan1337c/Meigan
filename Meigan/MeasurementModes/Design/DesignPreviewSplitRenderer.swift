@@ -131,13 +131,13 @@ final class DesignPreviewSplitRenderer {
 
         // Solid sky-blue edges for the clear prism
         var solidCursor = 0
-        for (a, b) in Self.prismEdges(footprint: split.clearPolygon, height: h) {
-            appendSolidEdge(from: a, to: b, thickness: thickness, cursor: &solidCursor)
+        for segment in Self.prismEdges(footprint: split.clearPolygon, height: h) {
+            appendSolidEdge(from: segment.start, to: segment.end, thickness: thickness, cursor: &solidCursor)
         }
         disablePool(solidEdgePool, startingAt: solidCursor)
 
         // Dashed coral-red edges for every blocked prism
-        var blockedEdges: [(SIMD3<Float>, SIMD3<Float>)] = []
+        var blockedEdges: [DesignEdgeSegment] = []
         for poly in split.blockedPolygons {
             blockedEdges.append(contentsOf: Self.prismEdges(footprint: poly, height: h))
         }
@@ -163,16 +163,23 @@ final class DesignPreviewSplitRenderer {
 
     /// Distributes dashes across all `segments`, scaling dash/gap stride up on large items so
     /// trailing edges never truncate at `maxDashSegments`.
-    private func appendDashedEdges(_ segments: [(SIMD3<Float>, SIMD3<Float>)], thickness: Float) {
-        let totalLength = segments.reduce(Float(0)) { $0 + simd_distance($1.0, $1.1) }
+    private func appendDashedEdges(_ segments: [DesignEdgeSegment], thickness: Float) {
+        let totalLength = segments.reduce(Float(0)) { $0 + simd_distance($1.start, $1.end) }
         let baseStride = Style.dashLengthMeters + Style.gapLengthMeters
         let scale = max(1.0, (totalLength / Float(Style.maxDashSegments)) / baseStride)
         let dashLen = Style.dashLengthMeters * scale
         let gapLen = Style.gapLengthMeters * scale
 
         var cursor = 0
-        for (a, b) in segments {
-            appendDashedEdge(from: a, to: b, thickness: thickness, dashLen: dashLen, gapLen: gapLen, cursor: &cursor)
+        for segment in segments {
+            appendDashedEdge(
+                from: segment.start,
+                to: segment.end,
+                thickness: thickness,
+                dashLen: dashLen,
+                gapLen: gapLen,
+                cursor: &cursor
+            )
         }
         disablePool(dashedEdgePool, startingAt: cursor)
     }
@@ -234,9 +241,9 @@ final class DesignPreviewSplitRenderer {
 
     // MARK: - Prism geometry
 
-    private static func prismEdges(footprint: [SIMD2<Float>], height: Float) -> [(SIMD3<Float>, SIMD3<Float>)] {
+    private static func prismEdges(footprint: [SIMD2<Float>], height: Float) -> [DesignEdgeSegment] {
         let n = footprint.count
-        var edges: [(SIMD3<Float>, SIMD3<Float>)] = []
+        var edges: [DesignEdgeSegment] = []
         edges.reserveCapacity(n * 3)
         for i in 0..<n {
             let a = footprint[i]
@@ -245,9 +252,9 @@ final class DesignPreviewSplitRenderer {
             let bBot = SIMD3<Float>(b.x, 0, b.y)
             let aTop = SIMD3<Float>(a.x, height, a.y)
             let bTop = SIMD3<Float>(b.x, height, b.y)
-            edges.append((aBot, bBot))
-            edges.append((aTop, bTop))
-            edges.append((aBot, aTop))
+            edges.append(DesignEdgeSegment(start: aBot, end: bBot))
+            edges.append(DesignEdgeSegment(start: aTop, end: bTop))
+            edges.append(DesignEdgeSegment(start: aBot, end: aTop))
         }
         return edges
     }

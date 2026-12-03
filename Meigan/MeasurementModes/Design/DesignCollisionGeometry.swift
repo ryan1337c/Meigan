@@ -108,85 +108,101 @@ nonisolated enum DesignCollisionGeometry {
         return DesignWallCollision.obbIntersectsSlab(obb, wall: wall, extendDownToY: extendDownToY)
     }
 
-    /// Overlap test for shape collision volumes. Box v1 is an OBB; compound boxes
-    /// test any pair, and convex hulls use a conservative AABB until a hull SAT is added.
-    static func volumesOverlap(_ a: DesignCollisionVolume, _ b: DesignCollisionVolume) -> Bool {
-        let leftBoxes = obbs(in: a)
-        let rightBoxes = obbs(in: b)
-        if !leftBoxes.isEmpty, !rightBoxes.isEmpty {
-            return leftBoxes.contains { l in rightBoxes.contains { obbsOverlap(l, $0) } }
-        }
-        let left = aabb(of: a)
-        let right = aabb(of: b)
-        return aabbsOverlap(minA: left.min, maxA: left.max, minB: right.min, maxB: right.max)
+    /// Tests whether a trimmed scene-collision volume intersects a bounded vertical wall slab.
+    static func volumeIntersectsWall(_ volume: DesignCollisionVolume, wall: DesignWallPlane) -> Bool {
+        let extendDownToY = volume.worldAABB.min.y - DesignWallPlane.downwardMarginMeters
+        return DesignWallCollision.volumeIntersectsSlab(volume, wall: wall, extendDownToY: extendDownToY)
     }
 
-    private static func obbs(in volume: DesignCollisionVolume) -> [DesignOBB] {
-        switch volume {
-        case .orientedBox(let box): return [box]
-        case .compoundBoxes(let boxes): return boxes
-        case .convexHull: return []
-        }
-    }
-
-    private static func aabb(of volume: DesignCollisionVolume) -> (min: SIMD3<Float>, max: SIMD3<Float>) {
+    /// Exact intersection test between a shape collision volume and a world-space triangle.
+    static func volumeIntersectsTriangle(
+        _ volume: DesignCollisionVolume,
+        _ v0: SIMD3<Float>,
+        _ v1: SIMD3<Float>,
+        _ v2: SIMD3<Float>
+    ) -> Bool {
         switch volume {
         case .orientedBox(let box):
-            return box.worldAABB
+            return obbIntersectsTriangle(box, v0, v1, v2)
         case .compoundBoxes(let boxes):
-            guard let first = boxes.first else {
-                return (SIMD3<Float>.zero, SIMD3<Float>.zero)
-            }
-            var lo = first.worldAABB.min
-            var hi = first.worldAABB.max
-            for box in boxes.dropFirst() {
-                let a = box.worldAABB
-                lo = simd_min(lo, a.min)
-                hi = simd_max(hi, a.max)
-            }
-            return (lo, hi)
-        case .convexHull(let vertices):
-            guard let first = vertices.first else {
-                return (SIMD3<Float>.zero, SIMD3<Float>.zero)
-            }
-            var lo = first
-            var hi = first
-            for v in vertices.dropFirst() {
-                lo = simd_min(lo, v)
-                hi = simd_max(hi, v)
-            }
-            return (lo, hi)
+            return boxes.contains { obbIntersectsTriangle($0, v0, v1, v2) }
+        case .convexHull(let hull):
+            return DesignConvexSAT.intersectsTriangle(hull, v0, v1, v2)
         }
+    }
+
+    /// Overlap test for shape collision volumes. Box-vs-box goes straight to `obbsOverlap`;
+    /// compound boxes and convex hulls run an AABB broad phase followed by 3D convex SAT.
+    static func volumesOverlap(_ a: DesignCollisionVolume, _ b: DesignCollisionVolume) -> Bool {
+        if case (.orientedBox(let boxA), .orientedBox(let boxB)) = (a, b) {
+            return obbsOverlap(boxA, boxB)
+        }
+        let boundsA = a.worldAABB
+        let boundsB = b.worldAABB
+        guard aabbsOverlap(minA: boundsA.min, maxA: boundsA.max, minB: boundsB.min, maxB: boundsB.max) else {
+            return false
+        }
+        let partsA = a.convexParts
+        let partsB = b.convexParts
+        for partA in partsA {
+            for partB in partsB {
+                if DesignConvexSAT.overlaps(partA, partB) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    /// Deepest part-pair minimum SAT overlap between two collision volumes, or `0` if separated.
+    static func volumeOverlapDepth(_ a: DesignCollisionVolume, _ b: DesignCollisionVolume) -> Float {
+        let boundsA = a.worldAABB
+        let boundsB = b.worldAABB
+        guard aabbsOverlap(minA: boundsA.min, maxA: boundsA.max, minB: boundsB.min, maxB: boundsB.max) else {
+            return 0
+        }
+        var deepest: Float = 0
+        for partA in a.convexParts {
+            for partB in b.convexParts {
+                if let depth = DesignConvexSAT.overlapDepth(partA, partB), depth > deepest {
+                    deepest = depth
+                }
+            }
+        }
+        return deepest
     }
 
     /// Evaluates walls + placed items (pure, testable seam shared by both collision checkers).
     /// Returns:
     /// - `.valid` if no wall or placed item blocks the volume.
-    /// - `.blockedByWall(wall)` if exactly one wall splits the volume with both clear and blocked sides.
-    /// - `.blockedWhole` if a placed item overlaps, multiple walls hit, or the whole volume is behind a wall.
+    /// - `.blockedByWalls(walls)` if one or more walls split the volume with both clear and blocked sides.
+    /// - `.blockedWhole` if a placed item overlaps, or the whole volume is behind a wall.
     static func evaluateWallsAndPlacedItems(
         volume: DesignPlacementVolume,
         walls: [DesignWallPlane],
         placedItems: [DesignItem]
     ) -> DesignFitResult {
-        // 1. Placed Design Items (full height with 0.5 mm inward tolerance on the candidate)
+        // 1. Placed Design Items (bounding-OBB broad phase, then exact volume overlap with 0.5 mm skin)
+        let candidateOBB = volume.obb
         let candidateVolume = volume.shape
-            .collisionVolume(at: DesignItemPose(volume))
+            .collisionVolume(at: volume.pose)
             .inset(by: DesignPlacementVolume.placedItemOverlapToleranceMeters)
         for item in placedItems {
+            let itemOBB = DesignPlacementVolume(item: item).obb
+            guard obbsOverlap(candidateOBB, itemOBB) else { continue }
             if volumesOverlap(candidateVolume, item.shape.collisionVolume(at: item.pose)) {
                 return .blockedWhole
             }
         }
 
         // 2. Bounded vertical wall planes (respecting 1.5 cm supporting-surface margin)
-        guard let sceneOBB = volume.trimmedForSceneCollision() else {
+        guard let sceneVolume = volume.trimmedCollisionVolume() else {
             return .valid
         }
 
         var hitWalls: [DesignWallPlane] = []
         for wall in walls {
-            if obbIntersectsWall(sceneOBB, wall: wall) {
+            if volumeIntersectsWall(sceneVolume, wall: wall) {
                 hitWalls.append(wall)
             }
         }
@@ -207,8 +223,8 @@ nonisolated enum DesignCollisionGeometry {
         return .blockedWhole
     }
 
-    /// Splits a volume's local XZ footprint rectangle `[-w/2, w/2] × [-d/2, d/2]` sequentially
-    /// across one or more vertical wall planes into a clear polygon and disjoint blocked polygons.
+    /// Splits a volume's local XZ footprint sequentially across one or more vertical wall planes
+    /// into a clear polygon and disjoint blocked polygons.
     /// Tilted volumes have no flat footprint to split and return `nil` (treated as fully blocked).
     static func splitFootprint(
         volume: DesignPlacementVolume,
@@ -216,14 +232,14 @@ nonisolated enum DesignCollisionGeometry {
     ) -> DesignFootprintSplit? {
         guard !walls.isEmpty, volume.isUpright else { return nil }
 
-        let hw = volume.halfWidth
-        let hd = volume.halfDepth
-        var remainingClear: [SIMD2<Float>] = [
-            SIMD2<Float>(-hw, -hd),
-            SIMD2<Float>( hw, -hd),
-            SIMD2<Float>( hw,  hd),
-            SIMD2<Float>(-hw,  hd)
-        ]
+        let baseXZ = SIMD2<Float>(volume.basePosition.x, volume.basePosition.z)
+        let axisX2 = SIMD2<Float>(volume.axisX.x, volume.axisX.z)
+        let axisZ2 = SIMD2<Float>(volume.axisZ.x, volume.axisZ.z)
+        var remainingClear = volume.shape.footprint(at: volume.pose).vertices.map { worldPoint in
+            let rel = worldPoint - baseXZ
+            return SIMD2<Float>(simd_dot(rel, axisX2), simd_dot(rel, axisZ2))
+        }
+        guard remainingClear.count >= 3 else { return nil }
         var blockedPolys: [[SIMD2<Float>]] = []
 
         for wall in walls {

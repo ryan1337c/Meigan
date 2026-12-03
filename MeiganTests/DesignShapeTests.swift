@@ -42,7 +42,7 @@ struct DesignShapeTests {
 
         let edges = shape.localEdgeSegments
         #expect(edges.count == 12)
-        let lengths = edges.map { simd_distance($0.0, $0.1) }.sorted()
+        let lengths = edges.map { simd_distance($0.start, $0.end) }.sorted()
         let expected: [Float] = [0.6, 0.6, 0.6, 0.6, 0.8, 0.8, 0.8, 0.8, 1.2, 1.2, 1.2, 1.2]
         for (actual, target) in zip(lengths, expected) {
             #expect(abs(actual - target) < 1e-5)

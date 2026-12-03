@@ -69,7 +69,7 @@ nonisolated protocol DesignShapeDefinition: Sendable {
     var localBounds: DesignLocalBounds { get }
     var boundingDimensions: DesignDimensions { get }
     var meshDescriptor: DesignShapeMesh { get }
-    var localEdgeSegments: [(SIMD3<Float>, SIMD3<Float>)] { get }
+    var localEdgeSegments: [DesignEdgeSegment] { get }
     var localLabelSegments: [DesignEdgeSegment] { get }
     var localSupportPoints: [SIMD3<Float>] { get }
     var snapFeatures: DesignSnapFeatures { get }
@@ -80,6 +80,17 @@ nonisolated protocol DesignShapeDefinition: Sendable {
 }
 
 nonisolated extension DesignShapeDefinition {
+    /// World-space bounding-box center (the rotation pivot) for this shape at `pose`.
+    func worldCenter(at pose: DesignItemPose) -> SIMD3<Float> {
+        pose.basePosition + localBounds.center
+    }
+
+    /// World-space origin of the shape's local geometry after rotating about `localBounds.center`.
+    func renderOrigin(at pose: DesignItemPose) -> SIMD3<Float> {
+        let orientation = DesignOrientation.sanitized(pose.orientation)
+        return worldCenter(at: pose) - simd_act(orientation, localBounds.center)
+    }
+
     /// Distance from the bounding-box center down to the lowest support point after rotating
     /// by `orientation` about `localBounds.center`.
     func verticalHalfExtent(rotatedBy orientation: simd_quatf) -> Float {
@@ -109,10 +120,18 @@ nonisolated enum DesignShape: Equatable, Hashable, Sendable {
     var localBounds: DesignLocalBounds { definition.localBounds }
     var boundingDimensions: DesignDimensions { definition.boundingDimensions }
     var meshDescriptor: DesignShapeMesh { definition.meshDescriptor }
-    var localEdgeSegments: [(SIMD3<Float>, SIMD3<Float>)] { definition.localEdgeSegments }
+    var localEdgeSegments: [DesignEdgeSegment] { definition.localEdgeSegments }
     var localLabelSegments: [DesignEdgeSegment] { definition.localLabelSegments }
     var localSupportPoints: [SIMD3<Float>] { definition.localSupportPoints }
     var snapFeatures: DesignSnapFeatures { definition.snapFeatures }
+
+    func worldCenter(at pose: DesignItemPose) -> SIMD3<Float> {
+        definition.worldCenter(at: pose)
+    }
+
+    func renderOrigin(at pose: DesignItemPose) -> SIMD3<Float> {
+        definition.renderOrigin(at: pose)
+    }
 
     func footprint(at pose: DesignItemPose) -> DesignXZPolygon {
         definition.footprint(at: pose)

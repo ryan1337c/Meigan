@@ -55,7 +55,7 @@ extension DesignManipulationSolver {
         let proposedVolume = DesignPlacementVolume(
             basePosition: proposed.basePosition,
             orientation: current.orientation,
-            dimensions: current.dimensions
+            shape: current.shape
         )
         let currentVolume = DesignPlacementVolume(item: current)
         let proposedClear = isFullyValid(proposedVolume)
@@ -112,7 +112,7 @@ extension DesignManipulationSolver {
         )
         guard totalDist > 1e-5 else { return best }
 
-        let maxSubstep = maxDragSubstep(for: item.dimensions, isUpright: item.isUpright)
+        let maxSubstep = maxDragSubstep(for: item.shape, isUpright: item.isUpright)
         let steps = max(1, Int(ceil(totalDist / max(maxSubstep, 1e-4))))
         var previous = start
         for step in 1...steps {
@@ -125,7 +125,7 @@ extension DesignManipulationSolver {
                     from: previous,
                     to: pos,
                     orientation: item.orientation,
-                    dimensions: item.dimensions,
+                    shape: item.shape,
                     isValidVolume: isFullyValid
                 ) {
                     return relocated(item, to: first)
@@ -146,12 +146,12 @@ extension DesignManipulationSolver {
         from start: SIMD3<Float>,
         to target: SIMD3<Float>,
         orientation: simd_quatf,
-        dimensions: DesignDimensions,
+        shape: DesignShape,
         isValidVolume: @escaping (DesignPlacementVolume) -> Bool
     ) -> SIMD3<Float>? {
-        let startVol = DesignPlacementVolume(basePosition: start, orientation: orientation, dimensions: dimensions)
+        let startVol = DesignPlacementVolume(basePosition: start, orientation: orientation, shape: shape)
         if isValidVolume(startVol) { return start }
-        let targetVol = DesignPlacementVolume(basePosition: target, orientation: orientation, dimensions: dimensions)
+        let targetVol = DesignPlacementVolume(basePosition: target, orientation: orientation, shape: shape)
         guard isValidVolume(targetVol) else { return nil }
         var lo: Float = 0
         var hi: Float = 1
@@ -159,7 +159,7 @@ extension DesignManipulationSolver {
         for _ in 0..<binarySearchSteps {
             let mid = (lo + hi) * 0.5
             let pos = start + (target - start) * mid
-            let vol = DesignPlacementVolume(basePosition: pos, orientation: orientation, dimensions: dimensions)
+            let vol = DesignPlacementVolume(basePosition: pos, orientation: orientation, shape: shape)
             if isValidVolume(vol) {
                 best = pos
                 hi = mid

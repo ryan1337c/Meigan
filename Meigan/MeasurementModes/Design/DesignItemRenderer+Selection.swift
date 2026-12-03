@@ -131,7 +131,7 @@ extension DesignItemRenderer {
             var component = AccessibilityComponent()
             component.isAccessibilityElement = true
             component.label = LocalizedStringResource(
-                stringLiteral: Self.accessibilityLabel(for: item.dimensions, unit: unit)
+                stringLiteral: Self.accessibilityLabel(for: item.shape.boundingDimensions, unit: unit)
             )
             component.traits = isSelected ? [.button, .selected] : [.button]
             entity.components.set(component)
