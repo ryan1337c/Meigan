@@ -35,7 +35,7 @@ struct DesignDragEngine {
         }
         supportID = DesignSupportResolver.inferredSupportID(
             movingFootprint: current.shape.footprint(at: current.pose),
-            baseY: current.basePosition.y,
+            baseY: current.lowestY,
             supports: worldSupports
         )
         if let planeHit {
@@ -54,7 +54,7 @@ struct DesignDragEngine {
         if let supportID, let support = supports.first(where: { $0.id == supportID }) {
             return support.heightY
         }
-        return item.basePosition.y
+        return item.lowestY
     }
 
     mutating func step(
@@ -93,7 +93,7 @@ struct DesignDragEngine {
             )
 
         case .moveTo(let support):
-            if support.heightY > item.basePosition.y + DesignSupportResolver.heightMatchToleranceMeters {
+            if support.heightY > item.lowestY + DesignSupportResolver.heightMatchToleranceMeters {
                 return resolveClimb(
                     item: item,
                     support: support,
@@ -105,7 +105,7 @@ struct DesignDragEngine {
                     isFullyValid: isFullyValid
                 )
             }
-            if support.heightY < item.basePosition.y - DesignSupportResolver.heightMatchToleranceMeters {
+            if support.heightY < item.lowestY - DesignSupportResolver.heightMatchToleranceMeters {
                 return resolveDrop(
                     item: item,
                     destination: support,
@@ -253,7 +253,7 @@ struct DesignDragEngine {
             direction: targetXZ - footprint.centroid
         )
         return DesignDragStepResult(
-            basePosition: SIMD3<Float>(clampedXZ.x, support.heightY, clampedXZ.y),
+            basePosition: SIMD3<Float>(clampedXZ.x, item.restingBaseY(onSurfaceY: support.heightY), clampedXZ.y),
             planeNormal: support.normal,
             wasBlocked: true
         )
@@ -268,12 +268,12 @@ struct DesignDragEngine {
         isRoughlyValid: @escaping (DesignPlacementVolume, [DesignItem]) -> Bool,
         isFullyValid: @escaping (DesignPlacementVolume, [DesignItem]) -> Bool
     ) -> DesignDragStepResult {
-        let start = abs(item.basePosition.y - support.heightY) < 1e-4
+        let start = abs(item.lowestY - support.heightY) < 1e-4
             ? item
             : pose(item, x: item.basePosition.x, y: support.heightY, z: item.basePosition.z, normal: support.normal)
         return DesignManipulationSolver.resolveDragStep(
             item: start,
-            targetPosition: SIMD3<Float>(targetXZ.x, support.heightY, targetXZ.y),
+            targetPosition: SIMD3<Float>(targetXZ.x, start.basePosition.y, targetXZ.y),
             targetNormal: support.normal,
             walls: walls,
             otherItems: otherItems,
@@ -297,14 +297,8 @@ struct DesignDragEngine {
         return others.filter { $0.id != supportID }
     }
 
+    /// `item` at XZ `(x, z)` with its lowest point resting on a support at height `y`.
     private func pose(_ item: DesignItem, x: Float, y: Float, z: Float, normal: SIMD3<Float>) -> DesignItem {
-        DesignItem(
-            id: item.id,
-            kind: item.kind,
-            dimensions: item.dimensions,
-            basePosition: SIMD3<Float>(x, y, z),
-            yaw: item.yaw,
-            planeNormal: normal
-        )
+        item.resting(atX: x, z: z, onSurfaceY: y, normal: normal)
     }
 }

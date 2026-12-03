@@ -2,7 +2,8 @@
 //  DesignDimensionsPanel.swift
 //  Meigan
 //
-//  Collapsible glass panel for entering Width, Depth, and Height in Design Mode.
+//  Collapsible glass panel for entering Width, Depth, and Height in Design Mode
+//  (plus Pitch / Yaw / Roll while a placed item is selected).
 //  iPad: leading side panel of stepper/slider cards. iPhone: single-axis compact card.
 //  Typing happens in the separate docked `DesignKeypadDock`, never inside the panel.
 //
@@ -84,6 +85,10 @@ struct DesignDimensionsPanel: View {
                     hapticsEnabled: hapticsEnabled,
                     onEditValue: { state.beginEditing(axis) }
                 )
+            }
+
+            if state.isEditingSelectedItem {
+                DesignRotationSection(state: $state, hapticsEnabled: hapticsEnabled)
             }
         }
         .padding(14)

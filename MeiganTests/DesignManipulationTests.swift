@@ -177,53 +177,6 @@ struct DesignManipulationTests {
         #expect(selfIgnored == nil)
     }
 
-    @Test func twistCommitsClearYawAndRejectsOverlappingYaw() throws {
-        let wall = DesignWallPlane(
-            center: SIMD3<Float>(0, 1.0, -0.35),
-            normal: SIMD3<Float>(0, 0, 1),
-            tangentU: SIMD3<Float>(1, 0, 0),
-            tangentV: SIMD3<Float>(0, 1, 0),
-            halfWidth: 2.0,
-            halfHeight: 1.5
-        )
-        // Long narrow box (1.2 wide × 0.4 deep) parallel to wall at z = 0: clear at yaw = 0, hits wall at yaw = pi/2
-        let item = DesignItem(
-            dimensions: try dims(1.2, 0.4, 0.5),
-            basePosition: SIMD3<Float>(0, 0, 0),
-            yaw: 0,
-            planeNormal: SIMD3<Float>(0, 1, 0)
-        )
-
-        let check: (DesignPlacementVolume) -> Bool = { vol in
-            DesignCollisionGeometry.evaluateWallsAndPlacedItems(
-                volume: vol,
-                walls: [wall],
-                placedItems: []
-            ).isValid
-        }
-
-        let blocked = DesignManipulationSolver.resolveTwistStep(
-            item: item,
-            candidateYaw: .pi / 2,
-            isValidVolume: check
-        )
-        #expect(blocked.wasBlocked)
-        #expect(blocked.yaw >= -1e-5 && blocked.yaw < .pi / 2)
-        #expect(check(DesignPlacementVolume(
-            basePosition: item.basePosition,
-            yaw: blocked.yaw,
-            dimensions: item.dimensions
-        )))
-
-        let clear = DesignManipulationSolver.resolveTwistStep(
-            item: item,
-            candidateYaw: 0.05,
-            isValidVolume: check
-        )
-        #expect(!clear.wasBlocked)
-        #expect(abs(clear.yaw - 0.05) < 1e-6)
-    }
-
     @Test func twistMayBeginFromAnywhereWhenSelectedButNotMidDragOrWithoutSelection() {
         // Replaces the pass-3 on-item hit-test: location is irrelevant; selection is not.
         #expect(DesignTwistPolicy.canBegin(hasSelection: true, isDragging: false))
@@ -239,60 +192,6 @@ struct DesignManipulationTests {
         let target = DesignTwistPolicy.targetYaw(startYaw: start, gestureRotation: gesture)
         #expect(abs(target - (start - gesture * 1.5)) < 1e-6)
     }
-
-    @Test func twistSweepCommitsLargeClearDeltaAndDoesNotSkipThroughAWall() throws {
-        let wall = DesignWallPlane(
-            center: SIMD3<Float>(0, 1.0, -0.35),
-            normal: SIMD3<Float>(0, 0, 1),
-            tangentU: SIMD3<Float>(1, 0, 0),
-            tangentV: SIMD3<Float>(0, 1, 0),
-            halfWidth: 2.0,
-            halfHeight: 1.5
-        )
-        let item = DesignItem(
-            dimensions: try dims(1.2, 0.4, 0.5),
-            basePosition: SIMD3<Float>(0, 0, 0),
-            yaw: 0,
-            planeNormal: SIMD3<Float>(0, 1, 0)
-        )
-        let check: (DesignPlacementVolume) -> Bool = { vol in
-            DesignCollisionGeometry.evaluateWallsAndPlacedItems(
-                volume: vol,
-                walls: [wall],
-                placedItems: []
-            ).isValid
-        }
-
-        // Open space: a large gained-size delta must be accepted in full, not capped.
-        let openCheck: (DesignPlacementVolume) -> Bool = { vol in
-            DesignCollisionGeometry.evaluateWallsAndPlacedItems(
-                volume: vol, walls: [], placedItems: []
-            ).isValid
-        }
-        let far = DesignManipulationSolver.resolveTwistStep(
-            item: item,
-            candidateYaw: 2.0,
-            isValidVolume: openCheck
-        )
-        #expect(!far.wasBlocked)
-        #expect(abs(far.yaw - 2.0) < 1e-5)
-
-        // yaw = 0 and yaw = π are clear; yaw = π/2 overlaps the wall. The sweep must
-        // stop before the wall rather than accept the far-side pose.
-        let through = DesignManipulationSolver.resolveTwistStep(
-            item: item,
-            candidateYaw: .pi,
-            isValidVolume: check
-        )
-        #expect(through.wasBlocked)
-        #expect(through.yaw >= -1e-5 && through.yaw < .pi / 2)
-        #expect(check(DesignPlacementVolume(
-            basePosition: item.basePosition,
-            yaw: through.yaw,
-            dimensions: item.dimensions
-        )))
-    }
-
 
     @Test func fastSwipeThroughWallDoesNotCommitOverlap() throws {
         let wall = DesignWallPlane(

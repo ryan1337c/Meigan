@@ -134,8 +134,8 @@ final class DesignItemRenderer {
             lastPreviewDimensions = dimensions
         }
 
-        previewItem.root.position = volume.basePosition
-        previewItem.root.orientation = simd_quatf(angle: volume.yaw, axis: SIMD3<Float>(0, 1, 0))
+        previewItem.root.position = volume.center - simd_act(volume.orientation, SIMD3<Float>(0, volume.halfHeight, 0))
+        previewItem.root.orientation = volume.orientation
         previewItem.root.isEnabled = !isPreviewHidden
 
         switch fitResult {
@@ -208,7 +208,7 @@ final class DesignItemRenderer {
         Self.billboardProhibitionIcon(
             previewItem.prohibitionIcon,
             atWorldPosition: volume.center,
-            parentYaw: volume.yaw,
+            parentOrientation: volume.orientation,
             cameraWorld: cameraWorld,
             cameraUp: cameraUp
         )
@@ -225,7 +225,7 @@ final class DesignItemRenderer {
             prohibitionMaterial: prohibitionMaterial
         )
         Self.applyDimensions(item.dimensions, to: visual)
-        visual.root.position = item.basePosition
+        visual.root.position = item.renderOrigin
         visual.root.orientation = item.worldOrientation
         visual.root.isEnabled = true
         placedContainer.addChild(visual.root)
@@ -414,7 +414,7 @@ final class DesignItemRenderer {
     private static func billboardProhibitionIcon(
         _ icon: Entity,
         atWorldPosition centerWorld: SIMD3<Float>,
-        parentYaw: Float,
+        parentOrientation: simd_quatf,
         cameraWorld: SIMD3<Float>,
         cameraUp: SIMD3<Float>
     ) {
@@ -426,8 +426,7 @@ final class DesignItemRenderer {
         xAxis = simd_length(xAxis) < 1e-5 ? SIMD3<Float>(1, 0, 0) : simd_normalize(xAxis)
         let yAxis = simd_normalize(simd_cross(zAxis, xAxis))
         let worldRot = simd_quatf(simd_float3x3(columns: (xAxis, yAxis, zAxis)))
-        let parentRot = simd_quatf(angle: parentYaw, axis: SIMD3<Float>(0, 1, 0))
-        icon.orientation = simd_mul(simd_inverse(parentRot), worldRot)
+        icon.orientation = simd_mul(simd_inverse(parentOrientation), worldRot)
     }
 
     /// Flat circle-slash mesh in local XY (unit radius, CCW facing `+Z`).

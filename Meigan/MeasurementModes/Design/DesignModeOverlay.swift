@@ -47,7 +47,7 @@ struct DesignModeOverlay: View {
         .resolve(horizontal: horizontalSizeClass, vertical: verticalSizeClass)
     }
 
-    private var isEditing: Bool { state.activeAxis != nil }
+    private var isEditing: Bool { state.isKeypadOpen }
 
     private var dockTransition: AnyTransition {
         guard !reduceMotion else { return .opacity }
@@ -65,6 +65,7 @@ struct DesignModeOverlay: View {
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.88), value: state.activeAxis)
+        .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.88), value: state.rotation.activeAxis)
         .animation(reduceMotion ? nil : DesignDimensionsPanel.panelAnimation, value: state.isPanelExpanded)
         .onAppear {
             state.syncFromSceneStatus(state.sceneStatus)
@@ -133,11 +134,13 @@ struct DesignModeOverlay: View {
     @ViewBuilder
     private func dockLayer(in size: CGSize) -> some View {
         if isEditing {
-            let dock = DesignKeypadDock(
-                state: $state,
-                layout: layout,
-                hapticsEnabled: settings.hapticFeedbackEnabled
-            )
+            let dock = Group {
+                if state.rotation.activeAxis != nil {
+                    DesignRotationKeypadDock(state: $state, layout: layout, hapticsEnabled: settings.hapticFeedbackEnabled)
+                } else {
+                    DesignKeypadDock(state: $state, layout: layout, hapticsEnabled: settings.hapticFeedbackEnabled)
+                }
+            }
 
             switch layout {
             case .regular:
@@ -164,7 +167,7 @@ struct DesignModeOverlay: View {
 
     /// iPad: ~60% wide and centred in portrait; in landscape it shifts right of the side panel
     /// (and left of the trailing Photo / Place buttons) so the two never overlap.
-    private func regularDock(_ dock: DesignKeypadDock, in size: CGSize) -> some View {
+    private func regularDock<Dock: View>(_ dock: Dock, in size: CGSize) -> some View {
         let isWide = size.width > size.height
         let panelEdge = DesignDimensionsPanel.sidebarWidth + 32
         let trailingRail: CGFloat = 140

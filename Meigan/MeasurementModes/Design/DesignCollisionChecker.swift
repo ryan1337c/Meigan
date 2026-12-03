@@ -196,7 +196,7 @@ final class LiDARDesignCollisionChecker: DesignCollisionChecker {
         }
 
         let volumeAABB = sceneOBB.worldAABB
-        let supportingCutoffY = volume.basePosition.y + DesignPlacementVolume.supportingSurfaceMarginMeters
+        let supportingCutoffY = volume.lowestY + DesignPlacementVolume.supportingSurfaceMarginMeters
         let excludedWalls: [DesignWallPlane]
         if case .blockedByWalls(let walls) = planeResult {
             excludedWalls = walls

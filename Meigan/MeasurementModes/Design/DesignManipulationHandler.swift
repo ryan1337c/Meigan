@@ -2,8 +2,8 @@
 //  DesignManipulationHandler.swift
 //  Meigan
 //
-//  Manages tap selection, one-finger drag, and two-finger vertical-axis twist on
-//  `ARView` exclusively while Design Mode is active.
+//  Manages tap selection and one-finger drag on `ARView` exclusively while Design Mode
+//  is active, and hosts the two-finger rotation gestures (`DesignRotationGestureController`).
 //
 
 import ARKit
@@ -19,12 +19,11 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
 
     private var tapRecognizer: UITapGestureRecognizer?
     private var panRecognizer: UIPanGestureRecognizer?
-    private var rotationRecognizer: UIRotationGestureRecognizer?
+    private var rotationGestures: DesignRotationGestureController?
 
     private var isDragging = false
-    private var isRotating = false
+    private var isRotating: Bool { rotationGestures?.isActive ?? false }
     private var dragEngine = DesignDragEngine()
-    private var rotationStartYaw: Float = 0
 
     private var blockedTintRevertWorkItem: DispatchWorkItem?
     private var lastBlockedHapticTime: TimeInterval = 0
@@ -36,11 +35,17 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
         self.arView = arView
         super.init()
         installGestures(on: arView)
+        rotationGestures = DesignRotationGestureController(
+            coordinator: coordinator,
+            view: arView,
+            isDragging: { [weak self] in self?.isDragging ?? false }
+        )
     }
 
     func cancelActiveManipulation() {
         isDragging = false
-        isRotating = false
+        rotationGestures?.cancel()
+        coordinator?.designCoordinatorState.rotationController?.cancel()
         clearBlockedTintImmediately()
     }
 
@@ -55,17 +60,11 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
         pan.cancelsTouchesInView = false
         pan.delegate = self
 
-        let rotation = UIRotationGestureRecognizer(target: self, action: #selector(handleRotation(_:)))
-        rotation.cancelsTouchesInView = false
-        rotation.delegate = self
-
         arView.addGestureRecognizer(tap)
         arView.addGestureRecognizer(pan)
-        arView.addGestureRecognizer(rotation)
 
         self.tapRecognizer = tap
         self.panRecognizer = pan
-        self.rotationRecognizer = rotation
     }
 
     // MARK: - UIGestureRecognizerDelegate
@@ -88,13 +87,6 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
                 in: arView,
                 renderer: renderer
             ) == selectedID
-        }
-
-        if gestureRecognizer === rotationRecognizer {
-            return DesignTwistPolicy.canBegin(
-                hasSelection: state.selectionController.selectedItemID != nil,
-                isDragging: isDragging
-            )
         }
 
         return false
@@ -149,7 +141,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
             )
             let inferred = DesignSupportResolver.inferredSupportID(
                 movingFootprint: item.shape.footprint(at: item.pose),
-                baseY: item.basePosition.y,
+                baseY: item.lowestY,
                 supports: supports
             )
             let planeY = DesignDragEngine.supportHeight(for: item, supportID: inferred, supports: supports)
@@ -207,7 +199,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
                 DesignWallDiagnostics.logPenetrationIfNeeded(
                     volume: DesignPlacementVolume(
                         basePosition: result.basePosition,
-                        yaw: item.yaw,
+                        orientation: item.orientation,
                         dimensions: item.dimensions
                     ),
                     walls: walls
@@ -246,7 +238,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
               let planeHit = DesignManipulationRaycaster.intersection(
                 at: point,
                 in: arView,
-                planeY: item.basePosition.y
+                planeY: item.lowestY
               )
         else { return }
 
@@ -308,12 +300,12 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
         #if DEBUG
         let proposed = DesignPlacementVolume(
             basePosition: result.basePosition,
-            yaw: item.yaw,
+            orientation: item.orientation,
             dimensions: item.dimensions
         )
         let committed = DesignPlacementVolume(
             basePosition: guarded.basePosition,
-            yaw: item.yaw,
+            orientation: item.orientation,
             dimensions: item.dimensions
         )
         DesignWallDiagnostics.logDragStep(candidate: proposed, walls: walls, wasBlocked: result.wasBlocked || guarded.wasBlocked)
@@ -340,87 +332,11 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
         let mesh = DesignManipulationRaycaster.meshSupports(
             in: arView,
             under: footprint,
-            probeY: item.basePosition.y,
+            probeY: item.lowestY,
             ignoring: planeCandidates
         )
         let items = others.flatMap(DesignSupportSurface.itemSupports)
         return planes + mesh + items
-    }
-
-    // MARK: - Two-finger vertical-axis twist
-
-    @objc private func handleRotation(_ recognizer: UIRotationGestureRecognizer) {
-        guard let coordinator, coordinator.isDesignMode,
-              let arView
-        else { return }
-        let state = coordinator.designCoordinatorState
-
-        switch recognizer.state {
-        case .began:
-            // A drag in progress must not be cancelled or converted into a twist.
-            guard !isDragging,
-                  let selectedID = state.selectionController.selectedItemID,
-                  let item = state.session.item(withID: selectedID)
-            else { return }
-            isRotating = true
-            rotationStartYaw = item.yaw
-
-        case .changed:
-            guard isRotating,
-                  let selectedID = state.selectionController.selectedItemID,
-                  let item = state.session.item(withID: selectedID),
-                  let frame = arView.session.currentFrame
-            else { return }
-
-            let candidateYaw = DesignTwistPolicy.targetYaw(
-                startYaw: rotationStartYaw,
-                gestureRotation: Float(recognizer.rotation)
-            )
-            let camPos = cameraPosition(in: frame)
-            let walls = PlaneDesignCollisionChecker.extractVerticalWalls(from: frame.anchors, cameraPosition: camPos)
-            let otherItems = state.session.items.filter { $0.id != selectedID }
-
-            let result = DesignManipulationSolver.resolveTwistStep(
-                item: item,
-                candidateYaw: candidateYaw
-            ) { candidate in
-                state.collisionChecker.checkFit(
-                    volume: candidate,
-                    walls: walls,
-                    placedItems: otherItems,
-                    meshFrame: frame,
-                    cameraPosition: camPos
-                ).isValid
-            }
-
-            if abs(result.yaw - item.yaw) > 1e-5,
-               let updated = state.session.update(
-                    id: item.id,
-                    dimensions: item.dimensions,
-                    basePosition: item.basePosition,
-                    yaw: result.yaw,
-                    planeNormal: item.planeNormal
-               ) {
-                let unit = MeasurementUnit.from(storage: coordinator.measurementUnitRaw)
-                state.renderer?.updatePlacedItem(updated, unit: unit)
-            }
-            if result.wasBlocked {
-                // Rebase from the landed yaw so the remainder of the gesture keeps the gain
-                // and does not retry a blocked angle as one skipped jump.
-                rotationStartYaw = result.yaw
-                recognizer.rotation = 0
-                triggerBlockedFeedback(for: selectedID)
-            } else {
-                clearBlockedTintImmediately()
-            }
-
-        case .ended, .cancelled, .failed:
-            isRotating = false
-            scheduleBlockedTintRevert()
-
-        default:
-            break
-        }
     }
 
     // MARK: - Commit & contact feedback
@@ -436,7 +352,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
                 id: item.id,
                 dimensions: item.dimensions,
                 basePosition: result.basePosition,
-                yaw: item.yaw,
+                orientation: item.orientation,
                 planeNormal: result.planeNormal
             ) {
                 let unit = MeasurementUnit.from(storage: measurementUnitRaw)

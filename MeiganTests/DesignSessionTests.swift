@@ -92,17 +92,17 @@ struct DesignSessionTests {
             id: item.id,
             dimensions: updatedDims,
             basePosition: SIMD3<Float>(0.5, 0.7, -0.3),
-            yaw: .pi / 2,
+            orientation: DesignOrientation.upright(yaw: .pi / 2),
             planeNormal: SIMD3<Float>(0, 1, 0)
         )
 
         #expect(updated?.id == item.id)
         #expect(updated?.dimensions == updatedDims)
         #expect(updated?.basePosition == SIMD3<Float>(0.5, 0.7, -0.3))
-        #expect(updated?.yaw == .pi / 2)
+        #expect(abs((updated?.yaw ?? 0) - .pi / 2) < 1e-5)
         #expect(session.item(withID: item.id) == updated)
         #expect(session.count == 1)
 
-        #expect(session.update(id: UUID(), dimensions: updatedDims, basePosition: .zero, yaw: 0, planeNormal: SIMD3<Float>(0, 1, 0)) == nil)
+        #expect(session.update(id: UUID(), dimensions: updatedDims, basePosition: .zero, orientation: DesignOrientation.upright(yaw: 0), planeNormal: SIMD3<Float>(0, 1, 0)) == nil)
     }
 }

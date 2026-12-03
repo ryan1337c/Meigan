@@ -38,10 +38,11 @@ nonisolated struct DesignItem: Identifiable, Equatable, Sendable {
     let id: UUID
     let kind: DesignItemKind
     let dimensions: DesignDimensions
-    /// World-space center of the item's base resting on the supporting surface.
+    /// The item's center minus `height / 2` along world `+Y`. For an upright item this is
+    /// the base centre resting on the support; rotation always pivots about the center.
     let basePosition: SIMD3<Float>
-    /// Rotation around world `+Y` (radians), where `yaw = 0` faces local `+Z` toward world `+Z`.
-    let yaw: Float
+    /// Full 3D orientation (pitch / yaw / roll). Upright items rotate only about world `+Y`.
+    let orientation: simd_quatf
     /// Unit surface normal recorded from the placement raycast hit.
     let planeNormal: SIMD3<Float>
 
@@ -50,31 +51,55 @@ nonisolated struct DesignItem: Identifiable, Equatable, Sendable {
         kind: DesignItemKind = .box,
         dimensions: DesignDimensions,
         basePosition: SIMD3<Float>,
-        yaw: Float,
+        orientation: simd_quatf,
         planeNormal: SIMD3<Float>
     ) {
         self.id = id
         self.kind = kind
         self.dimensions = dimensions
         self.basePosition = basePosition
-        self.yaw = yaw
+        self.orientation = DesignOrientation.sanitized(orientation)
         let len = simd_length(planeNormal)
         self.planeNormal = (len > 1e-6 && planeNormal.x.isFinite && planeNormal.y.isFinite && planeNormal.z.isFinite)
             ? planeNormal / len
             : SIMD3<Float>(0, 1, 0)
     }
 
-    /// Upright orientation around world `+Y`.
-    var worldOrientation: simd_quatf {
-        simd_quatf(angle: yaw, axis: SIMD3<Float>(0, 1, 0))
+    /// Upright item turned `yaw` radians around world `+Y` (`yaw = 0` faces local `+Z` toward world `+Z`).
+    init(
+        id: UUID = UUID(),
+        kind: DesignItemKind = .box,
+        dimensions: DesignDimensions,
+        basePosition: SIMD3<Float>,
+        yaw: Float,
+        planeNormal: SIMD3<Float>
+    ) {
+        self.init(
+            id: id,
+            kind: kind,
+            dimensions: dimensions,
+            basePosition: basePosition,
+            orientation: DesignOrientation.upright(yaw: yaw),
+            planeNormal: planeNormal
+        )
     }
 
-    /// Center of the item's bounding box in world space (base offset by `height / 2` along `+Y`).
+    /// Heading around world `+Y` (the yaw of the pitch / yaw / roll decomposition).
+    var yaw: Float { DesignOrientation.euler(of: orientation).yaw }
+
+    var worldOrientation: simd_quatf { orientation }
+
+    /// Center of the item's bounding box in world space: the rotation pivot.
     var centerPosition: SIMD3<Float> {
         basePosition + SIMD3<Float>(0, Float(dimensions.heightMeters) * 0.5, 0)
     }
 
-    /// Canonical W/D/H label edges in item-local space (origin at the base center, +Y up).
+    /// Where the visual root sits: the local base centre after rotating about the center.
+    var renderOrigin: SIMD3<Float> {
+        centerPosition - simd_act(orientation, SIMD3<Float>(0, Float(dimensions.heightMeters) * 0.5, 0))
+    }
+
+    /// Canonical W/D/H label edges in item-local space (origin at the local base center, +Y up).
     /// Midpoints of these segments are the rest poses of the billboard labels.
     var localEdgeLabelSegments: DesignItemEdgeSegments {
         let halfW = Float(dimensions.widthMeters) * 0.5
@@ -104,7 +129,7 @@ nonisolated struct DesignItem: Identifiable, Equatable, Sendable {
     var edgeLabelSegments: DesignItemEdgeSegments {
         let rot = worldOrientation
         func toWorld(_ local: SIMD3<Float>) -> SIMD3<Float> {
-            basePosition + simd_act(rot, local)
+            renderOrigin + simd_act(rot, local)
         }
         func mapped(_ segment: DesignEdgeSegment) -> DesignEdgeSegment {
             DesignEdgeSegment(start: toWorld(segment.start), end: toWorld(segment.end), lengthMeters: segment.lengthMeters)

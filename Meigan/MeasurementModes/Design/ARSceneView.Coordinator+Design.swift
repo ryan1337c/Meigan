@@ -20,6 +20,8 @@ final class DesignCoordinatorState {
     let collisionChecker: any DesignCollisionChecker
     var renderer: DesignItemRenderer?
     var manipulationHandler: DesignManipulationHandler?
+    var rotationController: DesignRotationController?
+    var lastProcessedRotationEditToken = 0
     var appliedDimensions: DesignDimensions?
     var isKeypadOpen = false
     var lastProcessedDeleteToken = 0
@@ -57,6 +59,7 @@ extension ARSceneView.Coordinator {
 
     func setupDesignRenderer(in arView: ARView) {
         designCoordinatorState.renderer = DesignItemRenderer(in: arView)
+        designCoordinatorState.rotationController = DesignRotationController(coordinator: self)
         designCoordinatorState.manipulationHandler = DesignManipulationHandler(coordinator: self, arView: arView)
     }
 
@@ -69,6 +72,13 @@ extension ARSceneView.Coordinator {
             state.lastProcessedDeleteToken = input.deleteSelectedToken
             deleteSelectedDesignItem()
             return
+        }
+
+        if let edit = input.rotationEdit, edit.token != state.lastProcessedRotationEditToken {
+            state.lastProcessedRotationEditToken = edit.token
+            if edit.itemID == state.selectionController.selectedItemID {
+                state.rotationController?.apply(edit)
+            }
         }
 
         if let editingID = input.editingItemID,
@@ -143,11 +153,16 @@ extension ARSceneView.Coordinator {
             return
         }
 
-        let candidateVolume = DesignPlacementVolume(
+        // Resize about the same contact height so a tilted item stays resting on its support.
+        let resized = DesignItem(
+            id: item.id,
+            kind: item.kind,
+            dimensions: dimensions,
             basePosition: item.basePosition,
-            yaw: item.yaw,
-            dimensions: dimensions
-        )
+            orientation: item.orientation,
+            planeNormal: item.planeNormal
+        ).reoriented(to: item.orientation, contactY: item.lowestY)
+        let candidateVolume = DesignPlacementVolume(item: resized)
         let otherItems = state.session.items.filter { $0.id != itemID }
         let fits: Bool
         if let frame = arView?.session.currentFrame {
@@ -169,13 +184,7 @@ extension ARSceneView.Coordinator {
 
         if fits {
             state.editDimensionsBlocked = false
-            if let updated = state.session.update(
-                id: item.id,
-                dimensions: dimensions,
-                basePosition: item.basePosition,
-                yaw: item.yaw,
-                planeNormal: item.planeNormal
-            ) {
+            if let updated = state.session.update(resized) {
                 let unit = MeasurementUnit.from(storage: measurementUnitRaw)
                 state.renderer?.updatePlacedItem(updated, unit: unit)
             }
@@ -249,14 +258,17 @@ extension ARSceneView.Coordinator {
     func publishDesignSceneStatus(hasValidSurface: Bool, isValidPlacement: Bool) {
         let state = designCoordinatorState
         let selectedID = state.selectionController.selectedItemID
-        let selectedDims = selectedID.flatMap { state.session.item(withID: $0)?.dimensions }
+        let selectedItem = selectedID.flatMap { state.session.item(withID: $0) }
         let next = DesignSceneStatus(
             placedItemCount: state.session.count,
             hasValidSurface: hasValidSurface,
             isValidPlacement: isValidPlacement,
+            isPreviewSuppressed: state.previewSuppression != nil,
             selectedItemID: selectedID,
-            selectedItemDimensions: selectedDims,
+            selectedItemDimensions: selectedItem?.dimensions,
+            selectedItemRotation: selectedItem.map { DesignRotationDegrees(DesignOrientation.euler(of: $0.orientation)) },
             editDimensionsBlocked: state.editDimensionsBlocked,
+            rotationBlocked: state.rotationController?.isShowingBlocked ?? false,
             dismissKeypadToken: state.dismissKeypadToken
         )
         guard next != state.lastPublishedStatus else { return }

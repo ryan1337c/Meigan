@@ -163,6 +163,16 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
                 state.fitHysteresis.reset()
                 state.fitHysteresis.record(freshFit, at: CACurrentMediaTime())
                 state.lastEvaluatedVolume = volume
+                state.previewSuppression = nil
+                if let renderer = state.renderer {
+                    let camUp = SIMD3<Float>(ct.columns.1.x, ct.columns.1.y, ct.columns.1.z)
+                    renderer.updatePreview(
+                        volume: volume,
+                        fitResult: freshFit,
+                        cameraWorld: camPos,
+                        cameraUp: camUp
+                    )
+                }
                 host.publishDesignSceneStatus(hasValidSurface: true, isValidPlacement: false)
                 return
             }

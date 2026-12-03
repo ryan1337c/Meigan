@@ -13,9 +13,14 @@ nonisolated struct DesignSceneStatus: Equatable, Sendable {
     var placedItemCount: Int = 0
     var hasValidSurface: Bool = false
     var isValidPlacement: Bool = true
+    /// True while the ghost is hidden after a place so it does not stack on the new item.
+    var isPreviewSuppressed: Bool = false
     var selectedItemID: UUID? = nil
     var selectedItemDimensions: DesignDimensions? = nil
+    var selectedItemRotation: DesignRotationDegrees? = nil
     var editDimensionsBlocked: Bool = false
+    /// True while the selected item's live rotated pose collides (it reverts on release).
+    var rotationBlocked: Bool = false
     var dismissKeypadToken: Int = 0
 
     var isAtLimit: Bool {
@@ -32,6 +37,8 @@ nonisolated struct DesignSceneInput: Equatable, Sendable {
     /// Non-nil when SwiftUI's `dimensions` represent edits to the selected Design Item.
     var editingItemID: UUID? = nil
     var deleteSelectedToken: Int = 0
+    /// Latest Pitch / Yaw / Roll change from the panel; applied once per `token`.
+    var rotationEdit: DesignRotationEdit? = nil
 }
 
 nonisolated struct DesignModeState: Equatable, Sendable {
@@ -41,6 +48,10 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     var activeAxis: DesignAxis?
     /// Axis shown by the single-axis compact (iPhone) card.
     var selectedAxis: DesignAxis = .width
+    /// Pitch / Yaw / Roll controls for the selected item.
+    var rotation = DesignRotationEditorState()
+    /// iPhone card: shows the rotation controls instead of the dimension controls.
+    var isShowingRotation: Bool = false
     /// Live scene status published from `ARSceneView.Coordinator`.
     var sceneStatus = DesignSceneStatus()
     /// When true the ghost preview is hidden. Not persisted; reset when leaving Design Mode.
@@ -63,7 +74,12 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     }
 
     var isEditDimensionsBlocked: Bool {
-        isEditingSelectedItem && sceneStatus.editDimensionsBlocked
+        isEditingSelectedItem && (sceneStatus.editDimensionsBlocked || sceneStatus.rotationBlocked)
+    }
+
+    /// True while either keypad (dimensions or rotation) is open.
+    var isKeypadOpen: Bool {
+        activeAxis != nil || rotation.activeAxis != nil
     }
 
     /// Seeds the panel's starting unit once from Settings (`cm` for Metric, `in` for Imperial).
@@ -86,9 +102,10 @@ nonisolated struct DesignModeState: Equatable, Sendable {
         DesignSceneInput(
             dimensions: validatedDimensions(locale: locale),
             isPreviewHidden: isPreviewHidden,
-            isKeypadOpen: activeAxis != nil,
+            isKeypadOpen: isKeypadOpen,
             editingItemID: activeEditItemID,
-            deleteSelectedToken: deleteSelectedToken
+            deleteSelectedToken: deleteSelectedToken,
+            rotationEdit: rotation.lastEdit
         )
     }
 
@@ -104,6 +121,7 @@ nonisolated struct DesignModeState: Equatable, Sendable {
             endEditing()
         }
 
+        rotation.sync(itemID: status.selectedItemID, degrees: status.selectedItemRotation)
         guard status.selectedItemID != activeEditItemID else { return }
 
         if let newID = status.selectedItemID, let dims = status.selectedItemDimensions {
@@ -115,6 +133,7 @@ nonisolated struct DesignModeState: Equatable, Sendable {
             endEditing()
         } else {
             activeEditItemID = nil
+            isShowingRotation = false
             if var restored = stashedNewItemDraft {
                 if restored.unit != draft.unit {
                     restored.switchUnit(to: draft.unit, locale: locale)
@@ -129,12 +148,20 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     // MARK: - Keypad focus
 
     mutating func beginEditing(_ axis: DesignAxis) {
+        rotation.endTyping()
         activeAxis = axis
         selectedAxis = axis
     }
 
+    mutating func beginEditing(_ axis: DesignRotationAxis) {
+        activeAxis = nil
+        rotation.beginTyping(axis)
+    }
+
+    /// Closes whichever keypad is open; a typed rotation is released (it may revert if it collides).
     mutating func endEditing() {
         activeAxis = nil
+        rotation.endTyping()
     }
 
     mutating func focusNext() {

@@ -2,25 +2,32 @@
 //  DesignKeypadToolbar.swift
 //  Meigan
 //
-//  Field navigation (‹ › and Width/Depth/Height tabs) plus Done for the docked keypad.
+//  Field navigation (‹ › and field tabs such as Width/Depth/Height or Pitch/Yaw/Roll)
+//  plus Done for the docked keypads.
 //
 
 import SwiftUI
 
-struct DesignKeypadToolbar: View {
-    let activeAxis: DesignAxis
+struct DesignKeypadToolbar<Field: Hashable & Identifiable>: View {
+    let fields: [Field]
+    let activeField: Field
+    let label: (Field) -> String
     let showsFieldArrows: Bool
-    let onSelect: (DesignAxis) -> Void
-    let onPrevious: () -> Void
-    let onNext: () -> Void
+    let onSelect: (Field) -> Void
     let onDone: () -> Void
+
+    private var activeIndex: Int? { fields.firstIndex(of: activeField) }
 
     var body: some View {
         HStack(spacing: 8) {
             if showsFieldArrows {
                 HStack(spacing: 0) {
-                    arrowButton("chevron.left", label: "Previous field", isEnabled: activeAxis.previous != nil, action: onPrevious)
-                    arrowButton("chevron.right", label: "Next field", isEnabled: activeAxis.next != nil, action: onNext)
+                    arrowButton("chevron.left", label: "Previous field", isEnabled: field(offset: -1) != nil) {
+                        if let previous = field(offset: -1) { onSelect(previous) }
+                    }
+                    arrowButton("chevron.right", label: "Next field", isEnabled: field(offset: 1) != nil) {
+                        if let next = field(offset: 1) { onSelect(next) }
+                    }
                 }
                 .background(Capsule().fill(Color.white.opacity(0.12)))
             }
@@ -46,12 +53,12 @@ struct DesignKeypadToolbar: View {
 
     private var axisTabs: some View {
         HStack(spacing: 2) {
-            ForEach(DesignAxis.allCases) { axis in
-                let isSelected = axis == activeAxis
+            ForEach(fields) { field in
+                let isSelected = field == activeField
                 Button {
-                    onSelect(axis)
+                    onSelect(field)
                 } label: {
-                    Text(axis.label)
+                    Text(label(field))
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
@@ -66,12 +73,17 @@ struct DesignKeypadToolbar: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Edit \(axis.label)")
+                .accessibilityLabel("Edit \(label(field))")
                 .accessibilityAddTraits(isSelected ? [.isSelected] : [])
             }
         }
         .padding(3)
         .background(Capsule().fill(Color.white.opacity(0.1)))
+    }
+
+    private func field(offset: Int) -> Field? {
+        guard let index = activeIndex.map({ $0 + offset }), fields.indices.contains(index) else { return nil }
+        return fields[index]
     }
 
     private func arrowButton(

@@ -8,64 +8,87 @@
 import Foundation
 import simd
 
-/// Oriented bounding volume for a candidate or placed Design Item (upright around world `+Y`).
+/// Oriented bounding volume for a candidate or placed Design Item, rotated about its center.
 nonisolated struct DesignPlacementVolume: Equatable, Sendable {
     /// Clearance above the supporting surface ignored during scene collision checks (1.5 cm).
     static let supportingSurfaceMarginMeters: Float = 0.015
-    /// Inward shrink per face when testing overlap against already-placed Design Items (5 mm).
-    static let placedItemOverlapToleranceMeters: Float = 0.005
+    /// Inward shrink per face when testing overlap against already-placed Design Items (0.5 mm).
+    /// Small enough that a tilted corner cannot visibly sit inside a neighbor, but still
+    /// allows flush side-by-side and stacked placement (touching faces count as clear).
+    static let placedItemOverlapToleranceMeters: Float = 0.0005
 
+    /// Center minus `height / 2` along world `+Y` (see `DesignItem.basePosition`).
     let basePosition: SIMD3<Float>
-    let yaw: Float
+    let orientation: simd_quatf
     let dimensions: DesignDimensions
 
-    var axisX: SIMD3<Float> { SIMD3<Float>(cosf(yaw), 0, -sinf(yaw)) }
-    var axisY: SIMD3<Float> { SIMD3<Float>(0, 1, 0) }
-    var axisZ: SIMD3<Float> { SIMD3<Float>(sinf(yaw), 0, cosf(yaw)) }
+    var axisX: SIMD3<Float> { simd_act(orientation, SIMD3<Float>(1, 0, 0)) }
+    var axisY: SIMD3<Float> { simd_act(orientation, SIMD3<Float>(0, 1, 0)) }
+    var axisZ: SIMD3<Float> { simd_act(orientation, SIMD3<Float>(0, 0, 1)) }
 
     var halfWidth: Float { Float(dimensions.widthMeters) * 0.5 }
     var halfHeight: Float { Float(dimensions.heightMeters) * 0.5 }
     var halfDepth: Float { Float(dimensions.depthMeters) * 0.5 }
+    var halfExtents: SIMD3<Float> { SIMD3<Float>(halfWidth, halfHeight, halfDepth) }
 
     var center: SIMD3<Float> {
         basePosition + SIMD3<Float>(0, halfHeight, 0)
     }
 
-    init(basePosition: SIMD3<Float>, yaw: Float, dimensions: DesignDimensions) {
+    var yaw: Float { DesignOrientation.euler(of: orientation).yaw }
+    var isUpright: Bool { DesignOrientation.isUpright(orientation) }
+
+    /// Half of the rotated box's world-vertical extent (`halfHeight` when upright).
+    var verticalHalfExtent: Float { obb.worldHalfExtents.y }
+
+    /// World height of the lowest rotated point.
+    var lowestY: Float { center.y - verticalHalfExtent }
+
+    /// Full-size oriented box for this volume.
+    var obb: DesignOBB {
+        DesignOBB(center: center, axisX: axisX, axisY: axisY, axisZ: axisZ, halfExtents: halfExtents)
+    }
+
+    init(basePosition: SIMD3<Float>, orientation: simd_quatf, dimensions: DesignDimensions) {
         self.basePosition = basePosition
-        self.yaw = yaw
+        self.orientation = DesignOrientation.sanitized(orientation)
         self.dimensions = dimensions
     }
 
+    /// Upright volume turned `yaw` radians around world `+Y`.
+    init(basePosition: SIMD3<Float>, yaw: Float, dimensions: DesignDimensions) {
+        self.init(basePosition: basePosition, orientation: DesignOrientation.upright(yaw: yaw), dimensions: dimensions)
+    }
+
     init(item: DesignItem) {
-        self.basePosition = item.basePosition
-        self.yaw = item.yaw
-        self.dimensions = item.dimensions
+        self.init(basePosition: item.basePosition, orientation: item.orientation, dimensions: item.dimensions)
     }
 
     /// World-space AABB enclosing this volume (for fast anchor-bounds culling).
-    var worldAABB: (min: SIMD3<Float>, max: SIMD3<Float>) {
-        let ax = axisX
-        let az = axisZ
-        let extX = abs(ax.x) * halfWidth + abs(az.x) * halfDepth
-        let extZ = abs(ax.z) * halfWidth + abs(az.z) * halfDepth
-        let c = center
-        return (
-            min: SIMD3<Float>(c.x - extX, basePosition.y, c.z - extZ),
-            max: SIMD3<Float>(c.x + extX, basePosition.y + Float(dimensions.heightMeters), c.z + extZ)
-        )
-    }
+    var worldAABB: (min: SIMD3<Float>, max: SIMD3<Float>) { obb.worldAABB }
 
-    /// Trimmed OBB starting `margin` above the supporting surface so the floor/table never triggers a hit.
-    /// Returns `nil` if the item is shorter than `margin`.
+    /// OBB that ignores the `margin` band just above the supporting surface so the floor/table
+    /// never triggers a hit. Upright: trimmed from below. Tilted: raised by `margin`, so the
+    /// lowest corner or edge clears the support. Returns `nil` if the item is shorter than `margin`.
     func trimmedForSceneCollision(margin: Float = supportingSurfaceMarginMeters) -> DesignOBB? {
         let h = Float(dimensions.heightMeters)
         let trimmedHeight = h - margin
         guard trimmedHeight > 1e-4 else { return nil }
+        guard isUpright else {
+            let full = obb
+            return DesignOBB(
+                center: full.center + SIMD3<Float>(0, margin, 0),
+                axisX: full.axisX,
+                axisY: full.axisY,
+                axisZ: full.axisZ,
+                halfExtents: full.halfExtents
+            )
+        }
         let trimmedCenter = basePosition + SIMD3<Float>(0, margin + trimmedHeight * 0.5, 0)
         return DesignOBB(
             center: trimmedCenter,
             axisX: axisX,
+            axisY: axisY,
             axisZ: axisZ,
             halfExtents: SIMD3<Float>(halfWidth, trimmedHeight * 0.5, halfDepth)
         )
@@ -73,37 +96,73 @@ nonisolated struct DesignPlacementVolume: Equatable, Sendable {
 
     /// Slightly shrunk OBB for placed-item overlap checks so flush side-by-side placement is permitted.
     func shrunkForItemOverlap(tolerance: Float = placedItemOverlapToleranceMeters) -> DesignOBB {
-        let hx = max(1e-4, halfWidth - tolerance)
-        let hy = max(1e-4, halfHeight - tolerance)
-        let hz = max(1e-4, halfDepth - tolerance)
-        return DesignOBB(
-            center: center,
-            axisX: axisX,
-            axisZ: axisZ,
-            halfExtents: SIMD3<Float>(hx, hy, hz)
-        )
+        obb.inset(by: tolerance)
     }
 }
 
-/// Upright 3D oriented bounding box (local `+Y` aligned with world `+Y`).
+/// 3D oriented bounding box with orthonormal world axes.
 nonisolated struct DesignOBB: Equatable, Sendable {
     let center: SIMD3<Float>
     let axisX: SIMD3<Float>
+    let axisY: SIMD3<Float>
     let axisZ: SIMD3<Float>
     let halfExtents: SIMD3<Float>
 
+    init(
+        center: SIMD3<Float>,
+        axisX: SIMD3<Float>,
+        axisY: SIMD3<Float> = SIMD3<Float>(0, 1, 0),
+        axisZ: SIMD3<Float>,
+        halfExtents: SIMD3<Float>
+    ) {
+        self.center = center
+        self.axisX = axisX
+        self.axisY = axisY
+        self.axisZ = axisZ
+        self.halfExtents = halfExtents
+    }
+
     func toLocal(_ worldPoint: SIMD3<Float>) -> SIMD3<Float> {
         let d = worldPoint - center
-        return SIMD3<Float>(simd_dot(d, axisX), d.y, simd_dot(d, axisZ))
+        return SIMD3<Float>(simd_dot(d, axisX), simd_dot(d, axisY), simd_dot(d, axisZ))
+    }
+
+    /// Radius of the box projected onto `direction` (unit or not; scales with its length).
+    func projectedRadius(onto direction: SIMD3<Float>) -> Float {
+        abs(simd_dot(axisX, direction)) * halfExtents.x
+            + abs(simd_dot(axisY, direction)) * halfExtents.y
+            + abs(simd_dot(axisZ, direction)) * halfExtents.z
+    }
+
+    /// Half-size of the world AABB along world X, Y, Z.
+    var worldHalfExtents: SIMD3<Float> {
+        SIMD3<Float>(
+            projectedRadius(onto: SIMD3<Float>(1, 0, 0)),
+            projectedRadius(onto: SIMD3<Float>(0, 1, 0)),
+            projectedRadius(onto: SIMD3<Float>(0, 0, 1))
+        )
     }
 
     var worldAABB: (min: SIMD3<Float>, max: SIMD3<Float>) {
-        let extX = abs(axisX.x) * halfExtents.x + abs(axisZ.x) * halfExtents.z
-        let extZ = abs(axisX.z) * halfExtents.x + abs(axisZ.z) * halfExtents.z
-        return (
-            min: SIMD3<Float>(center.x - extX, center.y - halfExtents.y, center.z - extZ),
-            max: SIMD3<Float>(center.x + extX, center.y + halfExtents.y, center.z + extZ)
-        )
+        let ext = worldHalfExtents
+        return (min: center - ext, max: center + ext)
+    }
+
+    /// The eight corners in world space.
+    var corners: [SIMD3<Float>] {
+        var result: [SIMD3<Float>] = []
+        result.reserveCapacity(8)
+        for sx: Float in [-1, 1] {
+            for sy: Float in [-1, 1] {
+                for sz: Float in [-1, 1] {
+                    result.append(center
+                        + axisX * (sx * halfExtents.x)
+                        + axisY * (sy * halfExtents.y)
+                        + axisZ * (sz * halfExtents.z))
+                }
+            }
+        }
+        return result
     }
 }
 
