@@ -61,12 +61,14 @@ struct DesignModeOverlay: View {
                 panelLayer
                 dockLayer(in: proxy.size)
                 previewToggleLayer
+                sweepBannerLayer
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.88), value: state.activeAxis)
         .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.88), value: state.rotation.activeAxis)
         .animation(reduceMotion ? nil : DesignDimensionsPanel.panelAnimation, value: state.isPanelExpanded)
+        .animation(reduceMotion ? nil : .easeIn(duration: 0.14), value: state.sceneStatus.showsLidarSweepBanner)
         .onAppear {
             state.syncFromSceneStatus(state.sceneStatus)
         }
@@ -77,6 +79,22 @@ struct DesignModeOverlay: View {
             // Only runs when leaving Design mode (the overlay stays mounted during coaching).
             state.endEditing()
             state.isPreviewHidden = false
+        }
+    }
+
+    // MARK: - LiDAR sweep banner
+
+    @ViewBuilder
+    private var sweepBannerLayer: some View {
+        if state.sceneStatus.showsLidarSweepBanner {
+            LidarSweepBanner {
+                state.dismissLidarSweepToken += 1
+            }
+            .padding(.top, Self.topControlsInset)
+            .padding(.horizontal, 24)
+            .frame(maxWidth: 420)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .transition(.opacity.combined(with: .scale(scale: 0.98)))
         }
     }
 

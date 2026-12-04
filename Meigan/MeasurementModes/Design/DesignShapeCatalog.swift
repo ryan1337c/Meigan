@@ -21,11 +21,7 @@ nonisolated struct DesignShapeCatalogEntry: Equatable, Hashable, Identifiable, S
 }
 
 nonisolated enum DesignShapeCatalog {
-    static let defaultBoxDimensions = DesignDimensions(
-        widthMeters: 0.5,
-        depthMeters: 0.5,
-        heightMeters: 0.5
-    )!
+    static let defaultBoxDimensions = DesignDimensions.defaultDimensions
 
     static let defaultCylinderDimensions = DesignCylinderDimensions.defaultDimensions
 

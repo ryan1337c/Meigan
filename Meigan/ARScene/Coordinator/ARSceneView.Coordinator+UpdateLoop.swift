@@ -33,6 +33,8 @@ extension ARSceneView.Coordinator {
 
     func startUpdateLoop() {
         guard let arView else { return }
+        // Re-apply after `session.run`, which can restore LiDAR mesh lighting shadows.
+        ARSceneRenderPolicy.apply(to: arView)
 
         updateSubscription = arView.scene.subscribe(to: SceneEvents.Update.self) {
             [weak self] _ in
@@ -47,6 +49,8 @@ extension ARSceneView.Coordinator {
                 }
                 return
             }
+
+            self.updateLidarSweepGuide(from: currentFrame, now: now)
 
             // Update lighting guidance
             self.updateSmoothedAmbientIntensity(currentFrame.lightEstimate)

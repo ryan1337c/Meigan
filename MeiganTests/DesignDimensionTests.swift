@@ -200,6 +200,9 @@ struct DesignDimensionTests {
 
     @Test func designModeStateCanPlaceReflectsValidatedDraft() {
         var state = DesignModeState(initialUnit: .centimeters, isSeeded: true)
+        #expect(state.canPlace(locale: usLocale))
+
+        state.draft.widthText = ""
         #expect(!state.canPlace(locale: usLocale))
 
         state.draft.widthText = "50"
