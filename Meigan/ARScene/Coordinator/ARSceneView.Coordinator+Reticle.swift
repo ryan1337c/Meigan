@@ -22,11 +22,14 @@ private enum LineExtensionReticleConfig {
 extension ARSceneView.Coordinator {
     /// While the raycast is momentarily missing (debounce window), hold the reticle on the
     /// current screen-center ray at the last known surface depth. This keeps the ring visually
-    /// under the dot instead of parking it at a stale world position while the camera moves.
-    func heldReticleTarget(arView: ARView, screenCenter: CGPoint) -> SIMD3<Float>? {
-        guard let depth = lastReticleDepthMeters,
-              let ray = arView.ray(through: screenCenter) else { return nil }
-        return ray.origin + simd_normalize(ray.direction) * depth
+    /// centered instead of parking it at a stale world position while the camera moves.
+    func heldReticleTarget(ray: (origin: SIMD3<Float>, direction: SIMD3<Float>)?) -> SIMD3<Float>? {
+        guard let depth = lastReticleDepthMeters, let ray else { return nil }
+        return ReticleRayLock.worldPosition(
+            rayOrigin: ray.origin,
+            rayDirection: ray.direction,
+            depth: depth
+        )
     }
 
     /// A surface under the crosshair: world position plus surface normal, tagged with where it came from.
@@ -67,12 +70,13 @@ extension ARSceneView.Coordinator {
     /// - `.estimatedPlane` — feature-point estimate; often the first thing to catch a small surface.
     func raycastReticle(
         from center: CGPoint,
+        centerRay: (origin: SIMD3<Float>, direction: SIMD3<Float>)? = nil,
         cameraPosition camPos: SIMD3<Float>,
         in arView: ARView
     ) -> ReticleSurfaceHit? {
         var candidates: [ReticleSurfaceHit] = []
 
-        if let ray = arView.ray(through: center) {
+        if let ray = centerRay ?? arView.ray(through: center) {
             let dir = simd_normalize(ray.direction)
             let meshHits = arView.scene.raycast(
                 origin: ray.origin,
@@ -318,7 +322,8 @@ extension ARSceneView.Coordinator {
         }
         ringAnchor = nil
         ringEntity = nil
-        teardownReticleDot()
+        reticleDotEntity = nil
+        reticleViewSettler.reset()
         resetReticleSmoothingState()
 
         guard let mesh = try? Self.generateRingMesh(innerRadius: 0.046, outerRadius: 0.050) else { return }
@@ -334,12 +339,22 @@ extension ARSceneView.Coordinator {
         let entity = ModelEntity(mesh: mesh, materials: [material])
         entity.isEnabled = false
 
+        var dotMaterial = UnlitMaterial()
+        dotMaterial.color = .init(tint: .white)
+        let dotEntity = ModelEntity(
+            mesh: MeshResource.generateSphere(radius: 1.0),
+            materials: [dotMaterial]
+        )
+        dotEntity.position = .zero
+        dotEntity.scale = SIMD3<Float>(repeating: ReticleRayLock.dotWorldRadius(distanceMeters: 1.0))
+        entity.addChild(dotEntity)
+
         let anchor = AnchorEntity(world: .zero)
         anchor.addChild(entity)
         arView.scene.addAnchor(anchor)
 
         ringEntity = entity
+        reticleDotEntity = dotEntity
         ringAnchor = anchor
-        setupReticleDot(in: arView)
     }
 }

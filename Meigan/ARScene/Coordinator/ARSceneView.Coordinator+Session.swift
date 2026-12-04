@@ -28,7 +28,7 @@ extension ARSceneView.Coordinator {
             overlay.session = nil
         }
 
-        teardownReticleDot()
+        reticleViewSettler.reset()
     }
 
     /// Pauses capture and per-frame work while keeping the AR view alive (settings, paywall, etc.).

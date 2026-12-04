@@ -121,8 +121,8 @@ struct OverlaysView: View {
     var body: some View {
         ZStack {
             if !isCoachingActive {
-                // The 6 pt center dot is a UIKit overlay on the AR view, projected
-                // from the 3D ring so the two cannot drift apart.
+                // The center dot is a 3D child entity of the reticle ring at local `.zero`,
+                // so ring and dot render in the same RealityKit pass and cannot drift apart.
 
                 VStack(spacing: 0) {
                     // Top controls

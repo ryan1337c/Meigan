@@ -153,8 +153,10 @@ extension ARSceneView.Coordinator {
         isFlattenScanSnapshotCaptureActive = false
         guard let snapshot = flattenScanSnapshotDecorationRestore else { return }
         flattenScanSnapshotDecorationRestore = nil
-        ringEntity?.isEnabled = snapshot.ring
-        hasValidTarget = snapshot.hasValidTarget
+        // Keep the reticle disabled until the next valid frame positions it on the live ray
+        // (avoids flashing a stale pre-scan world pose if the camera moved during capture).
+        ringEntity?.isEnabled = false
+        hasValidTarget = false
         committedLinesContainer?.isEnabled = snapshot.committedLines
         committedFillContainer?.isEnabled = snapshot.committedFill
         committedSegmentLabelsContainer?.isEnabled = snapshot.segmentLabels

@@ -22,8 +22,19 @@ enum ReticleRayLock {
     /// Ignore layout transients (`ARView(frame: .zero)` and early auto-layout).
     static let minimumViewDimension: CGFloat = 64
 
+    /// World-space radius scaling for the 3D center dot child of the reticle ring so it
+    /// reads as a crisp ~6 pt dot across distances without overwhelming the 46 mm inner ring.
+    static let dotRadiusPerMeter: Float = 0.0045
+    static let dotMinRadiusMeters: Float = 0.0015
+    static let dotMaxRadiusMeters: Float = 0.012
+
     static func isSettledViewSize(_ size: CGSize) -> Bool {
         size.width >= minimumViewDimension && size.height >= minimumViewDimension
+    }
+
+    static func dotWorldRadius(distanceMeters: Float) -> Float {
+        let raw = max(0, distanceMeters) * dotRadiusPerMeter
+        return min(max(raw, dotMinRadiusMeters), dotMaxRadiusMeters)
     }
 
     /// Positive distance along `direction` from `origin` to `point` (0 if behind the camera).
@@ -68,5 +79,35 @@ enum ReticleRayLock {
         let alpha = restAlpha + velocityFactor * velocityAlphaGain
         let t = 1 - pow(1 - alpha, clampedDt * 60)
         return (simd_mix(previous, target, t), newSpeed)
+    }
+}
+
+/// Tracks whether the ARView bounds have stayed at a real, non-transient size for a couple of frames.
+struct ReticleViewSettler {
+    static let stableFramesNeeded = 2
+
+    private var lastSize: CGSize = .zero
+    private var settledFrameCount = 0
+
+    mutating func reset() {
+        lastSize = .zero
+        settledFrameCount = 0
+    }
+
+    mutating func noteViewSize(_ size: CGSize) -> Bool {
+        guard ReticleRayLock.isSettledViewSize(size) else {
+            lastSize = size
+            settledFrameCount = 0
+            return false
+        }
+        let changed = abs(size.width - lastSize.width) > 0.5
+            || abs(size.height - lastSize.height) > 0.5
+        lastSize = size
+        if changed {
+            settledFrameCount = 1
+            return false
+        }
+        settledFrameCount += 1
+        return settledFrameCount >= Self.stableFramesNeeded
     }
 }
