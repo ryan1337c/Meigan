@@ -79,4 +79,34 @@ struct ReticleCrosshairFixTests {
         #expect(!ReticleRayLock.isSettledViewSize(CGSize(width: 10, height: 800)))
         #expect(ReticleRayLock.isSettledViewSize(CGSize(width: 390, height: 844)))
     }
+
+    @Test func dotWorldRadiusScalesWithDistanceAndStaysInsideRing() {
+        let near = ReticleRayLock.dotWorldRadius(distanceMeters: 0.1)
+        let mid = ReticleRayLock.dotWorldRadius(distanceMeters: 1.0)
+        let far = ReticleRayLock.dotWorldRadius(distanceMeters: 5.0)
+        #expect(abs(near - ReticleRayLock.dotMinRadiusMeters) < 1e-6)
+        #expect(abs(mid - ReticleRayLock.dotRadiusPerMeter) < 1e-6)
+        #expect(abs(far - ReticleRayLock.dotMaxRadiusMeters) < 1e-6)
+        #expect(far < 0.046 * 0.5)
+    }
+
+    @Test func viewSettlerRequiresTwoStableFramesAndResetsOnResize() {
+        var settler = ReticleViewSettler()
+        let portrait = CGSize(width: 390, height: 844)
+        let s0 = settler.noteViewSize(.zero)
+        let s1 = settler.noteViewSize(portrait)
+        let s2 = settler.noteViewSize(portrait)
+        #expect(!s0)
+        #expect(!s1)
+        #expect(s2)
+        // Resizing resets stability until the new size holds.
+        let landscape = CGSize(width: 844, height: 390)
+        let s3 = settler.noteViewSize(landscape)
+        let s4 = settler.noteViewSize(landscape)
+        #expect(!s3)
+        #expect(s4)
+        settler.reset()
+        let s5 = settler.noteViewSize(landscape)
+        #expect(!s5)
+    }
 }

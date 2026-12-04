@@ -108,6 +108,8 @@ extension ARSceneView.Coordinator {
                     updatePlacementGuide(.none)
                     if consecutiveBadTrackingFrames >= badTrackingThreshold {
                         hideRing()
+                    } else {
+                        holdReticleOnCenterRay(arView: arView, cameraWorld: currentPos)
                     }
                     return
 
@@ -117,6 +119,8 @@ extension ARSceneView.Coordinator {
                     updatePlacementGuide(.none)
                     if consecutiveBadTrackingFrames >= badTrackingThreshold {
                         hideRing()
+                    } else {
+                        holdReticleOnCenterRay(arView: arView, cameraWorld: currentPos)
                     }
                     return
             }
@@ -202,9 +206,15 @@ extension ARSceneView.Coordinator {
                 currentFrame.camera.transform.columns.3.y,
                 currentFrame.camera.transform.columns.3.z
             )
+            let centerRay = arView.ray(through: center)
 
             // Nearest visible surface across LiDAR mesh + existing planes + estimated planes.
-            let hit = self.raycastReticle(from: center, cameraPosition: camPos, in: arView)
+            let hit = self.raycastReticle(
+                from: center,
+                centerRay: centerRay,
+                cameraPosition: camPos,
+                in: arView
+            )
 
             func registerMiss() {
                 self.consecutiveHits = 0
@@ -275,7 +285,7 @@ extension ARSceneView.Coordinator {
                 // hold it on the current center ray at the last known depth. Once the threshold
                 // trips, registerMiss() has hidden the ring and we fall out here.
                 guard self.ringEntity?.isEnabled == true,
-                      let held = self.heldReticleTarget(arView: arView, screenCenter: center) else {
+                      let held = self.heldReticleTarget(ray: centerRay) else {
                     return
                 }
                 targetPos = held
@@ -349,12 +359,11 @@ extension ARSceneView.Coordinator {
 
             // Depth and tilt are smoothed; the ring stays on the live screen-center
             // ray (pin autolock snaps to the pin). Placement uses this same pose so
-            // the preview, ring, and dot agree.
+            // the preview, ring, and child dot agree.
             let pose = self.rayLockedReticlePose(
                 targetPos: targetPos,
                 targetRot: targetRot,
-                arView: arView,
-                screenCenter: center,
+                centerRay: centerRay,
                 snapToWorldTarget: useCameraFacingNormal,
                 now: now
             )
@@ -364,12 +373,14 @@ extension ARSceneView.Coordinator {
             self.smoothPosition = pos
             self.smoothRotation = rot
 
-            self.ringEntity?.position = OverlaySceneMeshClearance.displayPosition(
+            let displayPos = OverlaySceneMeshClearance.displayPosition(
                 of: pos,
                 cameraWorld: camForLabel,
                 meshClearance: self.isMeshClearanceEnabled
             )
+            self.ringEntity?.position = displayPos
             self.ringEntity?.orientation = rot
+            self.updateReticleDotScale(ringDisplayPosition: displayPos, cameraWorld: camForLabel)
             self.ringEntity?.isEnabled = true
             self.latestReticleWorldPosition = pos
 
@@ -379,9 +390,6 @@ extension ARSceneView.Coordinator {
                 camUp: camUp
             )
 
-            // Mode code (Design selection / blocked preview) may have just hidden the ring.
-            let ringVisible = self.ringEntity?.isEnabled == true
-            self.publishReticleDot(ringWorld: pos, in: arView, visible: ringVisible)
             // A valid aim still enables placing even if Design hid the ring (blocked / selected).
             DispatchQueue.main.async { self.hasValidTarget = true }
         }

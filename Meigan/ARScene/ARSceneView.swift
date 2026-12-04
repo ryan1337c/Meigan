@@ -92,7 +92,10 @@ struct ARSceneView: UIViewRepresentable {
 
         var ringAnchor: AnchorEntity?
         var ringEntity: ModelEntity?
-        var reticleDot: ReticleCenterDotController?
+        /// 3D center dot attached as a child of `ringEntity` at local `.zero` so ring and dot
+        /// share one transform and render in the same RealityKit pass.
+        var reticleDotEntity: ModelEntity?
+        var reticleViewSettler = ReticleViewSettler()
 
         /// Last reticle position and surface normal for placing marks / Design Items (world space).
         var latestReticleWorldPosition: SIMD3<Float>?

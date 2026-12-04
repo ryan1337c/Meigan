@@ -2,7 +2,7 @@
 //  ARSceneView.Coordinator+ReticleDot.swift
 //  Meigan
 //
-//  Crosshair hide/reset, ray-locked ring pose, and the 2D dot bound to the ring.
+//  Crosshair hide/reset, ray-locked ring pose, tracking-flicker hold, and 3D center dot scaling.
 //
 
 import ARKit
@@ -11,11 +11,10 @@ import simd
 import UIKit
 
 extension ARSceneView.Coordinator {
-    /// Hide the ring and dot and clear lerp state so the next aim snaps into place.
+    /// Hide the ring (and its child center dot) and clear lerp state so the next aim snaps into place.
     /// Does not clear measurements, Design preview, or `hasValidTarget`.
     func hideReticleVisuals() {
         ringEntity?.isEnabled = false
-        reticleDot?.hide()
         resetReticleSmoothingState()
     }
 
@@ -30,22 +29,9 @@ extension ARSceneView.Coordinator {
         lastReticleDepthMeters = nil
     }
 
-    func setupReticleDot(in arView: ARView) {
-        if reticleDot == nil {
-            reticleDot = ReticleCenterDotController()
-        }
-        reticleDot?.attach(to: arView)
-        reticleDot?.hide()
-    }
-
-    func teardownReticleDot() {
-        reticleDot?.detach()
-        reticleDot = nil
-    }
-
     /// `true` when the AR view has a real size that has stayed put for a couple of frames.
     func reticleViewIsSettled(_ arView: ARView) -> Bool {
-        reticleDot?.noteViewSize(arView.bounds.size) ?? ReticleRayLock.isSettledViewSize(arView.bounds.size)
+        reticleViewSettler.noteViewSize(arView.bounds.size)
     }
 
     /// Depth-smoothed pose on the live screen-center ray, or snapped to `targetPos`
@@ -53,8 +39,7 @@ extension ARSceneView.Coordinator {
     func rayLockedReticlePose(
         targetPos: SIMD3<Float>,
         targetRot: simd_quatf,
-        arView: ARView,
-        screenCenter: CGPoint,
+        centerRay: (origin: SIMD3<Float>, direction: SIMD3<Float>)?,
         snapToWorldTarget: Bool,
         now: CFTimeInterval
     ) -> (pos: SIMD3<Float>, rot: simd_quatf) {
@@ -64,9 +49,9 @@ extension ARSceneView.Coordinator {
         let pos: SIMD3<Float>
         if snapToWorldTarget {
             pos = targetPos
-            lastReticleDepthMeters = simd_length(targetPos - (arView.ray(through: screenCenter)?.origin ?? targetPos))
+            lastReticleDepthMeters = simd_length(targetPos - (centerRay?.origin ?? targetPos))
             lastRawReticleDepthMeters = lastReticleDepthMeters
-        } else if let ray = arView.ray(through: screenCenter) {
+        } else if let ray = centerRay {
             let rawDepth = ReticleRayLock.depthAlongRay(
                 origin: ray.origin,
                 direction: ray.direction,
@@ -96,9 +81,30 @@ extension ARSceneView.Coordinator {
         return (pos, rot)
     }
 
-    func publishReticleDot(ringWorld: SIMD3<Float>, in arView: ARView, visible: Bool) {
-        let projected = visible ? arView.project(ringWorld) : nil
-        reticleDot?.update(projectedPoint: projected, in: arView, visible: visible)
+    /// Keeps the 3D center dot at a crisp constant angular size (~6 pt) without affecting the ring.
+    func updateReticleDotScale(ringDisplayPosition: SIMD3<Float>, cameraWorld: SIMD3<Float>) {
+        guard let dot = reticleDotEntity else { return }
+        let distance = simd_distance(cameraWorld, ringDisplayPosition)
+        let radius = ReticleRayLock.dotWorldRadius(distanceMeters: distance)
+        dot.scale = SIMD3<Float>(repeating: radius)
+    }
+
+    /// During brief `.limited`/`.notAvailable` tracking debounce frames, keep a visible reticle
+    /// locked onto the live screen-center ray instead of letting it freeze in world space.
+    func holdReticleOnCenterRay(arView: ARView, cameraWorld: SIMD3<Float>) {
+        guard ringEntity?.isEnabled == true else { return }
+        let center = CGPoint(x: arView.bounds.midX, y: arView.bounds.midY)
+        guard let held = heldReticleTarget(ray: arView.ray(through: center)) else {
+            hideRing()
+            return
+        }
+        let displayPos = OverlaySceneMeshClearance.displayPosition(
+            of: held,
+            cameraWorld: cameraWorld,
+            meshClearance: isMeshClearanceEnabled
+        )
+        ringEntity?.position = displayPos
+        updateReticleDotScale(ringDisplayPosition: displayPos, cameraWorld: cameraWorld)
     }
 
     private func blendedReticleRotation(toward targetRot: simd_quatf, dt: Float) -> simd_quatf {
