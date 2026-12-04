@@ -105,6 +105,8 @@ extension DesignItemRenderer {
         let previousID = selectedItemID
         let previousBlocked = isSelectedBlockedTint
         guard id != previousID || isBlockedTint != previousBlocked else { return }
+        // Same selection, only the red/normal tint flips: swap materials, keep geometry.
+        let isTintOnlyChange = id == previousID
 
         selectedItemID = id
         isSelectedBlockedTint = (id != nil) && isBlockedTint
@@ -131,6 +133,7 @@ extension DesignItemRenderer {
             for edge in entry.visual.edges {
                 edge.model?.materials = [edgeMat]
             }
+            guard !isTintOnlyChange else { continue }
             applyShape(entry.item.shape, to: entry.visual, edgeMaterial: edgeMat, edgeMultiplier: edgeMult)
             updateAccessibilitySelection(on: entry.visual.fill, isSelected: isSelected)
         }

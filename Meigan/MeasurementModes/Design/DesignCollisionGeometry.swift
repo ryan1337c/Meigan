@@ -184,13 +184,10 @@ nonisolated enum DesignCollisionGeometry {
     ) -> DesignFitResult {
         // 1. Placed Design Items (bounding-OBB broad phase, then exact volume overlap with 0.5 mm skin)
         let candidateOBB = volume.obb
-        let candidateVolume = volume.shape
-            .collisionVolume(at: volume.pose)
-            .inset(by: DesignPlacementVolume.placedItemOverlapToleranceMeters)
         for item in placedItems {
             let itemOBB = DesignPlacementVolume(item: item).obb
             guard obbsOverlap(candidateOBB, itemOBB) else { continue }
-            if volumesOverlap(candidateVolume, item.shape.collisionVolume(at: item.pose)) {
+            if DesignPlacedItemOverlap.overlaps(volume, item) {
                 return .blockedWhole
             }
         }

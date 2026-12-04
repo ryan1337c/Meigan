@@ -167,29 +167,7 @@ nonisolated struct DesignCylinderShape: DesignShapeDefinition, Equatable, Hashab
     }
 
     /// Top and bottom rim loops only, with no vertical seam lines.
-    var localEdgeSegments: [DesignEdgeSegment] {
-        let n = Self.renderSegments
-        let r = radius
-        let h = height
-        var segments: [DesignEdgeSegment] = []
-        segments.reserveCapacity(n * 2)
-
-        for i in 0..<n {
-            let a0 = (Float(i) / Float(n)) * 2.0 * .pi
-            let a1 = (Float((i + 1) % n) / Float(n)) * 2.0 * .pi
-            let x0 = r * cosf(a0), z0 = r * sinf(a0)
-            let x1 = r * cosf(a1), z1 = r * sinf(a1)
-            segments.append(DesignEdgeSegment(
-                start: SIMD3<Float>(x0, 0, z0),
-                end: SIMD3<Float>(x1, 0, z1)
-            ))
-            segments.append(DesignEdgeSegment(
-                start: SIMD3<Float>(x0, h, z0),
-                end: SIMD3<Float>(x1, h, z1)
-            ))
-        }
-        return segments
-    }
+    var localEdgeSegments: [DesignEdgeSegment] { localGeometry.edgeSegments }
 
     /// One diameter label across the top cap and one height label along the side.
     var localLabelSegments: [DesignEdgeSegment] {
@@ -210,10 +188,7 @@ nonisolated struct DesignCylinderShape: DesignShapeDefinition, Equatable, Hashab
     }
 
     /// Rim vertices of the bottom and top circles so a tilted cylinder rests on its lowest rim point.
-    var localSupportPoints: [SIMD3<Float>] {
-        Self.rimVertices(radius: radius, y: 0, count: Self.hullSegments)
-            + Self.rimVertices(radius: radius, y: height, count: Self.hullSegments)
-    }
+    var localSupportPoints: [SIMD3<Float>] { localGeometry.supportPoints }
 
     var snapFeatures: DesignSnapFeatures { .empty }
 
@@ -229,17 +204,14 @@ nonisolated struct DesignCylinderShape: DesignShapeDefinition, Equatable, Hashab
             return DesignXZPolygon(vertices: DesignPolygonGeometry.convexHull(projected))
         }
 
-        let n = Self.hullSegments
-        let r = radius
+        // Rotating the cached base rim by -yaw matches angles of `2πi/N - yaw`, keeping the
+        // positive 2D signed area used by `DesignXZPolygon.rectangle` and `DesignPreviewSplitRenderer`.
         let yaw = DesignOrientation.euler(of: pose.orientation).yaw
-        let cx = pose.basePosition.x
-        let cz = pose.basePosition.z
-        var vertices: [SIMD2<Float>] = []
-        vertices.reserveCapacity(n)
-        for i in 0..<n {
-            // Positive 2D signed area matches `DesignXZPolygon.rectangle` and `DesignPreviewSplitRenderer`.
-            let angle = (Float(i) / Float(n)) * 2.0 * .pi - yaw
-            vertices.append(SIMD2<Float>(cx + r * cosf(angle), cz + r * sinf(angle)))
+        let c = cosf(yaw)
+        let s = sinf(yaw)
+        let center = SIMD2<Float>(pose.basePosition.x, pose.basePosition.z)
+        let vertices = localGeometry.baseRimXZ.map { p in
+            center + SIMD2<Float>(p.x * c + p.y * s, p.y * c - p.x * s)
         }
         return DesignXZPolygon(vertices: vertices)
     }
@@ -257,50 +229,69 @@ nonisolated struct DesignCylinderShape: DesignShapeDefinition, Equatable, Hashab
         ]
     }
 
-    /// Regular N-sided prism convex hull in world space.
+    /// Regular N-sided prism convex hull in world space, placed from the cached local hull.
     func collisionVolume(at pose: DesignItemPose) -> DesignCollisionVolume {
-        let n = Self.hullSegments
-        let r = radius
-        let h = height
-        let origin = renderOrigin(at: pose)
         let orientation = DesignOrientation.sanitized(pose.orientation)
+        return .convexHull(localGeometry.hull.placed(origin: renderOrigin(at: pose), orientation: orientation))
+    }
 
-        let localBottom = Self.rimVertices(radius: r, y: 0, count: n)
-        let localTop = Self.rimVertices(radius: r, y: h, count: n)
+    // MARK: - Cached local geometry
 
-        var worldVertices: [SIMD3<Float>] = []
-        worldVertices.reserveCapacity(n * 2)
-        for point in localBottom {
-            worldVertices.append(origin + simd_act(orientation, point))
-        }
-        for point in localTop {
-            worldVertices.append(origin + simd_act(orientation, point))
-        }
+    /// Pose-independent geometry built once per dimensions value.
+    private nonisolated struct LocalGeometry: Sendable {
+        let supportPoints: [SIMD3<Float>]
+        let baseRimXZ: [SIMD2<Float>]
+        let hull: DesignLocalHull
+        let edgeSegments: [DesignEdgeSegment]
+    }
 
-        let upAxis = simd_act(orientation, SIMD3<Float>(0, 1, 0))
-        var faceNormals: [SIMD3<Float>] = [upAxis]
+    private static let localGeometryCache = DesignGeometryCache<DesignCylinderDimensions, LocalGeometry>(capacity: 32)
+
+    private var localGeometry: LocalGeometry {
+        Self.localGeometryCache.value(for: dimensions) { Self.makeLocalGeometry(radius: radius, height: height) }
+    }
+
+    private static func makeLocalGeometry(radius r: Float, height h: Float) -> LocalGeometry {
+        let n = hullSegments
+        let bottom = rimVertices(radius: r, y: 0, count: n)
+        let top = rimVertices(radius: r, y: h, count: n)
+
+        let up = SIMD3<Float>(0, 1, 0)
+        var faceNormals: [SIMD3<Float>] = [up]
+        var edgeDirections: [SIMD3<Float>] = [up]
         faceNormals.reserveCapacity(n + 1)
-
-        var edgeDirections: [SIMD3<Float>] = [upAxis]
         edgeDirections.reserveCapacity(n + 1)
-
         for i in 0..<n {
-            let next = (i + 1) % n
             let midAngle = (Float(i) + 0.5) / Float(n) * 2.0 * .pi
-            let localNormal = SIMD3<Float>(cosf(midAngle), 0, sinf(midAngle))
-            faceNormals.append(simd_act(orientation, localNormal))
-
-            let localEdge = localBottom[next] - localBottom[i]
-            edgeDirections.append(simd_act(orientation, localEdge))
+            faceNormals.append(SIMD3<Float>(cosf(midAngle), 0, sinf(midAngle)))
+            edgeDirections.append(bottom[(i + 1) % n] - bottom[i])
         }
 
-        return .convexHull(
-            DesignConvexHull(
-                vertices: worldVertices,
+        return LocalGeometry(
+            supportPoints: bottom + top,
+            baseRimXZ: bottom.map { SIMD2<Float>($0.x, $0.z) },
+            hull: DesignLocalHull(
+                vertices: bottom + top,
                 faceNormals: faceNormals,
                 edgeDirections: edgeDirections
-            )
+            ),
+            edgeSegments: rimEdgeSegments(radius: r, height: h)
         )
+    }
+
+    private static func rimEdgeSegments(radius r: Float, height h: Float) -> [DesignEdgeSegment] {
+        let n = renderSegments
+        var segments: [DesignEdgeSegment] = []
+        segments.reserveCapacity(n * 2)
+        for i in 0..<n {
+            let a0 = (Float(i) / Float(n)) * 2.0 * .pi
+            let a1 = (Float((i + 1) % n) / Float(n)) * 2.0 * .pi
+            let x0 = r * cosf(a0), z0 = r * sinf(a0)
+            let x1 = r * cosf(a1), z1 = r * sinf(a1)
+            segments.append(DesignEdgeSegment(start: SIMD3<Float>(x0, 0, z0), end: SIMD3<Float>(x1, 0, z1)))
+            segments.append(DesignEdgeSegment(start: SIMD3<Float>(x0, h, z0), end: SIMD3<Float>(x1, h, z1)))
+        }
+        return segments
     }
 
     private static func rimVertices(radius: Float, y: Float, count: Int) -> [SIMD3<Float>] {

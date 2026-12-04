@@ -21,7 +21,9 @@ nonisolated enum DesignPolygonGeometry {
         return area(clipped)
     }
 
-    /// `intersectionArea / moving.area`. `support` is outset by `supportOutset` first.
+    /// Intersection area divided by the smaller of the two footprints, so a wide item can
+    /// rest on a smaller top. `support` is outset by `supportOutset` first. When the support
+    /// is at least as large as the moving item, this matches dividing by `moving.area`.
     static func coverage(
         moving: DesignXZPolygon,
         over support: DesignXZPolygon,
@@ -30,7 +32,10 @@ nonisolated enum DesignPolygonGeometry {
         let movingArea = moving.area
         guard movingArea > 1e-8 else { return 0 }
         let supportPoly = supportOutset > 0 ? outset(support.vertices, by: supportOutset) : support.vertices
-        return intersectionArea(convexA: moving.vertices, convexB: supportPoly) / movingArea
+        let supportArea = area(supportPoly)
+        let denom = min(movingArea, supportArea)
+        guard denom > 1e-8 else { return 0 }
+        return intersectionArea(convexA: moving.vertices, convexB: supportPoly) / denom
     }
 
     /// Sutherland–Hodgman clip of `polygon` to the interior of convex `clipper`.

@@ -132,31 +132,9 @@ nonisolated enum DesignWallCollision {
             depth = max(depth, penetrationDepth(volume, wall: wall))
         }
         let candidateOBB = volume.obb
-        let candidate = volume.shape
-            .collisionVolume(at: volume.pose)
-            .inset(by: DesignPlacementVolume.placedItemOverlapToleranceMeters)
         for item in placedItems {
-            let otherVolume = DesignPlacementVolume(item: item)
-            guard DesignCollisionGeometry.obbsOverlap(candidateOBB, otherVolume.obb) else { continue }
-            let otherCollision = item.shape.collisionVolume(at: item.pose)
-            if DesignCollisionGeometry.volumesOverlap(candidate, otherCollision) {
-                if case (.orientedBox, .orientedBox) = (candidate, otherCollision) {
-                    let mine = candidateOBB
-                    let other = otherVolume.obb
-                    let delta = mine.center - other.center
-                    let overlaps = [mine.axisX, mine.axisY, mine.axisZ].map { axis in
-                        mine.projectedRadius(onto: axis) + other.projectedRadius(onto: axis) - abs(simd_dot(delta, axis))
-                    }
-                    if let shallowest = overlaps.min(), shallowest > 0 {
-                        depth = max(depth, shallowest)
-                    }
-                } else {
-                    let satDepth = DesignCollisionGeometry.volumeOverlapDepth(candidate, otherCollision)
-                    if satDepth > 0 {
-                        depth = max(depth, satDepth)
-                    }
-                }
-            }
+            guard DesignCollisionGeometry.obbsOverlap(candidateOBB, DesignPlacementVolume(item: item).obb) else { continue }
+            depth = max(depth, DesignPlacedItemOverlap.penetrationDepth(volume, item))
         }
         return depth
     }

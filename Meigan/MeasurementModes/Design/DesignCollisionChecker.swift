@@ -137,6 +137,7 @@ final class LiDARDesignCollisionChecker: DesignCollisionChecker {
     }
 
     private var anchorBoundsCache: [UUID: CachedAnchorBounds] = [:]
+    private let triangleCache = DesignMeshTriangleCache()
 
     func checkFit(
         volume: DesignPlacementVolume,
@@ -204,6 +205,7 @@ final class LiDARDesignCollisionChecker: DesignCollisionChecker {
             excludedWalls = []
         }
 
+        let occupied = DesignOccupiedPrisms(items: placedItems)
         var activeMeshIDs = Set<UUID>()
         for anchor in frame.anchors {
             guard let meshAnchor = anchor as? ARMeshAnchor else { continue }
@@ -218,7 +220,8 @@ final class LiDARDesignCollisionChecker: DesignCollisionChecker {
                 volume: sceneVolume,
                 volumeAABB: volumeAABB,
                 supportingCutoffY: supportingCutoffY,
-                excludedWalls: excludedWalls
+                excludedWalls: excludedWalls,
+                occupied: occupied
             ) {
                 #if DEBUG
                 DesignWallDiagnostics.endTrace(result: .blockedWhole)
@@ -231,6 +234,7 @@ final class LiDARDesignCollisionChecker: DesignCollisionChecker {
         if anchorBoundsCache.count > activeMeshIDs.count {
             anchorBoundsCache = anchorBoundsCache.filter { activeMeshIDs.contains($0.key) }
         }
+        triangleCache.prune(keeping: activeMeshIDs)
 
         // No mesh triangle overlaps: fall back to the vertical-plane verdict.
         #if DEBUG
@@ -276,19 +280,11 @@ final class LiDARDesignCollisionChecker: DesignCollisionChecker {
         var hi = SIMD3<Float>(repeating: -.greatestFiniteMagnitude)
 
         for i in 0..<vertices.count {
-            let p = Self.readFloat3(from: basePtr, byteOffset: i * stride)
+            let p = DesignMeshTriangles.readFloat3(from: basePtr, byteOffset: i * stride)
             lo = simd_min(lo, p)
             hi = simd_max(hi, p)
         }
         return CachedAnchorBounds(geometry: geometry, localMin: lo, localMax: hi)
-    }
-
-    @inline(__always)
-    private static func readFloat3(from base: UnsafeRawPointer, byteOffset: Int) -> SIMD3<Float> {
-        let x = base.loadUnaligned(fromByteOffset: byteOffset, as: Float.self)
-        let y = base.loadUnaligned(fromByteOffset: byteOffset + 4, as: Float.self)
-        let z = base.loadUnaligned(fromByteOffset: byteOffset + 8, as: Float.self)
-        return SIMD3<Float>(x, y, z)
     }
 
     private func transformAABB(
@@ -314,72 +310,34 @@ final class LiDARDesignCollisionChecker: DesignCollisionChecker {
         volume: DesignCollisionVolume,
         volumeAABB: (min: SIMD3<Float>, max: SIMD3<Float>),
         supportingCutoffY: Float,
-        excludedWalls: [DesignWallPlane]
+        excludedWalls: [DesignWallPlane],
+        occupied: DesignOccupiedPrisms
     ) -> Bool {
-        let geometry = anchor.geometry
-        let faces = geometry.faces
-        let vertices = geometry.vertices
-        guard faces.primitiveType == .triangle,
-              faces.indexCountPerPrimitive == 3,
-              faces.count > 0,
-              vertices.count > 0
-        else { return false }
+        guard let triangles = triangleCache.triangles(for: anchor) else { return false }
 
         #if DEBUG
-        DesignWallDiagnostics.noteMeshAnchorTested(triangleCount: faces.count)
+        DesignWallDiagnostics.noteMeshAnchorTested(triangleCount: triangles.sourceFaceCount)
         #endif
 
-        let t = anchor.transform
-        let vBase = vertices.buffer.contents().advanced(by: vertices.offset)
-        let vStride = vertices.stride
-        let vCount = vertices.count
-        let fBase = faces.buffer.contents()
-        let bytesPerIndex = faces.bytesPerIndex
-
-        @inline(__always)
-        func vertexWorld(_ index: Int) -> SIMD3<Float> {
-            let local = Self.readFloat3(from: vBase, byteOffset: index * vStride)
-            let w = t * SIMD4<Float>(local.x, local.y, local.z, 1)
-            return SIMD3<Float>(w.x, w.y, w.z)
-        }
-
-        @inline(__always)
-        func faceIndex(_ offset: Int) -> Int {
-            if bytesPerIndex == 4 {
-                return Int(fBase.loadUnaligned(fromByteOffset: offset * 4, as: UInt32.self))
-            } else {
-                return Int(fBase.loadUnaligned(fromByteOffset: offset * 2, as: UInt16.self))
-            }
-        }
-
-        for face in 0..<faces.count {
-            let base = face * 3
-            let i0 = faceIndex(base)
-            let i1 = faceIndex(base + 1)
-            let i2 = faceIndex(base + 2)
-            guard i0 < vCount, i1 < vCount, i2 < vCount else { continue }
-
-            let v0 = vertexWorld(i0)
-            let v1 = vertexWorld(i1)
-            let v2 = vertexWorld(i2)
-
+        return triangles.containsTriangle(overlappingMin: volumeAABB.min, max: volumeAABB.max) { v0, v1, v2 in
             // Ignore only nearly-horizontal floor/table triangles within 1.5 cm of the support.
             // Vertical baseboard or wall triangles in that band still count.
             let triMaxY = max(v0.y, max(v1.y, v2.y))
             if triMaxY <= supportingCutoffY {
-                let edge0 = v1 - v0
-                let edge1 = v2 - v0
-                let triNormal = simd_cross(edge0, edge1)
+                let triNormal = simd_cross(v1 - v0, v2 - v0)
                 let triLen = simd_length(triNormal)
                 if triLen > 1e-8, abs(triNormal.y / triLen) >= DesignItem.minHorizontalNormalY {
-                    continue
+                    return false
                 }
             }
 
             // Fast AABB rejection before SAT.
-            if triMaxY < volumeAABB.min.y || min(v0.y, min(v1.y, v2.y)) > volumeAABB.max.y { continue }
-            if max(v0.x, max(v1.x, v2.x)) < volumeAABB.min.x || min(v0.x, min(v1.x, v2.x)) > volumeAABB.max.x { continue }
-            if max(v0.z, max(v1.z, v2.z)) < volumeAABB.min.z || min(v0.z, min(v1.z, v2.z)) > volumeAABB.max.z { continue }
+            if triMaxY < volumeAABB.min.y || min(v0.y, min(v1.y, v2.y)) > volumeAABB.max.y { return false }
+            if max(v0.x, max(v1.x, v2.x)) < volumeAABB.min.x || min(v0.x, min(v1.x, v2.x)) > volumeAABB.max.x { return false }
+            if max(v0.z, max(v1.z, v2.z)) < volumeAABB.min.z || min(v0.z, min(v1.z, v2.z)) > volumeAABB.max.z { return false }
+
+            // Leftover scan noise under or inside a placed obstacle item; the item test covers that space.
+            if !occupied.isEmpty, occupied.contains((v0 + v1 + v2) / 3) { return false }
 
             // When wall planes already split the preview, ignore only triangles on those wall surfaces (±3 cm within bounds).
             if !excludedWalls.isEmpty {
@@ -389,18 +347,15 @@ final class LiDARDesignCollisionChecker: DesignCollisionChecker {
                         && Self.vertexLiesOnWallSurface(v1, wall: wall, tolerance: tol)
                         && Self.vertexLiesOnWallSurface(v2, wall: wall, tolerance: tol)
                 }
-                if belongsToExcludedWall { continue }
+                if belongsToExcludedWall { return false }
             }
 
-            if DesignCollisionGeometry.volumeIntersectsTriangle(volume, v0, v1, v2) {
-                #if DEBUG
-                DesignWallDiagnostics.noteMeshHit(id: anchor.identifier, point: (v0 + v1 + v2) / 3)
-                #endif
-                return true
-            }
+            guard DesignCollisionGeometry.volumeIntersectsTriangle(volume, v0, v1, v2) else { return false }
+            #if DEBUG
+            DesignWallDiagnostics.noteMeshHit(id: anchor.identifier, point: (v0 + v1 + v2) / 3)
+            #endif
+            return true
         }
-
-        return false
     }
 
     private static func vertexLiesOnWallSurface(
