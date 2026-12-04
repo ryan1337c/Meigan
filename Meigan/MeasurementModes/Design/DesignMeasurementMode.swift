@@ -45,7 +45,7 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
 
         // Selection mode hides both the reticle ring and the live ghost preview.
         if state.selectionController.isSelected {
-            host.ringEntity?.isEnabled = false
+            host.hideReticleVisuals()
             state.renderer?.hidePreview()
             host.publishDesignSceneStatus(hasValidSurface: isHorizontal, isValidPlacement: true)
             return
@@ -54,7 +54,7 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
         // View mode: with the preview hidden the reticle ring is hidden too; fit state keeps updating
         // below so everything is correct the moment the preview is shown again.
         if state.renderer?.isPreviewHidden == true {
-            host.ringEntity?.isEnabled = false
+            host.hideReticleVisuals()
         }
 
         guard isHorizontal,
@@ -114,7 +114,7 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
         let fitResult = state.fitHysteresis.committedResult
         // Hide the 3-arc reticle ring whenever the preview is blocked so the prohibition icon stays unobstructed.
         if !fitResult.isValid {
-            host.ringEntity?.isEnabled = false
+            host.hideReticleVisuals()
         }
         if state.previewSuppression != nil {
             // Keep fit state current, but do not stack the ghost on the just-placed box.

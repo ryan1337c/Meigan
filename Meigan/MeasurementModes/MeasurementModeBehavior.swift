@@ -35,8 +35,13 @@ protocol MeasurementModeBehavior: AnyObject {
     /// Mode-specific commit-fill rebuild after `refreshMeasurementVisuals`.
     /// Default: no-op.
     func rebuildCommittedFillGeometry()
+
+    /// Per-frame display-only refresh so Flatten fill stays in front of the LiDAR mesh
+    /// and aligned with the measured lines. Default: no-op.
+    func refreshFlattenFillDisplay(cameraWorld: SIMD3<Float>)
 }
 
 extension MeasurementModeBehavior {
     func rebuildCommittedFillGeometry() {}
+    func refreshFlattenFillDisplay(cameraWorld: SIMD3<Float>) {}
 }

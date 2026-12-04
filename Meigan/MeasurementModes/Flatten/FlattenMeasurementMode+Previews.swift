@@ -209,30 +209,29 @@ extension FlattenMeasurementMode {
             indices = [0, 1, 2, 0, 2, 3]
         }
 
-        var lifted = points
         var normal = simd_cross(points[1] - points[0], points[2] - points[0])
-        if let cameraWorld = host?.arView?.cameraTransform.translation {
-            if simd_dot(normal, cameraWorld - points[0]) < 0 {
-                for t in stride(from: 0, to: indices.count, by: 3) {
-                    indices.swapAt(t + 1, t + 2)
-                }
-                normal = -normal
+        let cameraWorld = host?.arView?.cameraTransform.translation
+        if let cameraWorld, simd_dot(normal, cameraWorld - points[0]) < 0 {
+            for t in stride(from: 0, to: indices.count, by: 3) {
+                indices.swapAt(t + 1, t + 2)
             }
+            normal = -normal
         }
-        // LiDAR scene mesh shares this plane; a small lift avoids occlusion / z-fight darkening.
-        if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh),
-           simd_length_squared(normal) > 1e-8 {
-            let lift = simd_normalize(normal) * FlattenFillMaterial.lidarSurfaceLiftMeters
-            lifted = points.map { $0 + lift }
-        }
+        // Display-only: same camera-facing clearance as the measured lines so fill
+        // edges stay aligned with them and clear the LiDAR mesh.
+        let clearance = host?.isMeshClearanceEnabled ?? false
+        let displayed = cameraWorld.map {
+            OverlaySceneMeshClearance.displayPoints(points, cameraWorld: $0, meshClearance: clearance)
+        } ?? points
 
-        descriptor.positions = MeshBuffers.Positions(Array(lifted.prefix(4)))
+        descriptor.positions = MeshBuffers.Positions(Array(displayed.prefix(4)))
         descriptor.primitives = .triangles(indices)
 
         do {
             let mesh = try MeshResource.generate(from: [descriptor])
             let material = FlattenFillMaterial.make()
             let entity = ModelEntity(mesh: mesh, materials: [material])
+            entity.components.set(OverlayMeasuredPolygonComponent(points: Array(points.prefix(4))))
             if #available(iOS 18.0, *) {
                 entity.components.set(GroundingShadowComponent(castsShadow: false))
             }

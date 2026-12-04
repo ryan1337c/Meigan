@@ -360,6 +360,25 @@ final class FlattenMeasurementMode: MeasurementModeBehavior {
         }
     }
 
+    func refreshFlattenFillDisplay(cameraWorld: SIMD3<Float>) {
+        refreshFlattenFill(in: host?.flattenFillPreviewContainer, cameraWorld: cameraWorld)
+        refreshFlattenFill(in: host?.committedFillContainer, cameraWorld: cameraWorld)
+    }
+
+    private func refreshFlattenFill(in container: Entity?, cameraWorld: SIMD3<Float>) {
+        guard let container else { return }
+        for child in container.children {
+            guard let model = child as? ModelEntity,
+                  let poly = model.components[OverlayMeasuredPolygonComponent.self],
+                  poly.points.count >= 3,
+                  let rebuilt = makeFlattenFillEntity(points: poly.points)
+            else { continue }
+            if let mesh = rebuilt.model?.mesh {
+                model.model?.mesh = mesh
+            }
+        }
+    }
+
     // MARK: - Scan lifecycle helpers
 
     private func cancelScan(message: String) {

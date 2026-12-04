@@ -34,7 +34,7 @@ extension ARSceneView.Coordinator {
     func startUpdateLoop() {
         guard let arView else { return }
         // Re-apply after `session.run`, which can restore LiDAR mesh lighting shadows.
-        ARSceneRenderPolicy.apply(to: arView)
+        ARSceneRenderPolicy.apply(to: arView, modeRaw: appliedMeasurementModeRaw)
 
         updateSubscription = arView.scene.subscribe(to: SceneEvents.Update.self) {
             [weak self] _ in
@@ -63,6 +63,7 @@ extension ARSceneView.Coordinator {
                 currentTransform.columns.3.y,
                 currentTransform.columns.3.z
             )
+            self.updateOverlaySceneMeshClearance(cameraWorld: currentPos)
 
             if let lastTransform = self.lastCameraTransform {
                 let lastPos = SIMD3<Float>(
@@ -136,7 +137,7 @@ extension ARSceneView.Coordinator {
             }
 
             if self.isFlattenScanSnapshotCaptureActive || self.isFlattenScanActive {
-                self.ringEntity?.isEnabled = false
+                self.hideReticleVisuals()
                 self.updatePlacementGuide(.none)
                 self.updatePinAutolockHaptics(pinWorld: nil)
                 self.latestPinAutolockWorld = nil
@@ -160,7 +161,7 @@ extension ARSceneView.Coordinator {
             let camUp = simd_normalize(SIMD3<Float>(ct.columns.1.x, ct.columns.1.y, ct.columns.1.z))
 
             if self.isIdentifyMode {
-                self.ringEntity?.isEnabled = false
+                self.hideReticleVisuals()
                 self.updatePlacementGuide(.none)
                 self.updatePinAutolockHaptics(pinWorld: nil)
                 self.latestPinAutolockWorld = nil
@@ -170,6 +171,12 @@ extension ARSceneView.Coordinator {
                     camWorld: camForLabel,
                     camUp: camUp
                 )
+                DispatchQueue.main.async { self.hasValidTarget = false }
+                return
+            }
+
+            if !self.reticleViewIsSettled(arView) {
+                self.hideReticleVisuals()
                 DispatchQueue.main.async { self.hasValidTarget = false }
                 return
             }
@@ -291,7 +298,6 @@ extension ARSceneView.Coordinator {
                     self.consecutiveHits += 1
                     guard self.consecutiveHits >= self.showThreshold else { return }
                 }
-                self.lastReticleDepthMeters = simd_distance(targetPos, camPos)
             }
 
             // Stable rotation: low-pass the normal before building basis (reduces visible spin on 3-arc ring).
@@ -341,64 +347,42 @@ extension ARSceneView.Coordinator {
             let tangentZ = simd_cross(tangentX, normal)
             let targetRot = simd_quatf(simd_float3x3(columns: (tangentX, normal, tangentZ)))
 
-            // Velocity-adaptive delta-time smoothing.
-            // Smoothing is cosmetic (ring visuals only). Placement, previews, and
-            // readouts use the raw raycast target so committed points land exactly
-            // on the detected surface instead of trailing the smoothed reticle.
-            let pos: SIMD3<Float>
-            let rot: simd_quatf
-
-            if let prevPos = self.smoothPosition, let prevRot = self.smoothRotation, self.lastUpdateTime > 0 {
-                let dt = Float(now - self.lastUpdateTime)
-                let clampedDt = min(max(dt, 0.001), 0.1)
-
-                let displacement = simd_distance(targetPos, prevPos)
-
-                // Speed of the *raw target* between frames. Using target-vs-smoothed distance here
-                // (the old approach) under-reports slow continuous pans and keeps the alpha pinned
-                // at its floor, so the ring trails ~12 frames behind the dot.
-                let rawTargetStep = self.lastRawTargetPos.map { simd_distance(targetPos, $0) } ?? 0
-                let instantSpeed = rawTargetStep / clampedDt
-                self.smoothedTargetSpeed = simd_mix(self.smoothedTargetSpeed, instantSpeed, 0.35)
-
-                if displacement > self.reticleSurfaceSnapDistanceMeters {
-                    pos = targetPos
-                    rot = targetRot
-                } else {
-                    let speed = max(self.smoothedTargetSpeed, displacement / clampedDt)
-                    let velocityFactor = min(speed / 0.5, 1.0)
-
-                    let adaptivePosAlpha: Float = 0.08 + velocityFactor * 0.42
-                    // Slower rotation blend at rest = less jitter; still responsive when moving fast.
-                    let adaptiveRotAlpha: Float = 0.035 + velocityFactor * 0.22
-
-                    let posT = 1.0 - pow(1.0 - adaptivePosAlpha, clampedDt * 60.0)
-                    let rotT = 1.0 - pow(1.0 - adaptiveRotAlpha, clampedDt * 60.0)
-
-                    pos = simd_mix(prevPos, targetPos, SIMD3<Float>(repeating: posT))
-                    rot = simd_slerp(prevRot, targetRot, rotT)
-                }
-            } else {
-                pos = targetPos
-                rot = targetRot
-            }
-            self.lastUpdateTime = now
-            self.lastRawTargetPos = targetPos
+            // Depth and tilt are smoothed; the ring stays on the live screen-center
+            // ray (pin autolock snaps to the pin). Placement uses this same pose so
+            // the preview, ring, and dot agree.
+            let pose = self.rayLockedReticlePose(
+                targetPos: targetPos,
+                targetRot: targetRot,
+                arView: arView,
+                screenCenter: center,
+                snapToWorldTarget: useCameraFacingNormal,
+                now: now
+            )
+            let pos = pose.pos
+            let rot = pose.rot
 
             self.smoothPosition = pos
             self.smoothRotation = rot
 
-            self.ringEntity?.position = pos
+            self.ringEntity?.position = OverlaySceneMeshClearance.displayPosition(
+                of: pos,
+                cameraWorld: camForLabel,
+                meshClearance: self.isMeshClearanceEnabled
+            )
             self.ringEntity?.orientation = rot
             self.ringEntity?.isEnabled = true
-            self.latestReticleWorldPosition = targetPos
+            self.latestReticleWorldPosition = pos
 
             self.currentMode.updateAfterReticle(
-                reticleWorld: targetPos,
+                reticleWorld: pos,
                 camWorld: camForLabel,
                 camUp: camUp
             )
 
+            // Mode code (Design selection / blocked preview) may have just hidden the ring.
+            let ringVisible = self.ringEntity?.isEnabled == true
+            self.publishReticleDot(ringWorld: pos, in: arView, visible: ringVisible)
+            // A valid aim still enables placing even if Design hid the ring (blocked / selected).
             DispatchQueue.main.async { self.hasValidTarget = true }
         }
     }

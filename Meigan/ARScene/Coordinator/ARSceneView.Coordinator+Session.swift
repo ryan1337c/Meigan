@@ -27,6 +27,8 @@ extension ARSceneView.Coordinator {
             overlay.delegate = nil
             overlay.session = nil
         }
+
+        teardownReticleDot()
     }
 
     /// Pauses capture and per-frame work while keeping the AR view alive (settings, paywall, etc.).
@@ -59,7 +61,7 @@ extension ARSceneView.Coordinator {
 
         let configuration = ARSceneView.makeWorldTrackingConfiguration()
         arView.session.run(configuration)
-        ARSceneRenderPolicy.apply(to: arView)
+        ARSceneRenderPolicy.apply(to: arView, modeRaw: appliedMeasurementModeRaw)
 
         if updateSubscription == nil {
             startUpdateLoop()
@@ -101,6 +103,9 @@ extension ARSceneView.Coordinator {
     func sessionInterruptionEnded(_ session: ARSession) {
         let configuration = ARSceneView.makeWorldTrackingConfiguration()
         session.run(configuration, options: [.resetTracking, .removeExistingAnchors])
+        if let arView {
+            ARSceneRenderPolicy.apply(to: arView, modeRaw: appliedMeasurementModeRaw)
+        }
 
         hideRing()
         clearAllMeasurements()
@@ -113,14 +118,7 @@ extension ARSceneView.Coordinator {
 
     /// Hide crosshair and clear smoothing so the next valid aim snaps cleanly (no freeze-then-jump).
     private func hideRingForSessionReset() {
-        ringEntity?.isEnabled = false
-        smoothPosition = nil
-        smoothRotation = nil
-        smoothNormal = nil
-        lastUpdateTime = 0
-        lastRawTargetPos = nil
-        smoothedTargetSpeed = 0
-        lastReticleDepthMeters = nil
+        hideReticleVisuals()
         latestReticleWorldPosition = nil
         latestReticleSurfaceNormal = nil
         consecutiveMisses = 0
@@ -128,8 +126,7 @@ extension ARSceneView.Coordinator {
         lastAutolockedPinWorld = nil
         latestPinAutolockWorld = nil
         onRingHiddenForDesign()
-        // Keep the SwiftUI dot in lockstep with the ring: whenever the ring is force-hidden,
-        // the dot (and the + button) must not claim a valid target.
+        // Keep the 2D dot and the + button in lockstep with the ring.
         DispatchQueue.main.async { self.hasValidTarget = false }
     }
 

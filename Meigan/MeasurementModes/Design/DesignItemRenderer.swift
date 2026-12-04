@@ -38,6 +38,8 @@ final class DesignItemRenderer {
         /// True while `edges[0]` shows a merged all-edges mesh instead of a unit-box edge.
         var usesMergedEdgeMesh: Bool = false
         var appliedFillShape: DesignShape? = nil
+        /// Local edge poses on the box (before any LiDAR display offset).
+        var edgeRestLocal: [Transform] = []
         let prohibitionIcon: Entity
 
         init(root: Entity, fill: ModelEntity, edges: [ModelEntity], prohibitionIcon: Entity) {
@@ -151,6 +153,7 @@ final class DesignItemRenderer {
         previewItem.root.position = volume.renderOrigin
         previewItem.root.orientation = volume.orientation
         previewItem.root.isEnabled = !isPreviewHidden
+        applyOverlayEdgeClearance(to: previewItem, cameraWorld: cameraWorld)
 
         switch fitResult {
         case .valid:
@@ -282,7 +285,8 @@ final class DesignItemRenderer {
                 let labelPos = ARSceneView.Coordinator.measurementLabelWorldPosition(
                     segmentFrom: seg.start,
                     segmentTo: seg.end,
-                    cameraWorld: cameraWorld
+                    cameraWorld: cameraWorld,
+                    meshClearance: true
                 )
                 labelRoot.setPosition(labelPos, relativeTo: nil)
                 let s = ARSceneView.Coordinator.measurementLabelUniformScaleForFixedScreenSize(
@@ -301,6 +305,7 @@ final class DesignItemRenderer {
                     relativeTo: nil
                 )
             }
+            applyOverlayEdgeClearance(to: entry.visual, cameraWorld: cameraWorld)
         }
     }
 

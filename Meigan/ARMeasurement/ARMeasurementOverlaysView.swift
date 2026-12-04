@@ -121,13 +121,8 @@ struct OverlaysView: View {
     var body: some View {
         ZStack {
             if !isCoachingActive {
-                if selectedFeature != .identify,
-                   !(selectedFeature == .design && isDesignPlacementBlocked),
-                   hasValidTarget, !trackingGuideActive, !isFlattenScanActive {
-                    Circle()
-                        .fill(Color.white)
-                        .frame(width: 6, height: 6)
-                }
+                // The 6 pt center dot is a UIKit overlay on the AR view, projected
+                // from the 3D ring so the two cannot drift apart.
 
                 VStack(spacing: 0) {
                     // Top controls

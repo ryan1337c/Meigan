@@ -92,6 +92,7 @@ struct ARSceneView: UIViewRepresentable {
 
         var ringAnchor: AnchorEntity?
         var ringEntity: ModelEntity?
+        var reticleDot: ReticleCenterDotController?
 
         /// Last reticle position and surface normal for placing marks / Design Items (world space).
         var latestReticleWorldPosition: SIMD3<Float>?
@@ -190,6 +191,8 @@ struct ARSceneView: UIViewRepresentable {
         /// Camera→target distance from the last real hit. During the miss-hold debounce window the
         /// ring is re-projected along the current center ray at this depth so it stays under the dot.
         var lastReticleDepthMeters: Float?
+        /// Previous frame's unsmoothed depth, for velocity-adaptive depth filtering.
+        var lastRawReticleDepthMeters: Float?
 
         /// Debounce validity: hide after N consecutive bad frames; show after N consecutive good frames (when hidden).
         var consecutiveMisses = 0
@@ -458,41 +461,4 @@ struct ARSceneView: UIViewRepresentable {
     static func dismantleUIView(_ uiView: ARView, coordinator: Coordinator) {
         coordinator.teardownSession()
     }
-}
-
-#Preview {
-    ARSceneView(
-        isSessionPaused: false,
-        isCoachingActive: .constant(false),
-        isRelocalizing: .constant(false),
-        hasValidTarget: .constant(false),
-        measurementReadout: .constant("—"),
-        markCount: .constant(0),
-        flattenSegmentCount: .constant(0),
-        measurementModeRaw: .constant(ARFooterFeature.ruler.rawValue),
-        measurementUnitRaw: .constant(MeasurementUnit.metric.rawValue),
-        placeMarkToken: .constant(0),
-        clearMarksToken: .constant(0),
-        screenshotToken: .constant(0),
-        screenshotPreviewImage: .constant(nil),
-        flattenScanToken: .constant(0),
-        flattenScanPreviewImage: .constant(nil),
-        flattenScanResultImage: .constant(nil),
-        flattenShapeFindings: .constant([]),
-        flattenDetectionPreviewImage: .constant(nil),
-        isFlattenScanActive: .constant(false),
-        flattenScanCornersReady: .constant(false),
-        hapticFeedbackEnabled: .constant(true),
-        placementWarningMessage: .constant(""),
-        placementWarningToken: .constant(0),
-        placementBannerKind: .constant(.alert),
-        flattenRelocationActive: .constant(false),
-        flattenFooterHeight: .constant(0),
-        trackingGuideShowThreshold: 6,
-        activeTrackingReason: .constant(nil),
-        trackingGuideMessage: .constant(""),
-        trackingGuideKind: .constant(.instruction),
-        identifyDetections: .constant([]),
-        designInput: DesignSceneInput(), designSceneStatus: .constant(DesignSceneStatus())
-    )
 }

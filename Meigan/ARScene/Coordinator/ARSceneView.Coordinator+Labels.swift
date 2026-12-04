@@ -314,14 +314,17 @@ extension ARSceneView.Coordinator {
     static func measurementLabelWorldPosition(
         segmentFrom a: SIMD3<Float>,
         segmentTo b: SIMD3<Float>,
-        cameraWorld: SIMD3<Float>? = nil
+        cameraWorld: SIMD3<Float>? = nil,
+        meshClearance: Bool = false
     ) -> SIMD3<Float> {
         let mid = (a + b) * 0.5
         guard let cam = cameraWorld else { return mid }
-        let toCam = cam - mid
-        let len = simd_length(toCam)
-        guard len > 1e-5 else { return mid }
-        return mid + (toCam / len) * MeasurementLabelStyle.labelTowardCameraBiasMeters
+        return OverlaySceneMeshClearance.displayPosition(
+            of: mid,
+            cameraWorld: cam,
+            meshClearance: meshClearance,
+            extraMeters: MeasurementLabelStyle.labelTowardCameraBiasMeters
+        )
     }
 
     /// Rotates +Y to align with `direction` (unit vector).

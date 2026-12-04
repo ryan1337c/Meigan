@@ -123,7 +123,7 @@ extension ARSceneView.Coordinator {
 
     /// Preview still: committed teal fill + dashed edge lines only (no labels, markers, ring, draft UI).
     func applyFlattenScanPreviewSnapshotVisibility() {
-        ringEntity?.isEnabled = false
+        hideReticleVisuals()
         hasValidTarget = false
         committedSegmentLabelsContainer?.isEnabled = false
         draftPreviewLabelRoot?.isEnabled = false
@@ -137,7 +137,7 @@ extension ARSceneView.Coordinator {
 
     /// Final warp / export: camera-only (no measurement overlays).
     func applyFlattenScanRawSnapshotVisibility() {
-        ringEntity?.isEnabled = false
+        hideReticleVisuals()
         hasValidTarget = false
         committedLinesContainer?.isEnabled = false
         committedFillContainer?.isEnabled = false

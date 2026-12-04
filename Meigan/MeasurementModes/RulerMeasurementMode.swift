@@ -47,7 +47,17 @@ final class RulerMeasurementMode: MeasurementModeBehavior {
         guard let host else { return nil }
         let onSeg = hoverPick.map { $0.screenDist <= threshold } ?? false
         if onSeg, let hi = hoverPick?.index {
-            host.lineMidHoverDotEntity?.position = host.committedSegments[hi].midpoint
+            let mid = host.committedSegments[hi].midpoint
+            if let dot = host.lineMidHoverDotEntity, let cam = host.arView?.cameraTransform.translation {
+                OverlaySceneMeshClearance.applyPoint(
+                    measured: mid,
+                    to: dot,
+                    cameraWorld: cam,
+                    meshClearance: host.isMeshClearanceEnabled
+                )
+            } else {
+                host.lineMidHoverDotEntity?.position = mid
+            }
             host.lineMidHoverDotEntity?.isEnabled = true
             return hi
         } else {

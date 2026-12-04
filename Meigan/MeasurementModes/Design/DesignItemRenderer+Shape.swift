@@ -49,6 +49,7 @@ extension DesignItemRenderer {
         edge.isEnabled = true
         visual.usesMergedEdgeMesh = true
         visual.activeEdgeCount = 1
+        visual.edgeRestLocal = [.identity]
         for idx in 1..<visual.edges.count {
             visual.edges[idx].isEnabled = false
         }
@@ -102,6 +103,8 @@ extension DesignItemRenderer {
         }
 
         var activeCount = 0
+        var rest: [Transform] = []
+        rest.reserveCapacity(segments.count)
         for segment in segments {
             let a = segment.start
             let b = segment.end
@@ -115,8 +118,10 @@ extension DesignItemRenderer {
             edge.orientation = ARSceneView.Coordinator.quatAligningPositiveY(to: delta / len)
             edge.scale = SIMD3<Float>(thickness, len + thickness, thickness)
             edge.isEnabled = true
+            rest.append(edge.transform)
         }
 
+        visual.edgeRestLocal = rest
         visual.activeEdgeCount = activeCount
         if activeCount < visual.edges.count {
             for idx in activeCount..<visual.edges.count {

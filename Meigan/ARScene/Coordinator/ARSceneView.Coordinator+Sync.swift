@@ -14,7 +14,8 @@ extension ARSceneView.Coordinator {
     // MARK: - Measurements (committed segments, draft preview, 3D label)
 
     func setupMeasurementEntities(in arView: ARView) {
-        ARSceneRenderPolicy.apply(to: arView)
+        OverlayMeasuredPolygonComponent.registerComponent()
+        ARSceneRenderPolicy.apply(to: arView, modeRaw: appliedMeasurementModeRaw)
 
         let anchor = AnchorEntity(world: .zero)
         arView.scene.addAnchor(anchor)
@@ -146,7 +147,12 @@ extension ARSceneView.Coordinator {
     func syncMeasurementModeFromSwiftUI(_ raw: String) {
         guard raw != lastSyncedMeasurementModeRaw else { return }
         lastSyncedMeasurementModeRaw = raw
+        if let arView {
+            ARSceneRenderPolicy.apply(to: arView, modeRaw: raw)
+        }
         clearAllMeasurements()
+        hideReticleVisuals()
+        DispatchQueue.main.async { self.hasValidTarget = false }
     }
 
     func syncFlattenFooterHeightFromSwiftUI(_ height: CGFloat) {

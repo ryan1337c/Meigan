@@ -115,16 +115,26 @@ extension ARSceneView.Coordinator {
         var mat = UnlitMaterial()
         mat.color = .init(tint: .white.withAlphaComponent(1.0))
         let materials: [RealityKit.Material] = [mat]
+        let cam = arView?.cameraTransform.translation
         for seg in committedSegments {
             let delta = seg.end - seg.start
             let len = simd_length(delta)
             guard len > 1e-5 else { continue }
-            let dir = delta / len
-            let center = seg.start + dir * (len * 0.5)
             let beam = ModelEntity(mesh: mesh, materials: materials)
-            beam.position = center
-            beam.orientation = Self.quatAligningPositiveY(to: dir)
             beam.scale = SIMD3<Float>(1, len, 1)
+            if let cam {
+                OverlaySceneMeshClearance.applySegment(
+                    start: seg.start,
+                    end: seg.end,
+                    to: beam,
+                    cameraWorld: cam,
+                    meshClearance: isMeshClearanceEnabled
+                )
+            } else {
+                let dir = delta / len
+                beam.position = seg.start + dir * (len * 0.5)
+                beam.orientation = Self.quatAligningPositiveY(to: dir)
+            }
             container.addChild(beam)
         }
     }
@@ -149,9 +159,19 @@ extension ARSceneView.Coordinator {
         var mat = UnlitMaterial()
         mat.color = .init(tint: .white)
         let materials: [RealityKit.Material] = [mat]
+        let cam = arView?.cameraTransform.translation
         for pos in deduped {
             let e = ModelEntity(mesh: mesh, materials: materials)
-            e.position = pos
+            if let cam {
+                OverlaySceneMeshClearance.applyPoint(
+                    measured: pos,
+                    to: e,
+                    cameraWorld: cam,
+                    meshClearance: isMeshClearanceEnabled
+                )
+            } else {
+                e.position = pos
+            }
             container.addChild(e)
         }
         container.isEnabled = true
@@ -191,7 +211,20 @@ extension ARSceneView.Coordinator {
         var mat = UnlitMaterial()
         mat.color = .init(tint: .white.withAlphaComponent(0.95))
         let materials: [RealityKit.Material] = [mat]
-        let orientation = Self.quatAligningPositiveY(to: dir)
+        let cam = arView?.cameraTransform.translation
+        let clearance = isMeshClearanceEnabled
+        let displayStart = cam.map {
+            OverlaySceneMeshClearance.displayPosition(of: a, cameraWorld: $0, meshClearance: clearance)
+        } ?? a
+        let displayEnd = cam.map {
+            OverlaySceneMeshClearance.displayPosition(of: a + dir * len, cameraWorld: $0, meshClearance: clearance)
+        } ?? (a + dir * len)
+        let displayDelta = displayEnd - displayStart
+        let displayLen = simd_length(displayDelta)
+        guard displayLen > 1e-5 else { return }
+        let displayDir = displayDelta / displayLen
+        let orientation = Self.quatAligningPositiveY(to: displayDir)
+        let lengthScale = displayLen / len
         let dashLen: Float = 0.017
         let gapLen: Float = 0.012
         var t: Float = 0
@@ -199,11 +232,12 @@ extension ARSceneView.Coordinator {
             let remaining = len - t
             let segLen = min(dashLen, remaining)
             if segLen < 0.0005 { break }
-            let center = a + dir * (t + segLen * 0.5)
+            let displaySegLen = segLen * lengthScale
+            let center = displayStart + displayDir * ((t + segLen * 0.5) * lengthScale)
             let dash = ModelEntity(mesh: mesh, materials: materials)
             dash.position = center
             dash.orientation = orientation
-            dash.scale = SIMD3<Float>(1, segLen, 1)
+            dash.scale = SIMD3<Float>(1, displaySegLen, 1)
             container.addChild(dash)
             t += segLen + gapLen
         }
@@ -240,7 +274,12 @@ extension ARSceneView.Coordinator {
         rebuildDottedLine(from: a, direction: dir, length: len, in: lineContainer)
         lineContainer.isEnabled = true
 
-        let labelPos = Self.measurementLabelWorldPosition(segmentFrom: a, segmentTo: b, cameraWorld: camWorld)
+        let labelPos = Self.measurementLabelWorldPosition(
+            segmentFrom: a,
+            segmentTo: b,
+            cameraWorld: camWorld,
+            meshClearance: isMeshClearanceEnabled
+        )
         let s = Self.measurementLabelUniformScaleForFixedScreenSize(
             cameraWorld: camWorld,
             labelWorldPosition: labelPos
