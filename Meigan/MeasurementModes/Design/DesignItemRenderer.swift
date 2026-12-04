@@ -35,6 +35,8 @@ final class DesignItemRenderer {
         var edges: [ModelEntity]
         var activeEdgeCount: Int
         var usesCustomFillMesh: Bool = false
+        /// True while `edges[0]` shows a merged all-edges mesh instead of a unit-box edge.
+        var usesMergedEdgeMesh: Bool = false
         var appliedFillShape: DesignShape? = nil
         let prohibitionIcon: Entity
 
@@ -54,6 +56,7 @@ final class DesignItemRenderer {
     }
 
     let unitBoxMesh: MeshResource
+    let mergedEdgeMeshes = DesignMergedEdgeMeshCache()
     private let prohibitionMesh: MeshResource?
     let normalFillMaterial: UnlitMaterial
     let normalEdgeMaterial: UnlitMaterial

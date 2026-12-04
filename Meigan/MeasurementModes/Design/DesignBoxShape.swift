@@ -13,6 +13,7 @@ nonisolated struct DesignBoxShape: DesignShapeDefinition, Equatable, Hashable, S
     let dimensions: DesignDimensions
 
     var kind: DesignShapeKind { .box }
+    var collidesAsOrientedBox: Bool { true }
 
     var parameterSchema: [DesignShapeParameterDescriptor] {
         [

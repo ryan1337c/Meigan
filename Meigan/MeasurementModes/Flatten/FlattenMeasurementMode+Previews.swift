@@ -7,6 +7,7 @@
 //
 
 import OSLog
+import ARKit
 import RealityKit
 import simd
 import UIKit
@@ -208,22 +209,34 @@ extension FlattenMeasurementMode {
             indices = [0, 1, 2, 0, 2, 3]
         }
 
+        var lifted = points
+        var normal = simd_cross(points[1] - points[0], points[2] - points[0])
         if let cameraWorld = host?.arView?.cameraTransform.translation {
-            let normal = simd_cross(points[1] - points[0], points[2] - points[0])
             if simd_dot(normal, cameraWorld - points[0]) < 0 {
                 for t in stride(from: 0, to: indices.count, by: 3) {
                     indices.swapAt(t + 1, t + 2)
                 }
+                normal = -normal
             }
         }
+        // LiDAR scene mesh shares this plane; a small lift avoids occlusion / z-fight darkening.
+        if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh),
+           simd_length_squared(normal) > 1e-8 {
+            let lift = simd_normalize(normal) * FlattenFillMaterial.lidarSurfaceLiftMeters
+            lifted = points.map { $0 + lift }
+        }
 
-        descriptor.positions = MeshBuffers.Positions(Array(points.prefix(4)))
+        descriptor.positions = MeshBuffers.Positions(Array(lifted.prefix(4)))
         descriptor.primitives = .triangles(indices)
 
         do {
             let mesh = try MeshResource.generate(from: [descriptor])
             let material = FlattenFillMaterial.make()
-            return ModelEntity(mesh: mesh, materials: [material])
+            let entity = ModelEntity(mesh: mesh, materials: [material])
+            if #available(iOS 18.0, *) {
+                entity.components.set(GroundingShadowComponent(castsShadow: false))
+            }
+            return entity
         } catch {
             arPlacementLog.warning("makeFlattenFillEntity: mesh generation failed: \(error.localizedDescription, privacy: .public)")
             return nil

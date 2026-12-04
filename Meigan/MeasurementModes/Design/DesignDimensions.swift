@@ -71,6 +71,15 @@ nonisolated enum DesignAxisState: Equatable, Sendable {
 nonisolated struct DesignDimensions: Equatable, Hashable, Sendable {
     static let minMeters: Double = 0.01
     static let maxMeters: Double = 10.0
+    static let defaultWidthMeters: Double = 0.25
+    static let defaultDepthMeters: Double = 0.25
+    static let defaultHeightMeters: Double = 0.25
+    /// Starting box size in the catalog and a new Design session (0.25 m per axis).
+    static let defaultDimensions = DesignDimensions(
+        widthMeters: defaultWidthMeters,
+        depthMeters: defaultDepthMeters,
+        heightMeters: defaultHeightMeters
+    )!
 
     let widthMeters: Double
     let depthMeters: Double
@@ -199,6 +208,15 @@ nonisolated struct DesignDimensionDraft: Equatable, Sendable {
         self.shapeKind = shapeKind
         self.unit = unit
         self.texts = [:]
+    }
+
+    /// Draft filled from the catalog default for `shapeKind`, formatted in `unit`.
+    static func populatedWithCatalogDefaults(
+        shapeKind: DesignShapeKind,
+        unit: DesignInputUnit,
+        locale: Locale = .current
+    ) -> DesignDimensionDraft {
+        populated(from: DesignShapeCatalog.entry(for: shapeKind).defaultShape, unit: unit, locale: locale)
     }
 
     init(

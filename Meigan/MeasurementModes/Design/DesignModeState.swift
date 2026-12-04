@@ -23,6 +23,8 @@ nonisolated struct DesignSceneStatus: Equatable, Sendable {
     /// True while the selected item's live rotated pose collides (it reverts on release).
     var rotationBlocked: Bool = false
     var dismissKeypadToken: Int = 0
+    /// LiDAR room-sweep prompt; placement stays enabled while this is true.
+    var showsLidarSweepBanner: Bool = false
 
     var isAtLimit: Bool {
         placedItemCount >= DesignSession.defaultMaxCount
@@ -44,6 +46,8 @@ nonisolated struct DesignSceneInput: Equatable, Sendable {
     var deleteSelectedToken: Int = 0
     /// Latest Pitch / Yaw / Roll change from the panel; applied once per `token`.
     var rotationEdit: DesignRotationEdit? = nil
+    /// Bumped when the user dismisses the LiDAR room-sweep banner.
+    var dismissLidarSweepToken: Int = 0
 }
 
 nonisolated struct DesignModeState: Equatable, Sendable {
@@ -67,13 +71,18 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     private(set) var activeEditItemID: UUID? = nil
     /// Incremented when the user taps the glass Delete button for the selected item.
     var deleteSelectedToken: Int = 0
+    /// Incremented when the user dismisses the LiDAR room-sweep banner.
+    var dismissLidarSweepToken: Int = 0
     private var stashedNewItemDraft: DesignDimensionDraft? = nil
     private var stashedDraftsByKind: [DesignShapeKind: DesignDimensionDraft] = [:]
     private var lastHandledDismissKeypadToken: Int = 0
     private var hasSeededInitialUnit: Bool
 
     init(initialUnit: DesignInputUnit = .centimeters, isSeeded: Bool = false) {
-        self.draft = DesignDimensionDraft(unit: initialUnit, shapeKind: .box)
+        self.draft = DesignDimensionDraft.populatedWithCatalogDefaults(
+            shapeKind: .box,
+            unit: initialUnit
+        )
         self.hasSeededInitialUnit = isSeeded
     }
 
@@ -97,10 +106,13 @@ nonisolated struct DesignModeState: Equatable, Sendable {
 
     /// Seeds the panel's starting unit once from Settings (`cm` for Metric, `in` for Imperial).
     /// Subsequent calls are ignored so later Settings changes do not overwrite the Design panel.
-    mutating func seedInitialUnitIfNeeded(from measurementUnit: MeasurementUnit) {
+    mutating func seedInitialUnitIfNeeded(from measurementUnit: MeasurementUnit, locale: Locale = .current) {
         guard !hasSeededInitialUnit else { return }
         hasSeededInitialUnit = true
-        draft.unit = DesignInputUnit.defaultUnit(for: measurementUnit)
+        let newUnit = DesignInputUnit.defaultUnit(for: measurementUnit)
+        if draft.unit != newUnit {
+            draft.switchUnit(to: newUnit, locale: locale)
+        }
     }
 
     func validatedShape(locale: Locale = .current) -> DesignShape? {
@@ -122,7 +134,8 @@ nonisolated struct DesignModeState: Equatable, Sendable {
             isKeypadOpen: isKeypadOpen,
             editingItemID: activeEditItemID,
             deleteSelectedToken: deleteSelectedToken,
-            rotationEdit: rotation.lastEdit
+            rotationEdit: rotation.lastEdit,
+            dismissLidarSweepToken: dismissLidarSweepToken
         )
     }
 
@@ -143,11 +156,12 @@ nonisolated struct DesignModeState: Equatable, Sendable {
                 restored.switchUnit(to: currentUnit, locale: locale)
             }
             draft = restored
-        } else if newKind == .box {
-            draft = DesignDimensionDraft(unit: currentUnit, shapeKind: .box)
         } else {
-            let defaultShape = DesignShapeCatalog.entry(for: newKind).defaultShape
-            draft = DesignDimensionDraft.populated(from: defaultShape, unit: currentUnit, locale: locale)
+            draft = DesignDimensionDraft.populatedWithCatalogDefaults(
+                shapeKind: newKind,
+                unit: currentUnit,
+                locale: locale
+            )
         }
 
         ensureSelectedAxisInSchema()

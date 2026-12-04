@@ -103,6 +103,9 @@ nonisolated protocol DesignShapeDefinition: Sendable {
     var snapFeatures: DesignSnapFeatures { get }
     /// True when the extruded side wall is curved (e.g. cylinder), so split previews omit vertical seam lines.
     var hasCurvedWall: Bool { get }
+    /// True when `collisionVolume(at:)` is always a single `.orientedBox`, so overlap checks
+    /// can use the exact 15-axis OBB test.
+    var collidesAsOrientedBox: Bool { get }
 
     func parameterValue(for id: DesignShapeParameterID) -> Double?
     func updatingParameter(id: DesignShapeParameterID, value: Double) -> DesignShape?
@@ -116,6 +119,7 @@ nonisolated protocol DesignShapeDefinition: Sendable {
 
 nonisolated extension DesignShapeDefinition {
     var hasCurvedWall: Bool { false }
+    var collidesAsOrientedBox: Bool { false }
 
     /// World-space bounding-box center (the rotation pivot) for this shape at `pose`.
     func worldCenter(at pose: DesignItemPose) -> SIMD3<Float> {
@@ -166,6 +170,7 @@ nonisolated enum DesignShape: Equatable, Hashable, Sendable {
     var localSupportPoints: [SIMD3<Float>] { definition.localSupportPoints }
     var snapFeatures: DesignSnapFeatures { definition.snapFeatures }
     var hasCurvedWall: Bool { definition.hasCurvedWall }
+    var collidesAsOrientedBox: Bool { definition.collidesAsOrientedBox }
 
     func parameterValue(for id: DesignShapeParameterID) -> Double? {
         definition.parameterValue(for: id)

@@ -11,6 +11,11 @@ import RealityKit
 import UIKit
 
 enum FlattenFillMaterial {
+    /// On LiDAR, lift the fill this far along the camera-facing normal so it is not
+    /// z-fighting with or occluded by the scene-reconstruction mesh (which sits on
+    /// the same plane as the four corners). Non-LiDAR has no such mesh, so no lift.
+    static let lidarSurfaceLiftMeters: Float = 0.015
+
     /// iOS 17+ RealityKit can ignore `material.blending = .transparent(opacity:)` when the tint
     /// color is fully opaque; encode alpha directly on the tint so the fill is always translucent.
     static func make() -> UnlitMaterial {

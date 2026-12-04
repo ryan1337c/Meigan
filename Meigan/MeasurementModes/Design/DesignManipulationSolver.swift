@@ -140,7 +140,12 @@ nonisolated enum DesignManipulationSolver {
             )
         }
 
-        let tangents = candidateSlideTangents(walls: walls, otherItems: otherItems)
+        let contactCenter = DesignPlacementVolume(
+            basePosition: contactPos,
+            orientation: startItem.orientation,
+            shape: startItem.shape
+        ).center
+        let tangents = candidateSlideTangents(walls: walls, otherItems: otherItems, contactCenter: contactCenter)
         var bestPos = contactPos
         var bestDistSq = simd_distance_squared(contactPos, flatTarget)
 
@@ -241,12 +246,13 @@ nonisolated enum DesignManipulationSolver {
             let t = Float(step) / Float(steps)
             let candidatePos = start + (target - start) * t
             let vol = DesignPlacementVolume(basePosition: candidatePos, orientation: orientation, shape: shape)
-            if isRoughlyValid(vol), isFullyValid(vol) {
+            let roughlyValid = isRoughlyValid(vol)
+            if roughlyValid, isFullyValid(vol) {
                 lastValid = candidatePos
                 continue
             }
 
-            let cheapContact = isRoughlyValid(vol)
+            let cheapContact = roughlyValid
                 ? candidatePos
                 : binarySearchFurthestValid(
                     from: lastValid,
@@ -299,31 +305,52 @@ nonisolated enum DesignManipulationSolver {
         return best
     }
 
+    /// Slide directions to try after contact: wall tangents, each flat obstacle's X/Z axes, the
+    /// contact tangent around each upright round obstacle (its axes are arbitrary), and world X/Z.
+    /// Exact repeats (or reversals) are dropped, since they slide to the same target.
     private static func candidateSlideTangents(
         walls: [DesignWallPlane],
-        otherItems: [DesignItem]
+        otherItems: [DesignItem],
+        contactCenter: SIMD3<Float>
     ) -> [SIMD3<Float>] {
         var tangents: [SIMD3<Float>] = []
         tangents.reserveCapacity(walls.count + otherItems.count * 2 + 2)
+        func append(_ tangent: SIMD3<Float>) {
+            guard !tangents.contains(where: { $0 == tangent || $0 == -tangent }) else { return }
+            tangents.append(tangent)
+        }
 
         for wall in walls {
-            let tx = -wall.normal.z
-            let tz = wall.normal.x
-            let len = hypotf(tx, tz)
-            if len > 1e-5 {
-                tangents.append(SIMD3<Float>(tx / len, 0, tz / len))
+            if let tangent = horizontalTangent(perpendicularTo: SIMD2<Float>(wall.normal.x, wall.normal.z)) {
+                append(tangent)
             }
         }
 
         for other in otherItems {
             let vol = DesignPlacementVolume(item: other)
-            tangents.append(vol.axisX)
-            tangents.append(vol.axisZ)
+            if other.shape.hasCurvedWall, vol.isUpright {
+                let away = SIMD2<Float>(contactCenter.x - vol.center.x, contactCenter.z - vol.center.z)
+                if let tangent = horizontalTangent(perpendicularTo: away) {
+                    append(tangent)
+                }
+            } else {
+                append(vol.axisX)
+                append(vol.axisZ)
+            }
         }
 
         // World X/Z fallback for LiDAR mesh obstacles without an explicit wall plane normal.
-        tangents.append(SIMD3<Float>(1, 0, 0))
-        tangents.append(SIMD3<Float>(0, 0, 1))
+        append(SIMD3<Float>(1, 0, 0))
+        append(SIMD3<Float>(0, 0, 1))
         return tangents
+    }
+
+    /// Unit horizontal direction perpendicular to the XZ vector `normal`, or `nil` if degenerate.
+    private static func horizontalTangent(perpendicularTo normal: SIMD2<Float>) -> SIMD3<Float>? {
+        let tx = -normal.y
+        let tz = normal.x
+        let len = hypotf(tx, tz)
+        guard len > 1e-5 else { return nil }
+        return SIMD3<Float>(tx / len, 0, tz / len)
     }
 }

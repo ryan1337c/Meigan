@@ -59,6 +59,7 @@ extension ARSceneView.Coordinator {
 
         let configuration = ARSceneView.makeWorldTrackingConfiguration()
         arView.session.run(configuration)
+        ARSceneRenderPolicy.apply(to: arView)
 
         if updateSubscription == nil {
             startUpdateLoop()
@@ -103,6 +104,7 @@ extension ARSceneView.Coordinator {
 
         hideRing()
         clearAllMeasurements()
+        resetLidarSweepGuide()
 
         DispatchQueue.main.async {
             self.isRelocalizing = false

@@ -108,8 +108,10 @@ enum DesignManipulationRaycaster {
         let samples = [footprint.centroid] + footprint.vertices
         guard !samples.isEmpty else { return [] }
 
-        // Start well above the current base so a bed or table top can be found when
-        // climbing from the floor. Ignore hits far above the item (ceilings).
+        // Rays start high enough to find a bed or table top when climbing, but take the first
+        // upward-facing surface no higher than `maxClimb` above the current support. Ceilings,
+        // undersides, and side walls above or between are skipped, so a drop off a support
+        // finds the floor even when the origin is above a ceiling.
         let originOffset: Float = 2.0
         let maxClimb: Float = 1.5
         let rayLength: Float = 14
@@ -121,13 +123,13 @@ enum DesignManipulationRaycaster {
                 origin: origin,
                 direction: SIMD3<Float>(0, -1, 0),
                 length: rayLength,
-                query: .nearest,
+                query: .all,
                 mask: .sceneUnderstanding
             )
-            guard let hit = hits.first, DesignItem.isHorizontalUpwardSurface(normal: hit.normal) else {
-                continue
-            }
-            if hit.position.y > probeY + maxClimb { continue }
+            let firstSupport = hits
+                .filter { $0.position.y <= probeY + maxClimb && DesignItem.isHorizontalUpwardSurface(normal: $0.normal) }
+                .max { $0.position.y < $1.position.y }
+            guard let hit = firstSupport else { continue }
             let hitXZ = SIMD2<Float>(hit.position.x, hit.position.z)
             if DesignSurfaceSnapper.matchingHeightY(hitY: hit.position.y, atXZ: hitXZ, planes: planes) != nil {
                 continue

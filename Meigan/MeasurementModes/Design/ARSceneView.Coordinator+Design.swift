@@ -25,7 +25,9 @@ final class DesignCoordinatorState {
     var appliedShape: DesignShape?
     var isKeypadOpen = false
     var lastProcessedDeleteToken = 0
+    var lastProcessedDismissLidarSweepToken = 0
     var dismissKeypadToken = 0
+    var lidarSweepGuide = LidarSweepGuide()
     var editDimensionsBlocked = false
     var lastPreviewYaw: Float = 0
     var fitHysteresis = DesignFitHysteresis()
@@ -72,6 +74,13 @@ extension ARSceneView.Coordinator {
             state.lastProcessedDeleteToken = input.deleteSelectedToken
             deleteSelectedDesignItem()
             return
+        }
+
+        if input.dismissLidarSweepToken != state.lastProcessedDismissLidarSweepToken {
+            state.lastProcessedDismissLidarSweepToken = input.dismissLidarSweepToken
+            if input.dismissLidarSweepToken > 0 {
+                state.lidarSweepGuide.dismiss()
+            }
         }
 
         if let edit = input.rotationEdit, edit.token != state.lastProcessedRotationEditToken {
@@ -266,7 +275,8 @@ extension ARSceneView.Coordinator {
             selectedItemRotation: selectedItem.map { DesignRotationDegrees(DesignOrientation.euler(of: $0.orientation)) },
             editDimensionsBlocked: state.editDimensionsBlocked,
             rotationBlocked: state.rotationController?.isShowingBlocked ?? false,
-            dismissKeypadToken: state.dismissKeypadToken
+            dismissKeypadToken: state.dismissKeypadToken,
+            showsLidarSweepBanner: state.lidarSweepGuide.shouldShow
         )
         guard next != state.lastPublishedStatus else { return }
         state.lastPublishedStatus = next

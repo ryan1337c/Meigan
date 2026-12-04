@@ -21,13 +21,38 @@ extension DesignItemRenderer {
     ) {
         let bounds = shape.localBounds
         applyFillMesh(for: shape, bounds: bounds, to: visual)
-        applyEdgeSegments(
-            shape.localEdgeSegments,
-            thickness: DesignEdgeStyle.thickness(for: shape, multiplier: edgeMultiplier),
-            edgeMaterial: edgeMaterial,
-            to: visual
-        )
+        let thickness = DesignEdgeStyle.thickness(for: shape, multiplier: edgeMultiplier)
+        if !(shape.hasCurvedWall && applyMergedEdges(for: shape, thickness: thickness, edgeMaterial: edgeMaterial, to: visual)) {
+            applyEdgeSegments(shape.localEdgeSegments, thickness: thickness, edgeMaterial: edgeMaterial, to: visual)
+        }
         applyProhibitionIconLayout(bounds: bounds, to: visual)
+    }
+
+    /// Shows every edge of a curved shape through one merged mesh on `edges[0]`.
+    /// Returns `false` if the mesh could not be built, so the caller falls back to pooled edges.
+    private func applyMergedEdges(
+        for shape: DesignShape,
+        thickness: Float,
+        edgeMaterial: UnlitMaterial,
+        to visual: RenderedItem
+    ) -> Bool {
+        guard let mesh = mergedEdgeMeshes.mesh(for: shape, thickness: thickness) else { return false }
+        if visual.edges.isEmpty {
+            let edge = ModelEntity(mesh: mesh, materials: [edgeMaterial])
+            visual.root.addChild(edge)
+            visual.edges.append(edge)
+        }
+        let edge = visual.edges[0]
+        edge.model?.mesh = mesh
+        edge.model?.materials = [edgeMaterial]
+        edge.transform = .identity
+        edge.isEnabled = true
+        visual.usesMergedEdgeMesh = true
+        visual.activeEdgeCount = 1
+        for idx in 1..<visual.edges.count {
+            visual.edges[idx].isEnabled = false
+        }
+        return true
     }
 
     private func applyFillMesh(
@@ -35,6 +60,10 @@ extension DesignItemRenderer {
         bounds: DesignLocalBounds,
         to visual: RenderedItem
     ) {
+        // A custom mesh already built for this exact shape needs no work (and no descriptor).
+        if visual.usesCustomFillMesh, visual.appliedFillShape == shape {
+            return
+        }
         switch shape.meshDescriptor {
         case .unitBox:
             if visual.usesCustomFillMesh {
@@ -46,9 +75,6 @@ extension DesignItemRenderer {
             visual.fill.scale = bounds.extents
 
         case .indexedTriangles(let positions, let indices):
-            if visual.usesCustomFillMesh, visual.appliedFillShape == shape {
-                return
-            }
             if let mesh = Self.generateTriangleMesh(positions: positions, indices: indices) {
                 visual.fill.model?.mesh = mesh
                 visual.usesCustomFillMesh = true
@@ -65,6 +91,10 @@ extension DesignItemRenderer {
         edgeMaterial: UnlitMaterial,
         to visual: RenderedItem
     ) {
+        if visual.usesMergedEdgeMesh, let first = visual.edges.first {
+            first.model?.mesh = unitBoxMesh
+            visual.usesMergedEdgeMesh = false
+        }
         while visual.edges.count < segments.count {
             let edge = ModelEntity(mesh: unitBoxMesh, materials: [edgeMaterial])
             visual.root.addChild(edge)

@@ -246,6 +246,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
             planeHit.x + dragEngine.grabOffsetXZ.x,
             planeHit.z + dragEngine.grabOffsetXZ.y
         )
+        let target = dragTarget(through: point, in: arView, fallbackXZ: targetXZ)
         let others = state.session.items.filter { $0.id != item.id }
         let movingFootprint = item.shape.footprint(at: item.pose).movedToCenter(targetXZ)
         let supports = worldSupports(
@@ -258,20 +259,9 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
         let camPos = cameraPosition(in: frame)
         let walls = PlaneDesignCollisionChecker.extractVerticalWalls(from: frame.anchors, cameraPosition: camPos)
 
-        let result = dragEngine.step(
-            item: item,
-            targetXZ: targetXZ,
-            worldSupports: supports,
-            walls: walls,
-            otherItems: others,
-            isRoughlyValid: { volume, placed in
-                DesignCollisionGeometry.evaluateWallsAndPlacedItems(
-                    volume: volume,
-                    walls: walls,
-                    placedItems: placed
-                ).isValid
-            },
-            isFullyValid: { volume, placed in
+        let memo = DesignFitMemo()
+        let isFullyValid: (DesignPlacementVolume, [DesignItem]) -> Bool = { volume, placed in
+            memo.isFullyValid(volume, placed) {
                 state.collisionChecker.checkFit(
                     volume: volume,
                     walls: walls,
@@ -280,21 +270,32 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
                     cameraPosition: camPos
                 ).isValid
             }
+        }
+        let supportBefore = dragEngine.supportID
+        let result = dragEngine.step(
+            item: item,
+            target: target,
+            worldSupports: supports,
+            walls: walls,
+            otherItems: others,
+            isRoughlyValid: { volume, placed in
+                memo.isRoughlyValid(volume, placed) {
+                    DesignCollisionGeometry.evaluateWallsAndPlacedItems(
+                        volume: volume,
+                        walls: walls,
+                        placedItems: placed
+                    ).isValid
+                }
+            },
+            isFullyValid: isFullyValid
         )
+        if dragEngine.supportID != supportBefore { memo.invalidate() }
         let guarded = DesignManipulationSolver.acceptedCommit(
             proposed: result,
             current: item,
             walls: walls,
             otherItems: others,
-            isFullyValid: { volume in
-                state.collisionChecker.checkFit(
-                    volume: volume,
-                    walls: walls,
-                    placedItems: others,
-                    meshFrame: frame,
-                    cameraPosition: camPos
-                ).isValid
-            }
+            isFullyValid: { isFullyValid($0, others) }
         )
         commit(guarded, for: item, state: state, measurementUnitRaw: coordinator.measurementUnitRaw)
         #if DEBUG
@@ -311,6 +312,17 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
         DesignWallDiagnostics.logDragStep(candidate: proposed, walls: walls, wasBlocked: result.wasBlocked || guarded.wasBlocked)
         DesignWallDiagnostics.logPenetrationIfNeeded(volume: committed, walls: walls)
         #endif
+    }
+
+    /// Finger ray + grab offset, so each support height gets its own under-the-finger target.
+    private func dragTarget(through point: CGPoint, in arView: ARView, fallbackXZ: SIMD2<Float>) -> DesignDragTarget {
+        guard let ray = arView.ray(through: point) else { return DesignDragTarget(fixedXZ: fallbackXZ) }
+        return DesignDragTarget(
+            rayOrigin: ray.origin,
+            rayDirection: ray.direction,
+            grabOffsetXZ: dragEngine.grabOffsetXZ,
+            fallbackXZ: fallbackXZ
+        )
     }
 
     private func cameraPosition(in frame: ARFrame?) -> SIMD3<Float> {
