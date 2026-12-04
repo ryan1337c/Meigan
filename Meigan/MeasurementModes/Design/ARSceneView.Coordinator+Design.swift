@@ -120,7 +120,7 @@ extension ARSceneView.Coordinator {
             state.editDimensionsBlocked = false
             state.manipulationHandler?.cancelActiveManipulation()
             state.renderer?.hidePreview()
-            ringEntity?.isEnabled = false
+            hideReticleVisuals()
             state.renderer?.setSelectedItem(id: id, isBlockedTint: false)
             if hapticFeedbackEnabled {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()

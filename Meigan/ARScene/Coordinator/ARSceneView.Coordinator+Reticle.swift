@@ -245,7 +245,8 @@ extension ARSceneView.Coordinator {
             let labelPos = Self.measurementLabelWorldPosition(
                 segmentFrom: seg.start,
                 segmentTo: seg.end,
-                cameraWorld: camForLabel
+                cameraWorld: camForLabel,
+                meshClearance: isMeshClearanceEnabled
             )
             root.position = labelPos
             let s = Self.measurementLabelUniformScaleForFixedScreenSize(
@@ -312,6 +313,14 @@ extension ARSceneView.Coordinator {
     }
 
     func setupRingEntity(in arView: ARView) {
+        if let old = ringAnchor {
+            old.removeFromParent()
+        }
+        ringAnchor = nil
+        ringEntity = nil
+        teardownReticleDot()
+        resetReticleSmoothingState()
+
         guard let mesh = try? Self.generateRingMesh(innerRadius: 0.046, outerRadius: 0.050) else { return }
 
         var material = UnlitMaterial()
@@ -331,5 +340,6 @@ extension ARSceneView.Coordinator {
 
         ringEntity = entity
         ringAnchor = anchor
+        setupReticleDot(in: arView)
     }
 }
