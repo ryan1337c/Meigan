@@ -194,7 +194,7 @@ extension ARSceneView.Coordinator {
     private func triggerMarkStyleHaptic() {
         guard hapticFeedbackEnabled else { return }
         DispatchQueue.main.async {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            MeasurementHaptics.medium()
         }
     }
 
