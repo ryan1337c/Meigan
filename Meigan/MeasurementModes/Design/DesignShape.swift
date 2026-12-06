@@ -16,6 +16,8 @@ nonisolated enum DesignShapeParameterID: String, CaseIterable, Equatable, Hashab
     case depth
     case height
     case diameter
+    case outerDiameter
+    case tubeDiameter
 
     var id: String { rawValue }
 
@@ -25,14 +27,23 @@ nonisolated enum DesignShapeParameterID: String, CaseIterable, Equatable, Hashab
         case .depth:    return "Depth"
         case .height:   return "Height"
         case .diameter: return "Diameter"
+        case .outerDiameter: return "Outer Diameter"
+        case .tubeDiameter:  return "Tube Diameter"
         }
     }
 }
 
 /// Discriminator for the available Design Shape families in `DesignShapeCatalog`.
 nonisolated enum DesignShapeKind: String, CaseIterable, Equatable, Hashable, Identifiable, Sendable {
+    /// Rectangular cuboid (shown as "Cuboid"; the case name is kept for compatibility).
     case box
     case cylinder
+    case sphere
+    case cone
+    case squarePyramid
+    case triangularPyramid
+    case triangularPrism
+    case torus
 
     var id: String { rawValue }
 }
@@ -135,6 +146,9 @@ nonisolated extension DesignShapeDefinition {
     /// Distance from the bounding-box center down to the lowest support point after rotating
     /// by `orientation` about `localBounds.center`.
     func verticalHalfExtent(rotatedBy orientation: simd_quatf) -> Float {
+        if DesignOrientation.isUpright(orientation) {
+            return localBounds.center.y - localBounds.min.y
+        }
         let center = localBounds.center
         var lowestOffsetY: Float = 0
         for point in localSupportPoints {
@@ -146,10 +160,16 @@ nonisolated extension DesignShapeDefinition {
 }
 
 /// Value-type geometric definition of a Design Item.
-/// Future passes add cases (e.g. `.prism`, `.lShape`, `.model(DesignModelRef)`).
+/// Future passes add cases (e.g. `.lShape`, `.model(DesignModelRef)`).
 nonisolated enum DesignShape: Equatable, Hashable, Sendable {
     case box(DesignDimensions)
     case cylinder(DesignCylinderDimensions)
+    case sphere(DesignSphereDimensions)
+    case cone(DesignConeDimensions)
+    /// Square or triangular pyramid; `kind` follows `baseSides`.
+    case pyramid(DesignPyramidDimensions)
+    case triangularPrism(DesignTriangularPrismDimensions)
+    case torus(DesignTorusDimensions)
 
     var definition: any DesignShapeDefinition {
         switch self {
@@ -157,6 +177,16 @@ nonisolated enum DesignShape: Equatable, Hashable, Sendable {
             return DesignBoxShape(dimensions: dimensions)
         case .cylinder(let dimensions):
             return DesignCylinderShape(dimensions: dimensions)
+        case .sphere(let dimensions):
+            return DesignSphereShape(dimensions: dimensions)
+        case .cone(let dimensions):
+            return DesignConeShape(dimensions: dimensions)
+        case .pyramid(let dimensions):
+            return DesignPyramidShape(dimensions: dimensions)
+        case .triangularPrism(let dimensions):
+            return DesignTriangularPrismShape(dimensions: dimensions)
+        case .torus(let dimensions):
+            return DesignTorusShape(dimensions: dimensions)
         }
     }
 

@@ -128,6 +128,8 @@ nonisolated enum DesignCollisionGeometry {
             return boxes.contains { obbIntersectsTriangle($0, v0, v1, v2) }
         case .convexHull(let hull):
             return DesignConvexSAT.intersectsTriangle(hull, v0, v1, v2)
+        case .compoundHulls(let hulls):
+            return hulls.contains { DesignConvexSAT.intersectsTriangle($0, v0, v1, v2) }
         }
     }
 
@@ -144,14 +146,23 @@ nonisolated enum DesignCollisionGeometry {
         }
         let partsA = a.convexParts
         let partsB = b.convexParts
+        let prunePairs = partsA.count > 1 || partsB.count > 1
         for partA in partsA {
             for partB in partsB {
+                if prunePairs, !partBoundsOverlap(partA, partB) { continue }
                 if DesignConvexSAT.overlaps(partA, partB) {
                     return true
                 }
             }
         }
         return false
+    }
+
+    /// Per-part AABB rejection for compound volumes (e.g. the torus's 12 segment hulls).
+    private static func partBoundsOverlap(_ a: DesignConvexHull, _ b: DesignConvexHull) -> Bool {
+        let boundsA = a.worldAABB
+        let boundsB = b.worldAABB
+        return aabbsOverlap(minA: boundsA.min, maxA: boundsA.max, minB: boundsB.min, maxB: boundsB.max)
     }
 
     /// Deepest part-pair minimum SAT overlap between two collision volumes, or `0` if separated.
@@ -162,8 +173,12 @@ nonisolated enum DesignCollisionGeometry {
             return 0
         }
         var deepest: Float = 0
-        for partA in a.convexParts {
-            for partB in b.convexParts {
+        let partsA = a.convexParts
+        let partsB = b.convexParts
+        let prunePairs = partsA.count > 1 || partsB.count > 1
+        for partA in partsA {
+            for partB in partsB {
+                if prunePairs, !partBoundsOverlap(partA, partB) { continue }
                 if let depth = DesignConvexSAT.overlapDepth(partA, partB), depth > deepest {
                     deepest = depth
                 }
@@ -192,15 +207,27 @@ nonisolated enum DesignCollisionGeometry {
             }
         }
 
-        // 2. Bounded vertical wall planes (respecting 1.5 cm supporting-surface margin)
-        guard let sceneVolume = volume.trimmedCollisionVolume() else {
+        // 2. Bounded vertical wall planes (respecting 1.5 cm supporting-surface margin).
+        // Run the cheap OBB broad phase first so clear walls skip shape-level collision checks.
+        guard !walls.isEmpty, let broadOBB = volume.trimmedForSceneCollision() else {
             return .valid
         }
 
         var hitWalls: [DesignWallPlane] = []
-        for wall in walls {
-            if volumeIntersectsWall(sceneVolume, wall: wall) {
+        if volume.shape.collidesAsOrientedBox {
+            for wall in walls where obbIntersectsWall(broadOBB, wall: wall) {
                 hitWalls.append(wall)
+            }
+        } else {
+            var sceneVolume: DesignCollisionVolume?
+            for wall in walls {
+                guard obbIntersectsWall(broadOBB, wall: wall) else { continue }
+                let exact = sceneVolume ?? volume.trimmedCollisionVolume()
+                guard let exact else { return .valid }
+                sceneVolume = exact
+                if volumeIntersectsWall(exact, wall: wall) {
+                    hitWalls.append(wall)
+                }
             }
         }
 

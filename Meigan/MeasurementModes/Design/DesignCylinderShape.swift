@@ -40,7 +40,9 @@ nonisolated struct DesignCylinderDimensions: Equatable, Hashable, Sendable {
 
 nonisolated struct DesignCylinderShape: DesignShapeDefinition, Equatable, Hashable, Sendable {
     /// Side count for the convex collision prism, footprint N-gon, and rim support points.
-    static let hullSegments: Int = 24
+    /// 16 sides keeps max radial sagitta error under 1.9% (~3.8 mm on a 40 cm cylinder)
+    /// while keeping SAT and footprint costs consistent with box shapes.
+    static let hullSegments: Int = 16
     /// Side count for the smooth rendered cylinder mesh and rim wireframes.
     static let renderSegments: Int = 48
 

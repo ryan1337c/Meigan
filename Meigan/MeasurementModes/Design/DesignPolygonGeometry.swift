@@ -29,44 +29,102 @@ nonisolated enum DesignPolygonGeometry {
         over support: DesignXZPolygon,
         supportOutset: Float = 0
     ) -> Float {
-        let movingArea = moving.area
+        let movingVerts = moving.vertices
+        let supportVerts = support.vertices
+        guard movingVerts.count >= 3, supportVerts.count >= 3 else { return 0 }
+
+        // Fast 2D AABB broad phase (zero allocations when separated).
+        let movingBounds = aabb(of: movingVerts)
+        let supportBounds = aabb(of: supportVerts)
+        let pad = max(supportOutset, 0) * 1.1
+        if movingBounds.max.x < supportBounds.min.x - pad
+            || movingBounds.min.x > supportBounds.max.x + pad
+            || movingBounds.max.y < supportBounds.min.y - pad
+            || movingBounds.min.y > supportBounds.max.y + pad {
+            return 0
+        }
+
+        let movingArea = area(movingVerts)
         guard movingArea > 1e-8 else { return 0 }
-        let supportPoly = supportOutset > 0 ? outset(support.vertices, by: supportOutset) : support.vertices
+        let supportPoly = supportOutset > 0 ? outset(supportVerts, by: supportOutset) : supportVerts
         let supportArea = area(supportPoly)
         let denom = min(movingArea, supportArea)
         guard denom > 1e-8 else { return 0 }
-        return intersectionArea(convexA: moving.vertices, convexB: supportPoly) / denom
+        return intersectionArea(convexA: movingVerts, convexB: supportPoly) / denom
     }
 
-    /// Sutherland–Hodgman clip of `polygon` to the interior of convex `clipper`.
+    /// Sutherland–Hodgman clip of `polygon` to the interior of convex `clipper`,
+    /// reusing two scratch buffers across all clipper edges to avoid per-edge allocations.
     static func clip(_ polygon: [SIMD2<Float>], toConvex clipper: [SIMD2<Float>]) -> [SIMD2<Float>] {
-        guard polygon.count >= 3, clipper.count >= 3 else { return [] }
-        var output = polygon
         let clipCount = clipper.count
+        guard polygon.count >= 3, clipCount >= 3 else { return [] }
+
+        var current = polygon
+        var next: [SIMD2<Float>] = []
+        next.reserveCapacity(polygon.count + clipCount)
         let inward = signedArea(clipper) >= 0
+        let eps: Float = 1e-6
+
         for i in 0..<clipCount {
-            let a = clipper[i]
-            let b = clipper[(i + 1) % clipCount]
-            let edge = b - a
+            let edgeA = clipper[i]
+            let edgeB = clipper[(i + 1) % clipCount]
+            let edge = edgeB - edgeA
             // Left normal (-y, x) is inward for a counter-clockwise clipper.
             var normal = SIMD2<Float>(-edge.y, edge.x)
             if !inward { normal = -normal }
             let length = simd_length(normal)
             guard length > 1e-8 else { continue }
             normal /= length
-            output = DesignCollisionGeometry.clipPolygon(output, normal: normal, offset: -simd_dot(normal, a))
-            if output.isEmpty { return [] }
+            let offset = -simd_dot(normal, edgeA)
+
+            next.removeAll(keepingCapacity: true)
+            let count = current.count
+            for j in 0..<count {
+                let a = current[j]
+                let b = current[(j + 1) % count]
+                let da = simd_dot(normal, a) + offset
+                let db = simd_dot(normal, b) + offset
+                let aInside = da >= -eps
+                let bInside = db >= -eps
+
+                if aInside {
+                    appendUnique(a, to: &next)
+                    if !bInside {
+                        let denom = da - db
+                        if abs(denom) > 1e-7 {
+                            let t = min(max(da / denom, 0), 1)
+                            appendUnique(a + (b - a) * t, to: &next)
+                        }
+                    }
+                } else if bInside {
+                    let denom = da - db
+                    if abs(denom) > 1e-7 {
+                        let t = min(max(da / denom, 0), 1)
+                        appendUnique(a + (b - a) * t, to: &next)
+                    }
+                }
+            }
+            if next.count >= 2, simd_distance_squared(next[0], next[next.count - 1]) < 1e-10 {
+                next.removeLast()
+            }
+            if next.count < 3 { return [] }
+            swap(&current, &next)
         }
-        return output
+        return current
     }
 
-    /// Pushes each edge of a convex polygon outward by `meters`.
+    /// Pushes each edge of a convex polygon outward by `meters` in O(N) by intersecting
+    /// adjacent offset edge lines.
     static func outset(_ vertices: [SIMD2<Float>], by meters: Float) -> [SIMD2<Float>] {
-        guard vertices.count >= 3, meters != 0 else { return vertices }
         let count = vertices.count
+        guard count >= 3, meters != 0 else { return vertices }
         let ccw = signedArea(vertices) >= 0
-        var offsetLines: [(normal: SIMD2<Float>, offset: Float)] = []
-        offsetLines.reserveCapacity(count)
+
+        var normals: [SIMD2<Float>] = []
+        var offsets: [Float] = []
+        normals.reserveCapacity(count)
+        offsets.reserveCapacity(count)
+
         for i in 0..<count {
             let a = vertices[i]
             let b = vertices[(i + 1) % count]
@@ -74,25 +132,36 @@ nonisolated enum DesignPolygonGeometry {
             var outward = SIMD2<Float>(edge.y, -edge.x) // right of the edge; outward for CCW
             if !ccw { outward = -outward }
             let length = simd_length(outward)
-            guard length > 1e-8 else { continue }
+            guard length > 1e-8 else { return vertices }
             outward /= length
-            // Keep points with dot(outward, p) <= dot(outward, a) + meters
-            offsetLines.append((-outward, simd_dot(outward, a) + meters))
+            normals.append(outward)
+            offsets.append(simd_dot(outward, a) + meters)
         }
-        guard offsetLines.count >= 3 else { return vertices }
 
-        var output = vertices
-        for line in offsetLines {
-            output = DesignCollisionGeometry.clipPolygon(output, normal: line.normal, offset: line.offset)
-            if output.isEmpty { return vertices }
+        var result: [SIMD2<Float>] = []
+        result.reserveCapacity(count)
+        for i in 0..<count {
+            let prev = (i + count - 1) % count
+            let n0 = normals[prev]
+            let n1 = normals[i]
+            let d0 = offsets[prev]
+            let d1 = offsets[i]
+            let det = n0.x * n1.y - n0.y * n1.x
+            if abs(det) > 1e-6 {
+                let x = (d0 * n1.y - n0.y * d1) / det
+                let y = (n0.x * d1 - d0 * n1.x) / det
+                result.append(SIMD2<Float>(x, y))
+            } else {
+                result.append(vertices[i] + n1 * meters)
+            }
         }
-        return output
+        return result
     }
 
     /// Monotone-chain convex hull in XZ. Returns an empty array for fewer than 3 unique points.
     static func convexHull(_ points: [SIMD2<Float>]) -> [SIMD2<Float>] {
         let unique = uniqued(points)
-        guard unique.count >= 3 else { return unique.count >= 3 ? unique : [] }
+        guard unique.count >= 3 else { return [] }
         let sorted = unique.sorted { $0.x == $1.x ? $0.y < $1.y : $0.x < $1.x }
 
         func cross(_ o: SIMD2<Float>, _ a: SIMD2<Float>, _ b: SIMD2<Float>) -> Float {
@@ -117,6 +186,21 @@ nonisolated enum DesignPolygonGeometry {
         upper.removeLast()
         let hull = lower + upper
         return hull.count >= 3 ? hull : []
+    }
+
+    private static func aabb(of vertices: [SIMD2<Float>]) -> (min: SIMD2<Float>, max: SIMD2<Float>) {
+        var lo = vertices[0]
+        var hi = vertices[0]
+        for i in 1..<vertices.count {
+            lo = simd_min(lo, vertices[i])
+            hi = simd_max(hi, vertices[i])
+        }
+        return (lo, hi)
+    }
+
+    private static func appendUnique(_ p: SIMD2<Float>, to output: inout [SIMD2<Float>]) {
+        if let last = output.last, simd_distance_squared(last, p) < 1e-10 { return }
+        output.append(p)
     }
 
     private static func signedArea(_ polygon: [SIMD2<Float>]) -> Float {

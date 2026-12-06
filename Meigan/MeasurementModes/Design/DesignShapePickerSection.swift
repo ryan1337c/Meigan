@@ -2,12 +2,14 @@
 //  DesignShapePickerSection.swift
 //  Meigan
 //
-//  Shapes picker for Design Mode: sidebar section on iPad and compact Menu pill on iPhone.
-//  Driven directly by `DesignShapeCatalog.entries`.
+//  Shape picker for Design Mode: one SwiftUI `Menu` dropdown driven by
+//  `DesignShapeCatalog.entries`. The iPad sidebar shows it full-width with the shape name;
+//  the iPhone compact card shows the same dropdown as an icon pill.
 //
 
 import SwiftUI
 
+/// iPad sidebar section: "Shapes" caption above a full-width dropdown.
 struct DesignShapePickerSection: View {
     let selectedKind: DesignShapeKind
     let onSelect: (DesignShapeKind) -> Void
@@ -17,69 +19,83 @@ struct DesignShapePickerSection: View {
             Text("Shapes")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.68))
-
-            HStack(spacing: 6) {
-                ForEach(DesignShapeCatalog.entries) { entry in
-                    let isSelected = entry.kind == selectedKind
-                    Button {
-                        onSelect(entry.kind)
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: entry.symbolName)
-                                .font(.subheadline.weight(.semibold))
-                            Text(entry.displayName)
-                                .font(.subheadline.weight(.semibold))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                        }
-                        .foregroundStyle(isSelected ? Color.black : Color.white.opacity(0.88))
-                        .frame(maxWidth: .infinity, minHeight: 38)
-                        .padding(.horizontal, 8)
-                        .background {
-                            if isSelected {
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(Color.white)
-                            }
-                        }
-                        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(entry.accessibilityLabel)
-                    .accessibilityAddTraits(isSelected ? [.isSelected] : [])
-                }
-            }
-            .padding(3)
-            .background(
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .fill(Color.black.opacity(0.28))
-            )
+            DesignShapeDropdown(selectedKind: selectedKind, style: .full, onSelect: onSelect)
         }
     }
 }
 
+/// iPhone compact card: the same dropdown as an icon pill.
 struct DesignCompactShapeMenu: View {
     let selectedKind: DesignShapeKind
+    let onSelect: (DesignShapeKind) -> Void
+
+    var body: some View {
+        DesignShapeDropdown(selectedKind: selectedKind, style: .compact, onSelect: onSelect)
+    }
+}
+
+/// Single dropdown listing every catalog shape with its icon; the current shape is checked.
+struct DesignShapeDropdown: View {
+    enum Style { case full, compact }
+
+    let selectedKind: DesignShapeKind
+    let style: Style
     let onSelect: (DesignShapeKind) -> Void
 
     private var selectedEntry: DesignShapeCatalogEntry {
         DesignShapeCatalog.entry(for: selectedKind)
     }
 
+    private var selection: Binding<DesignShapeKind> {
+        Binding(get: { selectedKind }, set: { kind in
+            if kind != selectedKind { onSelect(kind) }
+        })
+    }
+
     var body: some View {
         Menu {
-            ForEach(DesignShapeCatalog.entries) { entry in
-                Button {
-                    onSelect(entry.kind)
-                } label: {
-                    if entry.kind == selectedKind {
-                        Label(entry.displayName, systemImage: "checkmark")
-                    } else {
-                        Label(entry.displayName, systemImage: entry.symbolName)
-                    }
+            Picker("Shape", selection: selection) {
+                ForEach(DesignShapeCatalog.entries) { entry in
+                    Label(entry.displayName, systemImage: entry.symbolName)
+                        .accessibilityLabel(entry.accessibilityLabel)
+                        .tag(entry.kind)
                 }
-                .accessibilityLabel(entry.accessibilityLabel)
             }
+            .pickerStyle(.inline)
+            .labelsHidden()
         } label: {
+            label
+        }
+        .accessibilityLabel("Shape, \(selectedEntry.displayName)")
+        .accessibilityHint("Opens the list of shapes")
+    }
+
+    @ViewBuilder
+    private var label: some View {
+        switch style {
+        case .full:
+            HStack(spacing: 8) {
+                Image(systemName: selectedEntry.symbolName)
+                    .font(.subheadline.weight(.semibold))
+                    .frame(width: 22)
+                Text(selectedEntry.displayName)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.white.opacity(0.68))
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.black.opacity(0.28))
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        case .compact:
             HStack(spacing: 4) {
                 Image(systemName: selectedEntry.symbolName)
                     .font(.subheadline.weight(.semibold))
@@ -92,6 +108,5 @@ struct DesignCompactShapeMenu: View {
             .background(Capsule().fill(Color.white.opacity(0.14)))
             .contentShape(Capsule())
         }
-        .accessibilityLabel("Shape, \(selectedEntry.accessibilityLabel)")
     }
 }

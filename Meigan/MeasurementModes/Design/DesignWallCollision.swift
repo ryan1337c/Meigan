@@ -76,11 +76,21 @@ nonisolated enum DesignWallCollision {
         case .compoundBoxes(let boxes):
             return boxes.contains { obbIntersectsSlab($0, wall: wall, extendDownToY: extendDownToY) }
         case .convexHull(let hull):
-            let expandedWall = expanded(wall, downToY: extendDownToY)
-            let bounds = hull.worldAABB
-            if bounds.max.y < expandedWall.minY || bounds.min.y > expandedWall.maxY { return false }
-            return !separatedInXZ(hull: hull, wall: expandedWall)
+            return hullIntersectsSlab(hull, wall: wall, extendDownToY: extendDownToY)
+        case .compoundHulls(let hulls):
+            return hulls.contains { hullIntersectsSlab($0, wall: wall, extendDownToY: extendDownToY) }
         }
+    }
+
+    private static func hullIntersectsSlab(
+        _ hull: DesignConvexHull,
+        wall: DesignWallPlane,
+        extendDownToY: Float
+    ) -> Bool {
+        let expandedWall = expanded(wall, downToY: extendDownToY)
+        let bounds = hull.worldAABB
+        if bounds.max.y < expandedWall.minY || bounds.min.y > expandedWall.maxY { return false }
+        return !separatedInXZ(hull: hull, wall: expandedWall)
     }
 
     /// Signed distance from the volume centre to the wall mid-plane (positive = along `wall.normal`).
@@ -97,7 +107,10 @@ nonisolated enum DesignWallCollision {
 
     /// Depth of the volume inside this wall's bounded slab, or 0 if it does not overlap.
     static func penetrationDepth(_ volume: DesignPlacementVolume, wall: DesignWallPlane) -> Float {
-        let expandedWall = expanded(wall, for: volume)
+        let downToY = volume.lowestY - DesignWallPlane.downwardMarginMeters
+        guard obbIntersectsSlab(volume.obb, wall: wall, extendDownToY: downToY) else { return 0 }
+
+        let expandedWall = expanded(wall, downToY: downToY)
         let collision = volume.shape.collisionVolume(at: volume.pose)
         let bounds = collision.worldAABB
         if bounds.max.y < expandedWall.minY || bounds.min.y > expandedWall.maxY { return 0 }
@@ -182,15 +195,20 @@ nonisolated enum DesignWallCollision {
         to candidate: DesignPlacementVolume,
         wall: DesignWallPlane
     ) -> Bool {
+        let startDistance = simd_dot(start.center - wall.center, wall.normal)
+        let startSide: Float = startDistance >= 0 ? 1 : -1
+        let candidateDistance = simd_dot(candidate.center - wall.center, wall.normal)
+        let switchedSide = startSide * candidateDistance < 0
+
+        if !switchedSide {
+            let maxBand = candidate.obb.projectedRadius(onto: wall.normal) + DesignWallPlane.slabThicknessMeters * 0.5
+            guard abs(candidateDistance) < maxBand else { return false }
+        }
+
         // Crossing only applies when the start pose is clear of this slab.
         guard penetrationDepth(start, wall: wall) <= 0 else { return false }
 
-        let startDistance = centreSignedDistance(start, wall: wall)
-        let startSide: Float = startDistance >= 0 ? 1 : -1
-        let candidateDistance = centreSignedDistance(candidate, wall: wall)
         let candidateIntersects = penetrationDepth(candidate, wall: wall) > 0
-        let switchedSide = startSide * candidateDistance < 0
-
         guard candidateIntersects || switchedSide else { return false }
         return xzPathHitsWall(from: start, to: candidate, wall: wall)
     }
@@ -262,8 +280,11 @@ nonisolated enum DesignWallCollision {
     }
 
     /// 2D SAT between a convex hull's XZ shadow and the wall slab's XZ rectangle.
+    /// For upright hulls, horizontal `faceNormals` already have precomputed intervals in
+    /// `hull.local.faceIntervals`, avoiding vertex loops completely. Tilted hulls test the
+    /// XZ projections of `hull.local.edgeDirections` directly without rebuilding a 2D hull.
     private static func separatedInXZ(hull: DesignConvexHull, wall: ExpandedWall) -> Bool {
-        guard !hull.vertices.isEmpty else { return true }
+        guard !hull.isEmpty else { return true }
         let n2 = xz(wall.normal)
         let u2 = xz(wall.tangentU)
         guard simd_length_squared(n2) > 1e-10, simd_length_squared(u2) > 1e-10 else { return true }
@@ -271,20 +292,49 @@ nonisolated enum DesignWallCollision {
         let uDir = simd_normalize(u2)
         let wallCenter2 = SIMD2<Float>(wall.center.x, wall.center.z)
 
-        func separated(along dir: SIMD2<Float>) -> Bool {
-            let hullInterval = hull.projectedInterval(onto: SIMD3<Float>(dir.x, 0, dir.y))
+        func separated(hullInterval: (min: Float, max: Float), along dir: SIMD2<Float>) -> Bool {
             let wallCenterProj = simd_dot(wallCenter2, dir)
             let wallR = abs(simd_dot(uDir, dir)) * wall.halfWidth + abs(simd_dot(nDir, dir)) * wall.halfThickness
             return hullInterval.max <= wallCenterProj - wallR || hullInterval.min >= wallCenterProj + wallR
         }
 
+        func separated(along dir: SIMD2<Float>) -> Bool {
+            separated(
+                hullInterval: hull.projectedInterval(onto: SIMD3<Float>(dir.x, 0, dir.y)),
+                along: dir
+            )
+        }
+
         if separated(along: nDir) || separated(along: uDir) { return true }
-        let shadow = DesignPolygonGeometry.convexHull(hull.vertices.map { SIMD2<Float>($0.x, $0.z) })
-        guard shadow.count >= 3 else { return false }
-        for i in 0..<shadow.count {
-            let edge = shadow[(i + 1) % shadow.count] - shadow[i]
-            guard simd_length_squared(edge) > 1e-8 else { continue }
-            let edgeNormal = simd_normalize(SIMD2<Float>(-edge.y, edge.x))
+
+        let rot = hull.orientation
+        let worldUp = simd_act(rot, SIMD3<Float>(0, 1, 0))
+        if abs(worldUp.y) > 0.999 {
+            let localNormals = hull.local.xzEdgeNormals
+            let localIntervals = hull.local.xzEdgeIntervals
+            let origin = hull.effectiveOrigin
+            let scale = hull.scale
+            for i in 0..<localNormals.count {
+                let localN = localNormals[i]
+                let worldN = simd_act(rot, SIMD3<Float>(localN.x, 0, localN.y))
+                let dir = SIMD2<Float>(worldN.x, worldN.z)
+                let shift = origin.x * dir.x + origin.z * dir.y
+                let interval = localIntervals[i]
+                if separated(hullInterval: (interval.x * scale + shift, interval.y * scale + shift), along: dir) {
+                    return true
+                }
+            }
+            return false
+        }
+
+        let edges = hull.local.edgeDirections
+        for i in 0..<edges.count {
+            let worldEdge = simd_act(rot, edges[i])
+            let projected = SIMD2<Float>(worldEdge.x, worldEdge.z)
+            let lenSq = simd_length_squared(projected)
+            guard lenSq > 1e-8 else { continue }
+            let invLen = 1 / sqrtf(lenSq)
+            let edgeNormal = SIMD2<Float>(-projected.y * invLen, projected.x * invLen)
             if separated(along: edgeNormal) { return true }
         }
         return false

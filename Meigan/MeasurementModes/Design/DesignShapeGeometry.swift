@@ -77,11 +77,13 @@ nonisolated struct DesignSupportFace: Equatable, Sendable {
 }
 
 /// Collision representation for a shape at a pose. Box v1 uses a single OBB;
-/// compound boxes and convex hulls handle concave and curved/polygonal shapes.
+/// compound boxes and convex hulls handle concave and curved/polygonal shapes;
+/// compound hulls cover non-convex curved shapes (the torus ring of segment hulls).
 nonisolated enum DesignCollisionVolume: Equatable, Sendable {
     case orientedBox(DesignOBB)
     case compoundBoxes([DesignOBB])
     case convexHull(DesignConvexHull)
+    case compoundHulls([DesignConvexHull])
 
     func inset(by tolerance: Float) -> DesignCollisionVolume {
         switch self {
@@ -91,6 +93,8 @@ nonisolated enum DesignCollisionVolume: Equatable, Sendable {
             return .compoundBoxes(boxes.map { $0.inset(by: tolerance) })
         case .convexHull(let hull):
             return .convexHull(hull.inset(by: tolerance))
+        case .compoundHulls(let hulls):
+            return .compoundHulls(hulls.map { $0.inset(by: tolerance) })
         }
     }
 
@@ -102,6 +106,8 @@ nonisolated enum DesignCollisionVolume: Equatable, Sendable {
             return .compoundBoxes(boxes.map { $0.translated(by: offset) })
         case .convexHull(let hull):
             return .convexHull(hull.translated(by: offset))
+        case .compoundHulls(let hulls):
+            return .compoundHulls(hulls.map { $0.translated(by: offset) })
         }
     }
 
@@ -123,6 +129,14 @@ nonisolated enum DesignCollisionVolume: Equatable, Sendable {
             return (lo, hi)
         case .convexHull(let hull):
             return hull.worldAABB
+        case .compoundHulls(let hulls):
+            guard let first = hulls.first else { return (.zero, .zero) }
+            var bounds = first.worldAABB
+            for hull in hulls.dropFirst() {
+                let next = hull.worldAABB
+                bounds = (simd_min(bounds.min, next.min), simd_max(bounds.max, next.max))
+            }
+            return bounds
         }
     }
 
@@ -148,6 +162,14 @@ nonisolated enum DesignCollisionVolume: Equatable, Sendable {
             return (lo, hi)
         case .convexHull(let hull):
             return hull.projectedInterval(onto: direction)
+        case .compoundHulls(let hulls):
+            guard let first = hulls.first else { return (0, 0) }
+            var interval = first.projectedInterval(onto: direction)
+            for hull in hulls.dropFirst() {
+                let next = hull.projectedInterval(onto: direction)
+                interval = (min(interval.min, next.min), max(interval.max, next.max))
+            }
+            return interval
         }
     }
 
@@ -160,6 +182,8 @@ nonisolated enum DesignCollisionVolume: Equatable, Sendable {
             return boxes.map(DesignConvexHull.init(obb:))
         case .convexHull(let hull):
             return [hull]
+        case .compoundHulls(let hulls):
+            return hulls
         }
     }
 }
