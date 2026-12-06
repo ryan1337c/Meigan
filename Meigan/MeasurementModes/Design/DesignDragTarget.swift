@@ -39,16 +39,34 @@ nonisolated struct DesignDragTarget: Sendable {
         fallbackXZ = fixedXZ
     }
 
-    /// Item base XZ under the finger on a horizontal plane at `heightY`.
-    func xz(atY heightY: Float) -> SIMD2<Float> {
+    /// Raw finger-ray intersection with the horizontal plane at `heightY` (without `grabOffsetXZ`).
+    /// Returns `nil` for fixed-XZ targets or when the ray does not hit `heightY`.
+    func rawXZ(atY heightY: Float) -> SIMD2<Float>? {
         guard let rayOrigin, let rayDirection,
               let hit = DesignManipulationSolver.rayPlaneIntersection(
                 rayOrigin: rayOrigin,
                 rayDirection: rayDirection,
                 planeY: heightY
               )
-        else { return fallbackXZ }
-        return SIMD2<Float>(hit.x, hit.z) + grabOffsetXZ
+        else { return nil }
+        return SIMD2<Float>(hit.x, hit.z)
+    }
+
+    /// Item base XZ under the finger on a horizontal plane at `heightY`.
+    func xz(atY heightY: Float) -> SIMD2<Float> {
+        guard let raw = rawXZ(atY: heightY) else { return fallbackXZ }
+        return raw + grabOffsetXZ
+    }
+
+    /// Copy of this target using a different `grabOffsetXZ` (e.g. after re-anchoring on climb).
+    func with(grabOffsetXZ newOffset: SIMD2<Float>) -> DesignDragTarget {
+        guard let rayOrigin, let rayDirection else { return self }
+        return DesignDragTarget(
+            rayOrigin: rayOrigin,
+            rayDirection: rayDirection,
+            grabOffsetXZ: newOffset,
+            fallbackXZ: fallbackXZ - grabOffsetXZ + newOffset
+        )
     }
 }
 

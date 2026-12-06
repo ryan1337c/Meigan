@@ -13,19 +13,29 @@ import simd
 
 @MainActor
 enum DesignManipulationRaycaster {
+    /// Resolves a screen point to a placed Design Item id and its 3D world hit position
+    /// by walking the RealityKit hit-test tree.
+    static func placedItemHit(
+        at point: CGPoint,
+        in arView: ARView,
+        renderer: DesignItemRenderer?
+    ) -> (id: UUID, position: SIMD3<Float>)? {
+        guard let renderer else { return nil }
+        for hit in arView.hitTest(point) {
+            if let id = renderer.placedItemID(for: hit.entity) {
+                return (id: id, position: hit.position)
+            }
+        }
+        return nil
+    }
+
     /// Resolves a screen point to a placed Design Item id by walking the RealityKit hit-test tree.
     static func placedItemID(
         at point: CGPoint,
         in arView: ARView,
         renderer: DesignItemRenderer?
     ) -> UUID? {
-        guard let renderer else { return nil }
-        for hit in arView.hitTest(point) {
-            if let id = renderer.placedItemID(for: hit.entity) {
-                return id
-            }
-        }
-        return nil
+        placedItemHit(at: point, in: arView, renderer: renderer)?.id
     }
 
     /// `true` if any of the recognizer's current touches hits `selectedID`.
@@ -95,9 +105,37 @@ enum DesignManipulationRaycaster {
         }
     }
 
-    /// LiDAR downward samples (centre + corners of `footprint`) grouped into height bands.
-    /// Hits (and finished bands) in the same-surface band of a tracked plane are omitted
-    /// so the resolver cannot climb onto inflated floor mesh.
+    /// Maximum perimeter vertices sampled for LiDAR downward mesh support probing, so
+    /// every shape (box, cylinder, or arbitrary future polygon) executes O(1) raycasts per frame.
+    static let maxMeshSupportPerimeterSamples: Int = 8
+
+    /// Returns the centroid plus up to `maxPerimeterSamples` evenly spaced perimeter vertices.
+    nonisolated static func meshSupportSamplePoints(
+        for footprint: DesignXZPolygon,
+        maxPerimeterSamples: Int = maxMeshSupportPerimeterSamples
+    ) -> [SIMD2<Float>] {
+        let verts = footprint.vertices
+        guard !verts.isEmpty else { return [] }
+        var samples: [SIMD2<Float>] = []
+        if verts.count <= maxPerimeterSamples {
+            samples.reserveCapacity(verts.count + 1)
+            samples.append(footprint.centroid)
+            samples.append(contentsOf: verts)
+            return samples
+        }
+        let count = max(maxPerimeterSamples, 1)
+        samples.reserveCapacity(count + 1)
+        samples.append(footprint.centroid)
+        for i in 0..<count {
+            let index = (i * verts.count) / count
+            samples.append(verts[index])
+        }
+        return samples
+    }
+
+    /// LiDAR downward samples (centre + bounded perimeter vertices of `footprint`) grouped
+    /// into height bands. Hits (and finished bands) in the same-surface band of a tracked
+    /// plane are omitted so the resolver cannot climb onto inflated floor mesh.
     static func meshSupports(
         in arView: ARView,
         under footprint: DesignXZPolygon,
@@ -105,7 +143,7 @@ enum DesignManipulationRaycaster {
         ignoring planes: [DesignSurfaceSnapper.PlaneCandidate]
     ) -> [DesignSupportSurface] {
         guard ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) else { return [] }
-        let samples = [footprint.centroid] + footprint.vertices
+        let samples = meshSupportSamplePoints(for: footprint)
         guard !samples.isEmpty else { return [] }
 
         // Rays start high enough to find a bed or table top when climbing, but take the first

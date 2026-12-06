@@ -145,11 +145,20 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
                 supports: supports
             )
             let planeY = DesignDragEngine.supportHeight(for: item, supportID: inferred, supports: supports)
-            let hit = DesignManipulationRaycaster.intersection(
-                at: recognizer.location(in: arView),
+            let location = recognizer.location(in: arView)
+            let itemHit = DesignManipulationRaycaster.placedItemHit(
+                at: location,
                 in: arView,
-                planeY: planeY
+                renderer: state.renderer
             )
+            let grabPoint = itemHit?.id == item.id ? itemHit?.position : nil
+            let hit = grabPoint == nil
+                ? DesignManipulationRaycaster.intersection(
+                    at: location,
+                    in: arView,
+                    planeY: planeY
+                )
+                : nil
             let camPos = cameraPosition(in: frame)
             let walls = PlaneDesignCollisionChecker.extractVerticalWalls(
                 from: frame?.anchors ?? [],
@@ -160,6 +169,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
             #endif
             let started = dragEngine.begin(
                 item: item,
+                grabPoint: grabPoint,
                 planeHit: hit,
                 worldSupports: supports,
                 walls: walls,
@@ -234,8 +244,13 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
         frame: ARFrame,
         state: DesignCoordinatorState
     ) {
+        let dragPlaneY = dragEngine.activeGrabPlaneY(fallback: item.lowestY)
         guard let coordinator,
               let planeHit = DesignManipulationRaycaster.intersection(
+                at: point,
+                in: arView,
+                planeY: dragPlaneY
+              ) ?? DesignManipulationRaycaster.intersection(
                 at: point,
                 in: arView,
                 planeY: item.lowestY

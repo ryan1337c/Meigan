@@ -118,6 +118,8 @@ nonisolated struct DesignPlacementVolume: Equatable, Sendable {
             return .compoundBoxes(boxes.map { $0.translated(by: SIMD3<Float>(0, margin, 0)) })
         case .convexHull(let hull):
             return .convexHull(hull.translated(by: SIMD3<Float>(0, margin, 0)))
+        case .compoundHulls(let hulls):
+            return .compoundHulls(hulls.map { $0.translated(by: SIMD3<Float>(0, margin, 0)) })
         }
     }
 
