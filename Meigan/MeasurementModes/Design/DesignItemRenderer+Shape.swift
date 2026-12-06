@@ -39,6 +39,7 @@ extension DesignItemRenderer {
         guard let mesh = mergedEdgeMeshes.mesh(for: shape, thickness: thickness) else { return false }
         if visual.edges.isEmpty {
             let edge = ModelEntity(mesh: mesh, materials: [edgeMaterial])
+            Self.suppressGroundingShadow(on: edge)
             visual.root.addChild(edge)
             visual.edges.append(edge)
         }
@@ -98,6 +99,7 @@ extension DesignItemRenderer {
         }
         while visual.edges.count < segments.count {
             let edge = ModelEntity(mesh: unitBoxMesh, materials: [edgeMaterial])
+            Self.suppressGroundingShadow(on: edge)
             visual.root.addChild(edge)
             visual.edges.append(edge)
         }

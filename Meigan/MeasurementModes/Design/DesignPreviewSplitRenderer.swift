@@ -55,8 +55,10 @@ final class DesignPreviewSplitRenderer {
         self.coralEdgeMaterial = coralEdgeMaterial
 
         let clearFill = ModelEntity()
+        DesignItemRenderer.suppressGroundingShadow(on: clearFill)
         clearFill.isEnabled = false
         let blockedFill = ModelEntity()
+        DesignItemRenderer.suppressGroundingShadow(on: blockedFill)
         blockedFill.isEnabled = false
 
         self.clearPrismFill = clearFill
@@ -227,6 +229,7 @@ final class DesignPreviewSplitRenderer {
     private func solidEdgeEntity(at index: Int) -> ModelEntity {
         while solidEdgePool.count <= index {
             let entity = ModelEntity(mesh: unitBoxMesh, materials: [skyBlueEdgeMaterial])
+            DesignItemRenderer.suppressGroundingShadow(on: entity)
             entity.isEnabled = false
             root.addChild(entity)
             solidEdgePool.append(entity)
@@ -237,6 +240,7 @@ final class DesignPreviewSplitRenderer {
     private func dashedEdgeEntity(at index: Int) -> ModelEntity {
         while dashedEdgePool.count <= index {
             let entity = ModelEntity(mesh: unitBoxMesh, materials: [coralEdgeMaterial])
+            DesignItemRenderer.suppressGroundingShadow(on: entity)
             entity.isEnabled = false
             root.addChild(entity)
             dashedEdgePool.append(entity)
