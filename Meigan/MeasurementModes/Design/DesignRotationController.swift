@@ -134,7 +134,7 @@ final class DesignRotationController {
         guard let stored = state.session.item(withID: item.id), stored != item,
               let updated = state.session.update(item)
         else { return }
-        state.renderer?.updatePlacedItem(updated, unit: MeasurementUnit.from(storage: coordinator.measurementUnitRaw))
+        state.renderer?.updatePlacedItem(updated)
     }
 
     private func scheduleTintClear() {

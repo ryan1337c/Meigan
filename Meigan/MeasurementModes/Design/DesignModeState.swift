@@ -48,6 +48,8 @@ nonisolated struct DesignSceneInput: Equatable, Sendable {
     var rotationEdit: DesignRotationEdit? = nil
     /// Bumped when the user dismisses the LiDAR room-sweep banner.
     var dismissLidarSweepToken: Int = 0
+    /// Current side-panel unit (cm / m / in / ft). Shared for the session; not stored per item.
+    var unit: DesignInputUnit = .centimeters
 }
 
 nonisolated struct DesignModeState: Equatable, Sendable {
@@ -135,7 +137,8 @@ nonisolated struct DesignModeState: Equatable, Sendable {
             editingItemID: activeEditItemID,
             deleteSelectedToken: deleteSelectedToken,
             rotationEdit: rotation.lastEdit,
-            dismissLidarSweepToken: dismissLidarSweepToken
+            dismissLidarSweepToken: dismissLidarSweepToken,
+            unit: draft.unit
         )
     }
 

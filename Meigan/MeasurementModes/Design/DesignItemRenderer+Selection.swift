@@ -16,12 +16,11 @@ extension DesignItemRenderer {
     /// accessibility metadata to a newly placed Design Item visual.
     func attachPlacedItemMetadata(
         to visual: RenderedItem,
-        for item: DesignItem,
-        unit: MeasurementUnit
+        for item: DesignItem
     ) {
         updateHitCollisionShape(for: item.shape, on: visual)
         entityItemIDMap[ObjectIdentifier(visual.fill)] = item.id
-        applyAccessibilityComponent(to: visual.fill, item: item, unit: unit, isSelected: item.id == selectedItemID)
+        applyAccessibilityComponent(to: visual.fill, item: item, isSelected: item.id == selectedItemID)
     }
 
     /// Keeps `visual.fill.collision` aligned with `shape.localBounds` for both unit-box
@@ -53,7 +52,7 @@ extension DesignItemRenderer {
     }
 
     /// Updates a placed Design Item's pose, geometry, edge labels, and accessibility label in place.
-    func updatePlacedItem(_ item: DesignItem, unit: MeasurementUnit) {
+    func updatePlacedItem(_ item: DesignItem) {
         guard let index = placedEntries.firstIndex(where: { $0.item.id == item.id }) else { return }
         let oldShape = placedEntries[index].item.shape
         let visual = placedEntries[index].visual
@@ -77,10 +76,11 @@ extension DesignItemRenderer {
             for oldLabel in placedEntries[index].labelEntities {
                 oldLabel.removeFromParent()
             }
-            let rebuilt = Self.makeEdgeLabelEntities(for: item, unit: unit)
+            let rebuilt = makeEdgeLabelEntities(for: item)
             Self.attachEdgeLabels(rebuilt, to: visual, of: item)
+            Self.setLabelsEnabled(rebuilt, isSelected)
             placedEntries[index].labelEntities = rebuilt
-            applyAccessibilityComponent(to: visual.fill, item: item, unit: unit, isSelected: isSelected)
+            applyAccessibilityComponent(to: visual.fill, item: item, isSelected: isSelected)
         }
     }
 
@@ -136,20 +136,23 @@ extension DesignItemRenderer {
             guard !isTintOnlyChange else { continue }
             applyShape(entry.item.shape, to: entry.visual, edgeMaterial: edgeMat, edgeMultiplier: edgeMult)
             updateAccessibilitySelection(on: entry.visual.fill, isSelected: isSelected)
+            Self.setLabelsEnabled(entry.labelEntities, isSelected)
+            if isSelected, let camera = lastLabelCameraWorld, let cameraUp = lastLabelCameraUp {
+                Self.updateLabelBillboards(entry, cameraWorld: camera, cameraUp: cameraUp)
+            }
         }
     }
 
     func applyAccessibilityComponent(
         to entity: Entity,
         item: DesignItem,
-        unit: MeasurementUnit,
         isSelected: Bool
     ) {
         if #available(iOS 17.0, *) {
             var component = AccessibilityComponent()
             component.isAccessibilityElement = true
             component.label = LocalizedStringResource(
-                stringLiteral: Self.accessibilityLabel(for: item.shape, unit: unit)
+                stringLiteral: Self.accessibilityLabel(for: item.shape, unit: labelUnit)
             )
             component.traits = isSelected ? [.button, .selected] : [.button]
             entity.components.set(component)
@@ -164,13 +167,13 @@ extension DesignItemRenderer {
         }
     }
 
-    static func accessibilityLabel(for shape: DesignShape, unit: MeasurementUnit) -> String {
+    static func accessibilityLabel(for shape: DesignShape, unit: DesignInputUnit) -> String {
         shape.accessibilityLabel { meters in
-            MeasurementUnit.formatDistanceForMesh3D(meters: Float(meters), unit: unit)
+            unit.formatForMesh3D(meters: meters)
         }
     }
 
-    static func accessibilityLabel(for dimensions: DesignDimensions, unit: MeasurementUnit) -> String {
+    static func accessibilityLabel(for dimensions: DesignDimensions, unit: DesignInputUnit) -> String {
         accessibilityLabel(for: .box(dimensions), unit: unit)
     }
 

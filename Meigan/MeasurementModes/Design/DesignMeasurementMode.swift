@@ -185,8 +185,7 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
             planeNormal: normal
         ) else { return }
 
-        let unit = MeasurementUnit.from(storage: host.measurementUnitRaw)
-        state.renderer?.addPlacedItem(item, unit: unit)
+        state.renderer?.addPlacedItem(item)
         state.resetFitState()
         state.previewSuppression = DesignPreviewSuppression(
             basePosition: basePosition,

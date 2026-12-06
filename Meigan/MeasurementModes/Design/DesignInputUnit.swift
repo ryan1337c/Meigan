@@ -97,6 +97,16 @@ nonisolated enum DesignInputUnit: String, CaseIterable, Identifiable, Sendable {
         meters / metersPerUnit
     }
 
+    /// 3D mesh readout in this unit. Always uses this unit (no cm/m or in/ft auto-switch)
+    /// and an ASCII space so RealityKit `generateText` stays on the cached font.
+    func formatForMesh3D(meters: Double) -> String {
+        String(format: "%.\(switchFractionDigits)f \(symbol)", value(fromMeters: meters))
+    }
+
+    func formatForMesh3D(meters: Float) -> String {
+        formatForMesh3D(meters: Double(meters))
+    }
+
     /// Formats a stored metre length for display inside a numeric input field after an explicit
     /// unit switch, trimming trailing zeros so values stay clean to edit.
     func formatForInput(meters: Double, locale: Locale = .current, maxFractionDigits: Int? = nil) -> String {

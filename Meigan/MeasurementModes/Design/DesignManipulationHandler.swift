@@ -204,7 +204,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
                         ).isValid
                     }
                 )
-                commit(result, for: item, state: state, measurementUnitRaw: coordinator.measurementUnitRaw)
+                commit(result, for: item, state: state)
                 #if DEBUG
                 DesignWallDiagnostics.logPenetrationIfNeeded(
                     volume: DesignPlacementVolume(
@@ -312,7 +312,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
             otherItems: others,
             isFullyValid: { isFullyValid($0, others) }
         )
-        commit(guarded, for: item, state: state, measurementUnitRaw: coordinator.measurementUnitRaw)
+        commit(guarded, for: item, state: state)
         #if DEBUG
         let proposed = DesignPlacementVolume(
             basePosition: result.basePosition,
@@ -371,8 +371,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
     private func commit(
         _ result: DesignDragStepResult,
         for item: DesignItem,
-        state: DesignCoordinatorState,
-        measurementUnitRaw: String
+        state: DesignCoordinatorState
     ) {
         if result.basePosition != item.basePosition || result.planeNormal != item.planeNormal {
             if let updated = state.session.update(
@@ -382,8 +381,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
                 orientation: item.orientation,
                 planeNormal: result.planeNormal
             ) {
-                let unit = MeasurementUnit.from(storage: measurementUnitRaw)
-                state.renderer?.updatePlacedItem(updated, unit: unit)
+                state.renderer?.updatePlacedItem(updated)
             }
         }
         if result.wasBlocked {

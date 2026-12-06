@@ -80,6 +80,11 @@ final class DesignItemRenderer {
     var entityItemIDMap: [ObjectIdentifier: UUID] = [:]
     var selectedItemID: UUID?
     var isSelectedBlockedTint = false
+    /// Last camera used to billboard labels, so a freshly selected item can be oriented immediately.
+    var lastLabelCameraWorld: SIMD3<Float>?
+    var lastLabelCameraUp: SIMD3<Float>?
+    /// Side-panel unit used to format dimension labels. Rebuilt only when this changes.
+    var labelUnit: DesignInputUnit = .centimeters
     /// User toggle: hides the whole preview root (fill, edges, split pieces, prohibition icon).
     private(set) var isPreviewHidden = false
 
@@ -233,7 +238,7 @@ final class DesignItemRenderer {
 
     // MARK: - Placed items
 
-    func addPlacedItem(_ item: DesignItem, unit: MeasurementUnit) {
+    func addPlacedItem(_ item: DesignItem) {
         let visual = Self.makeItemVisual(
             unitBoxMesh: unitBoxMesh,
             prohibitionMesh: prohibitionMesh,
@@ -246,66 +251,71 @@ final class DesignItemRenderer {
         visual.root.orientation = item.worldOrientation
         visual.root.isEnabled = true
         placedContainer.addChild(visual.root)
-        attachPlacedItemMetadata(to: visual, for: item, unit: unit)
+        attachPlacedItemMetadata(to: visual, for: item)
 
-        let labels = Self.makeEdgeLabelEntities(for: item, unit: unit)
+        let labels = makeEdgeLabelEntities(for: item)
         Self.attachEdgeLabels(labels, to: visual, of: item)
+        Self.setLabelsEnabled(labels, item.id == selectedItemID)
         placedEntries.append(PlacedEntry(item: item, visual: visual, labelEntities: labels))
     }
 
-    /// Rebuilds all placed edge label meshes when Settings' `MeasurementUnit` changes.
-    func rebuildLabels(unit: MeasurementUnit) {
+    /// Updates dimension-label text when the Design side-panel unit changes. No-op if unchanged.
+    func setLabelUnit(_ unit: DesignInputUnit) {
+        guard unit != labelUnit else { return }
+        labelUnit = unit
+        rebuildLabels()
+    }
+
+    /// Rebuilds placed edge label meshes for the current `labelUnit`.
+    func rebuildLabels() {
         for idx in placedEntries.indices {
             for oldLabel in placedEntries[idx].labelEntities {
                 oldLabel.removeFromParent()
             }
             let item = placedEntries[idx].item
-            let rebuilt = Self.makeEdgeLabelEntities(for: item, unit: unit)
+            let rebuilt = makeEdgeLabelEntities(for: item)
             Self.attachEdgeLabels(rebuilt, to: placedEntries[idx].visual, of: item)
+            Self.setLabelsEnabled(rebuilt, item.id == selectedItemID)
             placedEntries[idx].labelEntities = rebuilt
             applyAccessibilityComponent(
                 to: placedEntries[idx].visual.fill,
                 item: item,
-                unit: unit,
                 isSelected: item.id == selectedItemID
             )
         }
     }
 
-    /// Billboards every placed item's 3 edge labels to face the camera.
-    /// Positions are derived from the live visual pose so a drag, twist, or level change
-    /// is picked up even if `entry.item` were briefly stale; the labels themselves are
-    /// children of the item and already follow its transform.
+    /// Billboards the selected item's edge labels to face the camera. Unselected
+    /// labels stay disabled and are not updated. Positions use the live visual pose
+    /// so a drag, twist, or level change is picked up even if `entry.item` were briefly stale.
     func updatePlacedBillboards(cameraWorld: SIMD3<Float>, cameraUp: SIMD3<Float>) {
+        lastLabelCameraWorld = cameraWorld
+        lastLabelCameraUp = cameraUp
         guard !placedEntries.isEmpty else { return }
+        let selectedID = selectedItemID
         for entry in placedEntries {
-            let segments = Self.worldEdgeLabelSegments(for: entry)
-            guard entry.labelEntities.count == segments.count else { continue }
-            for (labelRoot, seg) in zip(entry.labelEntities, segments) {
-                let labelPos = ARSceneView.Coordinator.measurementLabelWorldPosition(
-                    segmentFrom: seg.start,
-                    segmentTo: seg.end,
-                    cameraWorld: cameraWorld,
-                    meshClearance: true
-                )
-                labelRoot.setPosition(labelPos, relativeTo: nil)
-                let s = ARSceneView.Coordinator.measurementLabelUniformScaleForFixedScreenSize(
-                    cameraWorld: cameraWorld,
-                    labelWorldPosition: labelPos
-                )
-                labelRoot.scale = SIMD3<Float>(repeating: s)
-                labelRoot.setOrientation(
-                    ARSceneView.Coordinator.measurementLabelViewAlignedQuaternion(
-                        labelPosition: labelPos,
-                        segmentFrom: seg.start,
-                        segmentTo: seg.end,
-                        cameraWorld: cameraWorld,
-                        cameraUpWorld: cameraUp
-                    ),
-                    relativeTo: nil
-                )
-            }
             applyOverlayEdgeClearance(to: entry.visual, cameraWorld: cameraWorld)
+            guard entry.item.id == selectedID else { continue }
+            Self.updateLabelBillboards(entry, cameraWorld: cameraWorld, cameraUp: cameraUp)
+        }
+    }
+
+    static func updateLabelBillboards(
+        _ entry: PlacedEntry,
+        cameraWorld: SIMD3<Float>,
+        cameraUp: SIMD3<Float>
+    ) {
+        DesignLabelStyle.updateBillboards(
+            labels: entry.labelEntities,
+            segments: worldEdgeLabelSegments(for: entry),
+            cameraWorld: cameraWorld,
+            cameraUp: cameraUp
+        )
+    }
+
+    static func setLabelsEnabled(_ labels: [Entity], _ enabled: Bool) {
+        for label in labels where label.isEnabled != enabled {
+            label.isEnabled = enabled
         }
     }
 
@@ -396,9 +406,9 @@ final class DesignItemRenderer {
         return RenderedItem(root: root, fill: fill, edges: edges, prohibitionIcon: iconRoot)
     }
 
-    static func makeEdgeLabelEntities(for item: DesignItem, unit: MeasurementUnit) -> [Entity] {
+    func makeEdgeLabelEntities(for item: DesignItem) -> [Entity] {
         item.shape.localLabelSegments.map { seg in
-            let text = MeasurementUnit.formatDistanceForMesh3D(meters: Float(seg.lengthMeters), unit: unit)
+            let text = labelUnit.formatForMesh3D(meters: seg.lengthMeters)
             return ARSceneView.Coordinator.makeMeasurementLabelStack(displayText: text)
         }
     }

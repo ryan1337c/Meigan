@@ -69,6 +69,7 @@ extension ARSceneView.Coordinator {
         let state = designCoordinatorState
         state.isKeypadOpen = input.isKeypadOpen
         state.renderer?.setPreviewHidden(input.isPreviewHidden)
+        state.renderer?.setLabelUnit(input.unit)
 
         if input.deleteSelectedToken != state.lastProcessedDeleteToken {
             state.lastProcessedDeleteToken = input.deleteSelectedToken
@@ -126,7 +127,7 @@ extension ARSceneView.Coordinator {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
             }
             if let item = state.session.item(withID: id) {
-                let unit = MeasurementUnit.from(storage: measurementUnitRaw)
+                let unit = state.renderer?.labelUnit ?? .centimeters
                 let label = DesignItemRenderer.accessibilityLabel(for: item.shape, unit: unit)
                 UIAccessibility.post(notification: .announcement, argument: "Selected \(label)")
             }
@@ -190,8 +191,7 @@ extension ARSceneView.Coordinator {
         if fits {
             state.editDimensionsBlocked = false
             if let updated = state.session.update(resized) {
-                let unit = MeasurementUnit.from(storage: measurementUnitRaw)
-                state.renderer?.updatePlacedItem(updated, unit: unit)
+                state.renderer?.updatePlacedItem(updated)
             }
         } else {
             state.editDimensionsBlocked = true
@@ -233,10 +233,6 @@ extension ARSceneView.Coordinator {
             cameraWorld: camWorld,
             cameraUp: camUp
         )
-    }
-
-    func rebuildDesignItemLabels(unit: MeasurementUnit) {
-        designCoordinatorState.renderer?.rebuildLabels(unit: unit)
     }
 
     func onRingHiddenForDesign() {
