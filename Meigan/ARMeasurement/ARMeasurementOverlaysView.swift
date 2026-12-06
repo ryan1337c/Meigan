@@ -3,7 +3,7 @@
 //  Meigan
 //
 //  Full-screen HUD layered over the AR scene: back button, guidance banners, crosshair,
-//  place / clear / screenshot / scan controls, and the mode footer.
+//  clear controls, the shared action bar (`ARModeActionBar`), and the mode footer.
 //
 
 import SwiftUI
@@ -198,33 +198,20 @@ struct OverlaysView: View {
 
                     VStack(spacing: 10) {
                         if usesSideActionLayout {
-                            if showsStartScanButton {
+                            if actionBarState.showsStartScan {
                                 HStack {
                                     Spacer()
-                                    startScanButton
+                                    ARModeStartScanButton(
+                                        isReady: actionBarState.startScanReady,
+                                        isBusy: actionBarState.startScanBusy,
+                                        action: onStartScan
+                                    )
                                     Spacer()
                                 }
                                 .padding(.horizontal, 16)
                             }
                         } else {
-                            HStack(alignment: .center) {
-                                Spacer()
-                                if selectedFeature == .design && isDesignItemSelected {
-                                    designDeleteButton
-                                    Spacer()
-                                }
-                                placeMarkButton
-
-                                if showsStartScanButton {
-                                    Spacer()
-                                    startScanButton
-                                }
-
-                                Spacer()
-                                screenshotButton
-                                Spacer()
-                            }
-                            .padding(.horizontal, 16)
+                            ARModeActionBar(placement: .bottomRow, state: actionBarState, actions: actionBarActions)
                         }
                     }
                     .padding(.bottom, 8)
@@ -255,15 +242,9 @@ struct OverlaysView: View {
                 }
 
                 if usesSideActionLayout {
-                    VStack(spacing: 16) {
-                        screenshotButton
-                        placeMarkButton
-                        if selectedFeature == .design && isDesignItemSelected {
-                            designDeleteButton
-                        }
-                    }
-                    .padding(.trailing, 28)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                    ARModeActionBar(placement: .sideColumn, state: actionBarState, actions: actionBarActions)
+                        .padding(.trailing, 28)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                 }
             }
         }
@@ -272,144 +253,31 @@ struct OverlaysView: View {
         .onPreferenceChange(ARFooterHeightPreferenceKey.self, perform: onFooterHeightChange)
     }
 
-    private var showsStartScanButton: Bool {
-        selectedFeature == .flatten && flattenSegmentCount >= 3 && !flattenRelocationActive
-    }
-
-    @ViewBuilder
-    private var placeMarkButton: some View {
-        if selectedFeature == .design {
-            designPlaceButton
-        } else if selectedFeature != .identify {
-            Button {
-                onPlaceMark()
-            } label: {
-                Image(systemName: "plus.circle.fill")
-                    .font(.system(size: 80, weight: .regular))
-                    .frame(width: 100, height: 100)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!canPlaceMark)
-            .opacity(canPlaceMark ? 1 : 0.45)
-        }
-    }
-
-    private var designPlaceButton: some View {
-        Button {
-            onPlaceDesignItem()
-        } label: {
-            Label("Place", systemImage: "plus.circle.fill")
-                .labelStyle(.titleAndIcon)
-                .font(.headline.weight(.semibold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 28)
-                .padding(.vertical, 16)
-                .background(
-                    Capsule()
-                        .fill(canPlaceDesignItem ? Color.accentColor : Color.white.opacity(0.2))
-                )
-                .overlay(
-                    Capsule()
-                        .strokeBorder(
-                            Color.white.opacity(canPlaceDesignItem ? 0.25 : 0.3),
-                            lineWidth: 1
-                        )
-                )
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .disabled(!canPlaceDesignItem)
-        .opacity(canPlaceDesignItem ? 1 : 0.55)
-        .accessibilityLabel("Place")
-        .overlay(alignment: usesSideActionLayout ? .bottom : .top) {
-            if isDesignPlacementBlocked {
-                Text("Doesn't fit here")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(
-                        Capsule()
-                            .fill(Color(red: 0.92, green: 0.28, blue: 0.25).opacity(0.9))
-                    )
-                    .fixedSize()
-                    .offset(y: usesSideActionLayout ? 36 : -36)
-                    .allowsHitTesting(false)
-                    .transition(.opacity)
-            }
-        }
-        .animation(.easeInOut(duration: 0.16), value: isDesignPlacementBlocked)
-    }
-
-    private var designDeleteButton: some View {
-        Button {
-            onDeleteDesignItem()
-        } label: {
-            Label("Delete", systemImage: "trash")
-                .labelStyle(.titleAndIcon)
-                .font(.headline.weight(.semibold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 22)
-                .padding(.vertical, 16)
-                .designGlassSurface(cornerRadius: 28)
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Delete selected design item")
-    }
-
-    private var screenshotButton: some View {
-        Button {
-            onScreenshot()
-        } label: {
-            Image(systemName: "camera.fill")
-                .font(.system(size: 22, weight: .semibold))
-                .frame(width: 56, height: 56)
-                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .disabled(trackingGuideActive || isFlattenScanActive)
-        .opacity((trackingGuideActive || isFlattenScanActive) ? 0.45 : 1)
-        .padding(10)
-        .background(.thinMaterial)
-        .cornerRadius(20)
-        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-    }
-
-    private var startScanButton: some View {
-        Button {
-            onStartScan()
-        } label: {
-            Label("Start Scan", systemImage: "viewfinder")
-                .font(.headline.weight(.semibold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .foregroundColor(.white)
-        .background(
-            flattenScanCornersReady
-                ? Color(red: 0.38, green: 0.58, blue: 0.92)
-                : Color.white.opacity(0.22)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(Color.white.opacity(flattenScanCornersReady ? 0 : 0.35), lineWidth: 1)
-        )
-        .disabled(!flattenScanCornersReady || isFlattenScanActive)
-        .opacity(
-            flattenScanCornersReady && !isFlattenScanActive ? 1 : 0.72
+    private var actionBarState: ARModeActionBarState {
+        ARModeActionBarState(
+            ARModeActionBarInputs(
+                feature: selectedFeature,
+                hasValidTarget: hasValidTarget,
+                trackingGuideActive: trackingGuideActive,
+                isFlattenScanActive: isFlattenScanActive,
+                canPlaceDesignItem: canPlaceDesignItem,
+                isDesignPlacementBlocked: isDesignPlacementBlocked,
+                isDesignItemSelected: isDesignItemSelected,
+                flattenSegmentCount: flattenSegmentCount,
+                flattenRelocationActive: flattenRelocationActive,
+                flattenScanCornersReady: flattenScanCornersReady
+            )
         )
     }
 
-    private var canPlaceMark: Bool {
-        guard selectedFeature != .identify else { return false }
-        guard hasValidTarget, !trackingGuideActive, !isFlattenScanActive else { return false }
-        return true
+    /// One wiring for every mode: Design places a shape, the other modes drop a point.
+    private var actionBarActions: ARModeActionBarActions {
+        ARModeActionBarActions(
+            place: { selectedFeature == .design ? onPlaceDesignItem() : onPlaceMark() },
+            screenshot: onScreenshot,
+            delete: onDeleteDesignItem,
+            startScan: onStartScan
+        )
     }
 }
 

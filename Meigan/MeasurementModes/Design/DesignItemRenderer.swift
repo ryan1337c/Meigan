@@ -86,12 +86,12 @@ final class DesignItemRenderer {
     init(in arView: ARView) {
         let unitBox = MeshResource.generateBox(size: SIMD3<Float>(repeating: 1))
         let iconMesh = Self.generateProhibitionIconMesh(radius: 1.0, strokeWidth: 0.16)
-        let skyFill = Self.makeTranslucentMaterial(tint: Style.normalFillColor)
-        let skyEdge = Self.makeTranslucentMaterial(tint: Style.normalEdgeColor)
-        let selFill = Self.makeTranslucentMaterial(tint: Style.selectedFillColor)
-        let selEdge = Self.makeTranslucentMaterial(tint: Style.selectedEdgeColor)
-        let redFill = Self.makeTranslucentMaterial(tint: Style.coralFillColor)
-        let redEdge = Self.makeTranslucentMaterial(tint: Style.coralEdgeColor)
+        let skyFill = Self.makeFillMaterial(tint: Style.normalFillColor)
+        let skyEdge = Self.makeEdgeMaterial(tint: Style.normalEdgeColor)
+        let selFill = Self.makeFillMaterial(tint: Style.selectedFillColor)
+        let selEdge = Self.makeEdgeMaterial(tint: Style.selectedEdgeColor)
+        let redFill = Self.makeFillMaterial(tint: Style.coralFillColor)
+        let redEdge = Self.makeEdgeMaterial(tint: Style.coralEdgeColor)
         let iconMat = Self.makeProhibitionMaterial()
 
         let anchor = AnchorEntity(world: .zero)
@@ -325,22 +325,45 @@ final class DesignItemRenderer {
 
     // MARK: - Geometry & materials
 
-    private static func makeTranslucentMaterial(tint: UIColor) -> UnlitMaterial {
+    /// Ghost fill. It must not write depth: a placed fill that does hides any preview
+    /// edge passing through it, and it also punches the camera image out of the
+    /// footprint so the base reads as a solid dark disc.
+    static func makeFillMaterial(tint: UIColor) -> UnlitMaterial {
+        makeTranslucentMaterial(tint: tint, writesDepth: false)
+    }
+
+    /// Wireframe edge. Still reads the scene depth, so real furniture occludes it.
+    static func makeEdgeMaterial(tint: UIColor) -> UnlitMaterial {
+        makeTranslucentMaterial(tint: tint, writesDepth: true)
+    }
+
+    /// RealityKit draws a contact shadow under every model. Design shapes opt out,
+    /// the same way Flatten fills do.
+    static func suppressGroundingShadow(on entity: ModelEntity) {
+        if #available(iOS 18.0, *) {
+            entity.components.set(GroundingShadowComponent(castsShadow: false))
+        }
+    }
+
+    private static func makeTranslucentMaterial(tint: UIColor, writesDepth: Bool) -> UnlitMaterial {
         var mat = UnlitMaterial()
         mat.color = .init(tint: tint)
         mat.blending = .transparent(opacity: .init(floatLiteral: 1.0))
+        if #available(iOS 18.0, *) {
+            mat.writesDepth = writesDepth
+        }
         return mat
     }
 
     private static func makeProhibitionMaterial() -> UnlitMaterial {
-        var mat = makeTranslucentMaterial(tint: Style.prohibitionColor)
+        var mat = makeTranslucentMaterial(tint: Style.prohibitionColor, writesDepth: false)
         if #available(iOS 18.0, *) {
             mat.faceCulling = .none
         }
         return mat
     }
 
-    private static func makeItemVisual(
+    static func makeItemVisual(
         unitBoxMesh: MeshResource,
         prohibitionMesh: MeshResource?,
         fillMaterial: UnlitMaterial,
@@ -349,12 +372,14 @@ final class DesignItemRenderer {
     ) -> RenderedItem {
         let root = Entity()
         let fill = ModelEntity(mesh: unitBoxMesh, materials: [fillMaterial])
+        suppressGroundingShadow(on: fill)
         root.addChild(fill)
 
         var edges: [ModelEntity] = []
         edges.reserveCapacity(12)
         for _ in 0..<12 {
             let edge = ModelEntity(mesh: unitBoxMesh, materials: [edgeMaterial])
+            suppressGroundingShadow(on: edge)
             root.addChild(edge)
             edges.append(edge)
         }
@@ -362,6 +387,7 @@ final class DesignItemRenderer {
         let iconRoot = Entity()
         if let prohibitionMesh {
             let iconModel = ModelEntity(mesh: prohibitionMesh, materials: [prohibitionMaterial])
+            suppressGroundingShadow(on: iconModel)
             iconRoot.addChild(iconModel)
         }
         iconRoot.isEnabled = false

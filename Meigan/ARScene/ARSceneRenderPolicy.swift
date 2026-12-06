@@ -3,14 +3,17 @@
 //  Meigan
 //
 //  RealityKit render settings for a measuring/design app: turn off post-effects and
-//  lighting that our unlit overlays do not use, and re-apply after every `session.run`
-//  and every mode change so LiDAR reconstruction cannot restore them.
+//  lighting that our unlit overlays do not use, and re-apply after every `session.run`,
+//  every mode change, and (once each) on a session's first frame and first mesh anchor
+//  so LiDAR reconstruction cannot restore them. Writes happen only when a value differs.
 //
 
 import ARKit
 import RealityKit
 
 enum ARSceneRenderPolicy {
+    typealias SceneUnderstandingOptions = ARView.Environment.SceneUnderstanding.Options
+
     /// Visual-only flags. Collision, furniture occlusion (when enabled), and anti-aliasing are not touched.
     static let disabledEffects: ARView.RenderOptions = [
         .disableGroundingShadows,
@@ -35,15 +38,15 @@ enum ARSceneRenderPolicy {
         meshOcclusionEnabled(for: ARFooterFeature(rawValue: raw) ?? .ruler)
     }
 
-    static func apply(to arView: ARView, modeRaw: String) {
-        apply(to: arView, mode: ARFooterFeature(rawValue: modeRaw) ?? .ruler)
-    }
-
-    static func apply(to arView: ARView, mode: ARFooterFeature) {
-        arView.renderOptions.insert(disabledEffects)
-        var options = arView.environment.sceneUnderstanding.options
+    /// The scene-understanding options this policy wants for `mode`, given the current ones.
+    static func desiredSceneUnderstandingOptions(
+        from current: SceneUnderstandingOptions,
+        mode: ARFooterFeature,
+        supportsSceneMesh: Bool
+    ) -> SceneUnderstandingOptions {
+        var options = current
         options.remove(.receivesLighting)
-        if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) {
+        if supportsSceneMesh {
             options.insert(.collision)
             if meshOcclusionEnabled(for: mode) {
                 options.insert(.occlusion)
@@ -51,6 +54,32 @@ enum ARSceneRenderPolicy {
                 options.remove(.occlusion)
             }
         }
-        arView.environment.sceneUnderstanding.options = options
+        return options
+    }
+
+    @discardableResult
+    static func apply(to arView: ARView, modeRaw: String) -> Bool {
+        apply(to: arView, mode: ARFooterFeature(rawValue: modeRaw) ?? .ruler)
+    }
+
+    /// Returns true when RealityKit's state differed and something was written.
+    @discardableResult
+    static func apply(to arView: ARView, mode: ARFooterFeature) -> Bool {
+        var changed = false
+        if !arView.renderOptions.isSuperset(of: disabledEffects) {
+            arView.renderOptions.insert(disabledEffects)
+            changed = true
+        }
+        let current = arView.environment.sceneUnderstanding.options
+        let desired = desiredSceneUnderstandingOptions(
+            from: current,
+            mode: mode,
+            supportsSceneMesh: ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh)
+        )
+        if desired != current {
+            arView.environment.sceneUnderstanding.options = desired
+            changed = true
+        }
+        return changed
     }
 }

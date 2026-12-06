@@ -83,6 +83,7 @@ extension ARSceneView.Coordinator {
         lineMidHoverDotEntity = midDot
         flattenFillPreviewContainer = fillPreview
         committedFillContainer = committedContainerFill
+        prewarmRulerPlacement(in: arView)
     }
 
     /// Pass tokens from `ARSceneView.updateUIView` — coordinator-held `Binding`s for these were stale and never saw increments.

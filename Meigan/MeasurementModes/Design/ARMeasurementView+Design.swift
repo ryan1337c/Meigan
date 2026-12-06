@@ -77,7 +77,7 @@ extension ARMeasurementView {
         guard canPlaceDesignItem else { return }
         placeMarkToken += 1
         if settings.hapticFeedbackEnabled {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            MeasurementHaptics.medium()
         }
     }
 
@@ -85,7 +85,7 @@ extension ARMeasurementView {
         guard designState.isEditingSelectedItem else { return }
         designState.deleteSelectedToken += 1
         if settings.hapticFeedbackEnabled {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            MeasurementHaptics.medium()
         }
     }
 }

@@ -34,7 +34,7 @@ extension ARSceneView.Coordinator {
             return
         }
         if kind == .alert, hapticFeedbackEnabled {
-            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            MeasurementHaptics.warning()
         }
         DispatchQueue.main.async {
             self.placementBannerKind = kind
@@ -112,9 +112,7 @@ extension ARSceneView.Coordinator {
         guard let container = committedLinesContainer, let mesh = lineDashSegmentMesh else { return }
         clearEntityChildren(container)
         guard !committedSegments.isEmpty else { return }
-        var mat = UnlitMaterial()
-        mat.color = .init(tint: .white.withAlphaComponent(1.0))
-        let materials: [RealityKit.Material] = [mat]
+        let materials: [RealityKit.Material] = [MeasurementOverlayMaterials.committedLine]
         let cam = arView?.cameraTransform.translation
         for seg in committedSegments {
             let delta = seg.end - seg.start
@@ -156,9 +154,7 @@ extension ARSceneView.Coordinator {
             container.isEnabled = false
             return
         }
-        var mat = UnlitMaterial()
-        mat.color = .init(tint: .white)
-        let materials: [RealityKit.Material] = [mat]
+        let materials: [RealityKit.Material] = [MeasurementOverlayMaterials.marker]
         let cam = arView?.cameraTransform.translation
         for pos in deduped {
             let e = ModelEntity(mesh: mesh, materials: materials)
@@ -179,15 +175,21 @@ extension ARSceneView.Coordinator {
 
     func rebuildCommittedSegmentLabelEntities() {
         guard let container = committedSegmentLabelsContainer else { return }
-        clearEntityChildren(container)
         let unit = MeasurementUnit.from(storage: measurementUnitRaw)
-        for seg in committedSegments {
-            let text: String
-            if seg.lengthMeters > 1e-5 {
-                text = MeasurementUnit.formatDistanceForMesh3D(meters: seg.lengthMeters, unit: unit)
-            } else {
-                text = "-"
-            }
+        let texts = committedSegments.map { seg in
+            seg.lengthMeters > 1e-5
+                ? MeasurementUnit.formatDistanceForMesh3D(meters: seg.lengthMeters, unit: unit)
+                : "-"
+        }
+        // Keep labels whose text is unchanged (oldest first); rebuild only from the first mismatch,
+        // so adding a line builds one new label and a unit switch rebuilds every changed one.
+        let existing = Array(container.children)
+        let shared = min(texts.count, existing.count)
+        let firstChanged = (0..<shared).first { existing[$0].name != texts[$0] } ?? shared
+        for stale in existing[firstChanged...] {
+            stale.removeFromParent()
+        }
+        for text in texts[firstChanged...] {
             container.addChild(Self.makeMeasurementLabelStack(displayText: text))
         }
         container.isEnabled = !committedSegments.isEmpty
@@ -208,9 +210,7 @@ extension ARSceneView.Coordinator {
 
     func addDottedLine(from a: SIMD3<Float>, direction dir: SIMD3<Float>, length len: Float, in container: Entity) {
         guard let mesh = lineDashSegmentMesh else { return }
-        var mat = UnlitMaterial()
-        mat.color = .init(tint: .white.withAlphaComponent(0.95))
-        let materials: [RealityKit.Material] = [mat]
+        let materials: [RealityKit.Material] = [MeasurementOverlayMaterials.dottedLine]
         let cam = arView?.cameraTransform.translation
         let clearance = isMeshClearanceEnabled
         let displayStart = cam.map {

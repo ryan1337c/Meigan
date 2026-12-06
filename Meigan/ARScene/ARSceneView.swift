@@ -101,7 +101,7 @@ struct ARSceneView: UIViewRepresentable {
         var latestReticleWorldPosition: SIMD3<Float>?
         var latestReticleSurfaceNormal: SIMD3<Float>?
         let designCoordinatorState = DesignCoordinatorState()
-
+        var renderPolicyGate = ARSceneRenderPolicyGate()
         // Measurement visuals (world anchor at origin)
         var measurementAnchor: AnchorEntity?
         /// Solid geometry for all committed edges (never cleared by preview updates).

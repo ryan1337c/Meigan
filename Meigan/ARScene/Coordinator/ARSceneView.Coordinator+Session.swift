@@ -62,6 +62,8 @@ extension ARSceneView.Coordinator {
         let configuration = ARSceneView.makeWorldTrackingConfiguration()
         arView.session.run(configuration)
         ARSceneRenderPolicy.apply(to: arView, modeRaw: appliedMeasurementModeRaw)
+        renderPolicyGate.reset()
+        MeasurementHaptics.prepare()
 
         if updateSubscription == nil {
             startUpdateLoop()
@@ -106,6 +108,7 @@ extension ARSceneView.Coordinator {
         if let arView {
             ARSceneRenderPolicy.apply(to: arView, modeRaw: appliedMeasurementModeRaw)
         }
+        renderPolicyGate.reset()
 
         hideRing()
         clearAllMeasurements()

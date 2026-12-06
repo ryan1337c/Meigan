@@ -24,14 +24,17 @@ enum MeasurementLabelStyle {
     static let labelTowardCameraBiasMeters: Float = 0.007
 
     /// Font for `MeshResource.generateText` — PostScript names only (avoids CoreText display-name notes).
-    static func meshFontForGenerateText() -> MeshResource.Font {
+    static func meshFontForGenerateText() -> MeshResource.Font { resolvedMeshFont }
+
+    /// Resolved once: font lookup loads CoreText data, which is slow on first use.
+    private static let resolvedMeshFont: MeshResource.Font = {
         for psName in meshFontPostScriptCandidates {
             if let font = MeshResource.Font(name: psName, size: fontMeters) {
                 return font
             }
         }
         return MeshResource.Font.systemFont(ofSize: fontMeters)
-    }
+    }()
 
     /// Strips characters that tend to pull in fallback fonts during `generateText` shaping.
     /// `fileprivate` so `Coordinator` call sites in this file can use it (`private` would limit access to this enum only).
@@ -51,18 +54,13 @@ enum MeasurementLabelStyle {
     /// Opaque capsule geometry (gray border capsule + white inner capsule). Real geometry instead of a
     /// textured rectangle: transparent texels in a quad still write depth and punch holes in the fill behind.
     static func makePillEntity() -> ModelEntity {
-        var borderMat = UnlitMaterial()
-        borderMat.color = .init(tint: UIColor(white: 0.82, alpha: 1))
-        var innerMat = UnlitMaterial()
-        innerMat.color = .init(tint: .white)
-
         let outer = ModelEntity(
-            mesh: capsuleMesh(width: pillWidth, height: pillHeight),
-            materials: [borderMat]
+            mesh: MeasurementLabelCache.outerPillMesh,
+            materials: [MeasurementOverlayMaterials.pillBorder]
         )
         let inner = ModelEntity(
-            mesh: capsuleMesh(width: pillWidth - 2 * pillBorderWidth, height: pillHeight - 2 * pillBorderWidth),
-            materials: [innerMat]
+            mesh: MeasurementLabelCache.innerPillMesh,
+            materials: [MeasurementOverlayMaterials.pillInner]
         )
         inner.position = SIMD3<Float>(0, 0, 0.0003)
         outer.addChild(inner)
@@ -70,7 +68,7 @@ enum MeasurementLabelStyle {
     }
 
     /// Flat capsule in the local XY plane, double-sided (opaque, so coincident windings can't z-fight visibly).
-    private static func capsuleMesh(width: Float, height: Float, segmentsPerCap: Int = 12) -> MeshResource {
+    static func capsuleMesh(width: Float, height: Float, segmentsPerCap: Int = 12) -> MeshResource {
         let r = height * 0.5
         let cx = max(0, width * 0.5 - r)
         var positions: [SIMD3<Float>] = [.zero]
@@ -99,62 +97,25 @@ enum MeasurementLabelStyle {
 
 extension ARSceneView.Coordinator {
     /// Pill + extruded text stack for one segment readout (centroid-aligned like the original single label).
+    /// The root's `name` is the display text, so callers can tell whether an existing label is still current.
     static func makeMeasurementLabelStack(displayText: String) -> Entity {
         let root = Entity()
+        root.name = displayText
         let pill = MeasurementLabelStyle.makePillEntity()
         pill.position = SIMD3<Float>(0, 0, -0.0006)
-        let font = MeasurementLabelStyle.meshFontForGenerateText()
-        let frame = MeasurementLabelStyle.textFrame
-        let mesh = MeshResource.generateText(
-            MeasurementLabelStyle.meshDisplayText(displayText),
-            extrusionDepth: 0.0005,
-            font: font,
-            containerFrame: frame,
-            alignment: .center,
-            lineBreakMode: .byClipping
-        )
-        var mat = UnlitMaterial()
-        mat.color = .init(tint: UIColor.black)
-        let textEnt = ModelEntity(mesh: mesh, materials: [mat])
-        textEnt.position = SIMD3<Float>(repeating: 0)
+        let text = MeasurementLabelCache.text(for: displayText)
+        let textEnt = ModelEntity(mesh: text.mesh, materials: [MeasurementOverlayMaterials.labelText])
+        textEnt.position = text.offset
         root.addChild(pill)
         root.addChild(textEnt)
-        let box = textEnt.visualBounds(relativeTo: root)
-        let span = box.max - box.min
-        if simd_length(span) > 1e-6 {
-            let c = (box.min + box.max) * 0.5
-            textEnt.position = SIMD3<Float>(-c.x, -c.y, -c.z + 0.001)
-        } else {
-            textEnt.position = SIMD3<Float>(0, 0, 0.001)
-        }
         return root
     }
 
-
     func rebuildDraftPreviewLabelMesh(text: String) {
-        guard let textEntity = draftLabelTextEntity, let parent = textEntity.parent else { return }
-        let font = MeasurementLabelStyle.meshFontForGenerateText()
-        let frame = MeasurementLabelStyle.textFrame
-        let mesh = MeshResource.generateText(
-            MeasurementLabelStyle.meshDisplayText(text),
-            extrusionDepth: 0.0005,
-            font: font,
-            containerFrame: frame,
-            alignment: .center,
-            lineBreakMode: .byClipping
-        )
-        var mat = UnlitMaterial()
-        mat.color = .init(tint: UIColor.black)
-        textEntity.position = SIMD3<Float>(repeating: 0)
-        textEntity.model = ModelComponent(mesh: mesh, materials: [mat])
-        let box = textEntity.visualBounds(relativeTo: parent)
-        let span = box.max - box.min
-        if simd_length(span) > 1e-6 {
-            let center = (box.min + box.max) * 0.5
-            textEntity.position = SIMD3<Float>(-center.x, -center.y, -center.z + 0.001)
-        } else {
-            textEntity.position = SIMD3<Float>(0, 0, 0.001)
-        }
+        guard let textEntity = draftLabelTextEntity, textEntity.parent != nil else { return }
+        let cached = MeasurementLabelCache.text(for: text)
+        textEntity.model = ModelComponent(mesh: cached.mesh, materials: [MeasurementOverlayMaterials.labelText])
+        textEntity.position = cached.offset
     }
 
     /// Scale ∝ distance so angular size on screen stays ~constant (RealityKit has no z‑index; this is the usual AR HUD trick).

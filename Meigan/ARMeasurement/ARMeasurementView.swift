@@ -250,7 +250,7 @@ struct ARMeasurementView: View {
                             placeMarkToken += 1
                             arMeasurementUILog.notice("onPlaceMark: placeMarkToken=\(placeMarkToken) after increment")
                             if settings.hapticFeedbackEnabled {
-                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                MeasurementHaptics.medium()
                             }
                         },
                         onPlaceDesignItem: handleDesignPlaceTap, onDeleteDesignItem: handleDesignDeleteTap,
