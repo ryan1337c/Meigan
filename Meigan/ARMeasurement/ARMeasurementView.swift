@@ -203,6 +203,8 @@ struct ARMeasurementView: View {
                         IdentifyOverlay(detections: identifyDetections)
                     }
 
+                    designModeOverlay(isSelected: selectedFeature == .design, isCoachingActive: isCoachingActive, footerHeight: flattenFooterHeight)
+
                     OverlaysView(
                         isCoachingActive: isCoachingActive,
                         isRelocalizing: isRelocalizing,
@@ -268,8 +270,6 @@ struct ARMeasurementView: View {
                             flattenFooterHeight = clamped
                         }
                     )
-
-                    designModeOverlay(isSelected: selectedFeature == .design, isCoachingActive: isCoachingActive, footerHeight: flattenFooterHeight)
 
                     if let preview = screenshotPreviewImage {
                         ScreenshotPreviewOverlay(

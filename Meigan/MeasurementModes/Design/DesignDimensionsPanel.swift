@@ -2,9 +2,10 @@
 //  DesignDimensionsPanel.swift
 //  Meigan
 //
-//  Collapsible glass panel for entering Width, Depth, and Height in Design Mode
-//  (plus Pitch / Yaw / Roll while a placed item is selected).
-//  iPad: leading side panel of stepper/slider cards. iPhone: single-axis compact card.
+//  Collapsible glass panel for entering shape parameters in Design Mode (plus Pitch / Yaw /
+//  Roll while a placed item is selected).
+//  iPad: leading side panel with Dimensions / Rotation tabs, one stack rendered at a time.
+//  iPhone: single-axis compact card.
 //  Typing happens in the separate docked `DesignKeypadDock`, never inside the panel.
 //
 
@@ -27,18 +28,52 @@ struct DesignDimensionsPanel: View {
 
     var body: some View {
         Group {
-            if state.isPanelExpanded {
-                expandedPanel
-                    .transition(Self.panelTransition)
+            if layout == .regular {
+                regularOrCollapsed
             } else {
-                collapsedPill
-                    .transition(Self.panelTransition)
+                compactStack
             }
         }
         .foregroundStyle(.white)
     }
 
     // MARK: - Views
+
+    @ViewBuilder
+    private var regularOrCollapsed: some View {
+        if state.isPanelExpanded {
+            expandedPanel
+                .transition(Self.panelTransition)
+        } else {
+            collapsedPill
+                .transition(Self.panelTransition)
+        }
+    }
+
+    /// Warning sits just above the card or handle and travels with it. In landscape the stack
+    /// is height-limited, so it scrolls instead of growing into the top bar.
+    @ViewBuilder
+    private var compactStack: some View {
+        if layout == .compactLandscape {
+            ViewThatFits(in: .vertical) {
+                compactStackContent
+                ScrollView(showsIndicators: false) { compactStackContent }
+            }
+        } else {
+            compactStackContent
+        }
+    }
+
+    private var compactStackContent: some View {
+        VStack(spacing: DesignFitWarningBanner.spacing) {
+            if state.showsCompactFitWarning {
+                DesignFitWarningBanner()
+                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
+            }
+            regularOrCollapsed
+        }
+        .animation(Self.panelAnimation, value: state.showsCompactFitWarning)
+    }
 
     @ViewBuilder
     private var expandedPanel: some View {
@@ -67,13 +102,14 @@ struct DesignDimensionsPanel: View {
     private var sidebarContent: some View {
         VStack(alignment: .leading, spacing: 10) {
             panelHeader
-            if !state.isEditingSelectedItem {
+            if state.isEditingSelectedItem {
+                DesignPanelTabBar(state: $state)
+            } else {
                 DesignShapePickerSection(
                     selectedKind: state.selectedShapeKind,
                     onSelect: { state.selectShapeKind($0) }
                 )
             }
-            unitPicker
 
             if state.isEditDimensionsBlocked {
                 Text("Doesn't fit here")
@@ -83,44 +119,46 @@ struct DesignDimensionsPanel: View {
                     .accessibilityLabel("Doesn't fit here")
             }
 
-            ForEach(state.activeParameterSchema) { parameter in
-                DesignDimensionCard(
-                    draft: $state.draft,
-                    parameter: parameter,
-                    isEditing: state.activeAxis == parameter.id,
-                    hapticsEnabled: hapticsEnabled,
-                    onEditValue: { state.beginEditing(parameter.id) }
-                )
-            }
-
-            if state.isEditingSelectedItem {
+            if state.inspectorTab == .rotation {
                 DesignRotationSection(state: $state, hapticsEnabled: hapticsEnabled)
+            } else {
+                unitPicker
+                ForEach(state.activeParameterSchema) { parameter in
+                    DesignDimensionCard(
+                        draft: $state.draft,
+                        parameter: parameter,
+                        isEditing: state.activeAxis == parameter.id,
+                        hapticsEnabled: hapticsEnabled,
+                        onEditValue: { state.beginEditing(parameter.id) }
+                    )
+                }
             }
         }
-        .padding(14)
+        .padding(.horizontal, 14)
+        .padding(.top, 6)
+        .padding(.bottom, 14)
     }
 
+    /// Title and minimize chevron live inside the glass container; the chevron hugs the
+    /// trailing edge with no ring behind it.
     private var panelHeader: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             Text(state.isEditingSelectedItem ? "Editing item" : "Dimensions")
                 .font(.headline)
                 .foregroundStyle(.white.opacity(0.95))
                 .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
 
             Spacer(minLength: 0)
 
-            Button(action: collapse) {
-                Image(systemName: "chevron.left")
-                    .font(.footnote.weight(.bold))
-                    .foregroundStyle(.white.opacity(0.85))
-                    .frame(width: 32, height: 32)
-                    .background(Circle().fill(Color.white.opacity(0.12)))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Collapse dimensions panel")
+            DesignMinimizeChevron(
+                systemImage: "chevron.left",
+                accessibilityLabel: "Collapse dimensions panel",
+                action: collapse
+            )
+            .padding(.trailing, -10)
         }
+        .frame(minHeight: DesignInspectorStyle.minTarget)
     }
 
     private var unitPicker: some View {
@@ -150,7 +188,7 @@ struct DesignDimensionsPanel: View {
         .padding(3)
         .background(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(Color.black.opacity(0.28))
+                .fill(DesignInspectorStyle.trackFill)
         )
     }
 

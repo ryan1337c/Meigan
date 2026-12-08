@@ -20,12 +20,16 @@ struct ARModeActionBar: View {
     let placement: Placement
     let state: ARModeActionBarState
     let actions: ARModeActionBarActions
+    /// `.standard` everywhere except short landscape windows, which pass `.condensed`.
+    var scale: ARModeActionBarScale = .standard
 
     var body: some View {
         switch placement {
         case .bottomRow:
-            ARModeActionBarLayout(axis: .row) {
+            ARModeActionBarLayout(axis: .row, rowHeight: scale.placeFrame, columnSpacing: scale.spacing) {
+                resetButton
                 deleteButton
+                undoButton
                 placeButton
                 startScanSlot
                 screenshotButton
@@ -33,10 +37,12 @@ struct ARModeActionBar: View {
             .padding(.horizontal, 16)
             .animation(.easeInOut(duration: 0.22), value: state.slotSignature)
         case .sideColumn:
-            ARModeActionBarLayout(axis: .column) {
+            ARModeActionBarLayout(axis: .column, rowHeight: scale.placeFrame, columnSpacing: scale.spacing) {
                 screenshotButton
                 placeButton
                 deleteButton
+                undoButton
+                resetButton
             }
             .animation(.easeInOut(duration: 0.22), value: state.slotSignature)
         }
@@ -47,9 +53,12 @@ struct ARModeActionBar: View {
     private var placeButton: some View {
         Button(action: actions.place) {
             Image(systemName: state.placeIcon)
-                .font(.system(size: 80, weight: .regular))
+                .font(.system(size: scale.placeSymbol, weight: .regular))
                 .foregroundStyle(.white)
-                .frame(width: 100, height: 100)
+                .frame(
+                    width: scale.placeFrame,
+                    height: scale.placeFrame
+                )
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -58,7 +67,7 @@ struct ARModeActionBar: View {
         .accessibilityLabel(state.placeAccessibilityLabel)
         .overlay(alignment: placement == .sideColumn ? .bottom : .top) { placementHint }
         .animation(.easeInOut(duration: 0.16), value: state.placementHint)
-        .modifier(SlotVisibility(isVisible: state.showsPlace))
+        .modifier(SlotVisibility(isVisible: state.showsPlace, isCentered: state.centersPlace))
     }
 
     @ViewBuilder
@@ -81,36 +90,73 @@ struct ARModeActionBar: View {
     private var screenshotButton: some View {
         Button(action: actions.screenshot) {
             Image(systemName: state.screenshotIcon)
-                .font(.system(size: 22, weight: .semibold))
+                .font(.system(size: scale.glyph, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: 56, height: 56)
-                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .frame(
+                    width: scale.glyphFrame,
+                    height: scale.glyphFrame
+                )
+                .contentShape(RoundedRectangle(cornerRadius: scale.cameraCorner, style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(!state.screenshotEnabled)
         .modifier(DimWhenDisabled(isEnabled: state.screenshotEnabled))
-        .accessibilityLabel("Screenshot")
-        .padding(10)
+        .accessibilityLabel("Camera")
+        .accessibilityHint("Takes a screenshot of the scene")
+        .padding(scale.padding)
         .background(.thinMaterial)
-        .cornerRadius(20)
-        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .cornerRadius(scale.cameraCorner)
+        .contentShape(RoundedRectangle(cornerRadius: scale.cameraCorner, style: .continuous))
         .layoutValue(key: ARModeActionSlotVisibleKey.self, value: true)
     }
 
-    private var deleteButton: some View {
-        Button(action: actions.delete) {
-            Label("Delete", systemImage: "trash")
-                .labelStyle(.titleAndIcon)
-                .font(.headline.weight(.semibold))
+    /// Icon-only glass buttons. Delete, Undo and Reset share one footprint (the bottom row uses
+    /// the slimmer `rowSide…` metrics so two fit beside the plus).
+    private func sideButton(
+        icon: String,
+        label: String,
+        hint: String,
+        isVisible: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        let inRow = placement == .bottomRow
+        let frame = inRow ? ARModeActionBarMetrics.rowSideGlyphFrame : scale.glyphFrame
+        let padding = inRow ? ARModeActionBarMetrics.rowSidePadding : scale.padding
+        return Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: scale.glyph, weight: .semibold))
                 .foregroundStyle(.white)
-                .padding(.horizontal, 22)
-                .padding(.vertical, 16)
-                .designGlassSurface(cornerRadius: 28)
-                .contentShape(Capsule())
+                .frame(width: frame, height: frame)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Delete selected design item")
-        .modifier(SlotVisibility(isVisible: state.showsDelete))
+        .padding(padding)
+        .designGlassSurface(cornerRadius: (frame + padding * 2) / 2)
+        .contentShape(Circle())
+        .accessibilityLabel(label)
+        .accessibilityHint(hint)
+        .modifier(SlotVisibility(isVisible: isVisible))
+    }
+
+    private var deleteButton: some View {
+        sideButton(
+            icon: "trash", label: "Delete", hint: "Deletes the selected design item",
+            isVisible: state.showsDelete, action: actions.delete
+        )
+    }
+
+    private var undoButton: some View {
+        sideButton(
+            icon: "arrow.uturn.backward", label: "Undo", hint: "Not available yet",
+            isVisible: state.showsUndo, action: actions.undo
+        )
+    }
+
+    private var resetButton: some View {
+        sideButton(
+            icon: "arrow.counterclockwise", label: "Reset", hint: "Not available yet",
+            isVisible: state.showsReset, action: actions.reset
+        )
     }
 
     private var startScanSlot: some View {
@@ -144,6 +190,7 @@ private struct DimWhenDisabled: ViewModifier {
 private struct SlotVisibility: ViewModifier {
     let isVisible: Bool
     var isFlexible = false
+    var isCentered = false
 
     func body(content: Content) -> some View {
         content
@@ -152,5 +199,6 @@ private struct SlotVisibility: ViewModifier {
             .accessibilityHidden(!isVisible)
             .layoutValue(key: ARModeActionSlotVisibleKey.self, value: isVisible)
             .layoutValue(key: ARModeActionSlotFlexibleKey.self, value: isFlexible)
+            .layoutValue(key: ARModeActionSlotCenteredKey.self, value: isCentered)
     }
 }

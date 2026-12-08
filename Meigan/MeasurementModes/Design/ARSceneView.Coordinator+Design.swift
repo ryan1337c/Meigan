@@ -24,10 +24,10 @@ final class DesignCoordinatorState {
     var lastProcessedRotationEditToken = 0
     var appliedShape: DesignShape?
     var isKeypadOpen = false
+    var isPanelExpanded = true
     var lastProcessedDeleteToken = 0
-    var lastProcessedDismissLidarSweepToken = 0
     var dismissKeypadToken = 0
-    var lidarSweepGuide = LidarSweepGuide()
+    var collapsePanelToken = 0
     var editDimensionsBlocked = false
     var lastPreviewYaw: Float = 0
     var fitHysteresis = DesignFitHysteresis()
@@ -68,6 +68,7 @@ extension ARSceneView.Coordinator {
     func syncDesignInputFromSwiftUI(_ input: DesignSceneInput) {
         let state = designCoordinatorState
         state.isKeypadOpen = input.isKeypadOpen
+        state.isPanelExpanded = input.isPanelExpanded
         state.renderer?.setPreviewHidden(input.isPreviewHidden)
         state.renderer?.setLabelUnit(input.unit)
 
@@ -75,13 +76,6 @@ extension ARSceneView.Coordinator {
             state.lastProcessedDeleteToken = input.deleteSelectedToken
             deleteSelectedDesignItem()
             return
-        }
-
-        if input.dismissLidarSweepToken != state.lastProcessedDismissLidarSweepToken {
-            state.lastProcessedDismissLidarSweepToken = input.dismissLidarSweepToken
-            if input.dismissLidarSweepToken > 0 {
-                state.lidarSweepGuide.dismiss()
-            }
         }
 
         if let edit = input.rotationEdit, edit.token != state.lastProcessedRotationEditToken {
@@ -103,7 +97,8 @@ extension ARSceneView.Coordinator {
         let state = designCoordinatorState
         let action = state.selectionController.resolveTap(
             hitItemID: hitItemID,
-            isKeypadOpen: state.isKeypadOpen
+            isKeypadOpen: state.isKeypadOpen,
+            isPanelExpanded: state.isPanelExpanded
         )
 
         switch action {
@@ -112,6 +107,13 @@ extension ARSceneView.Coordinator {
 
         case .dismissKeypad:
             state.dismissKeypadToken += 1
+            publishDesignSceneStatus(
+                hasValidSurface: hasHorizontalDesignSurface,
+                isValidPlacement: state.fitHysteresis.committedResult.isValid
+            )
+
+        case .collapsePanel:
+            state.collapsePanelToken += 1
             publishDesignSceneStatus(
                 hasValidSurface: hasHorizontalDesignSurface,
                 isValidPlacement: state.fitHysteresis.committedResult.isValid
@@ -138,6 +140,7 @@ extension ARSceneView.Coordinator {
             state.manipulationHandler?.cancelActiveManipulation()
             state.renderer?.setSelectedItem(id: nil, isBlockedTint: false)
             state.resetFitState()
+            state.collapsePanelToken += 1
             UIAccessibility.post(notification: .announcement, argument: "Selection cleared")
             publishDesignSceneStatus(hasValidSurface: hasHorizontalDesignSurface, isValidPlacement: true)
         }
@@ -272,7 +275,7 @@ extension ARSceneView.Coordinator {
             editDimensionsBlocked: state.editDimensionsBlocked,
             rotationBlocked: state.rotationController?.isShowingBlocked ?? false,
             dismissKeypadToken: state.dismissKeypadToken,
-            showsLidarSweepBanner: state.lidarSweepGuide.shouldShow
+            collapsePanelToken: state.collapsePanelToken
         )
         guard next != state.lastPublishedStatus else { return }
         state.lastPublishedStatus = next

@@ -7,11 +7,11 @@
 //
 
 import SwiftUI
-import UIKit
 
 // View for crosshair, buttons, etc.
 struct OverlaysView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     let isCoachingActive: Bool
     let isRelocalizing: Bool
@@ -52,12 +52,9 @@ struct OverlaysView: View {
         !trackingGuideMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private var usesSideActionLayout: Bool {
-        if horizontalSizeClass == .regular {
-            return true
-        }
-        let screenBounds = UIScreen.main.bounds
-        return min(screenBounds.width, screenBounds.height) >= 700
+    /// How the HUD is arranged for this window (see `ARLayoutMode`).
+    private var layoutMode: ARLayoutMode {
+        .resolve(horizontal: horizontalSizeClass, vertical: verticalSizeClass)
     }
 
     private var hintText: String {
@@ -125,79 +122,12 @@ struct OverlaysView: View {
                 // so ring and dot render in the same RealityKit pass and cannot drift apart.
 
                 VStack(spacing: 0) {
-                    // Top controls
-                    HStack {
-                        Button {
-                            onBack()
-                        } label: {
-                            Image(systemName: "arrow.backward")
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .frame(minWidth: 46, minHeight: 46)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.regular)
-                        .disabled(isFlattenScanActive)
-                        .opacity(isFlattenScanActive ? 0.45 : 1)
-                        .accessibilityLabel("Back")
-
-                        Spacer()
-
-                        Button {
-                            onClearMarks()
-                        } label: {
-                            Text("Clear All")
-                                .font(.callout.weight(.semibold))
-                                .foregroundStyle(hasPinnedPoints ? Color.white : Color.white.opacity(0.4))
-                                .animation(.easeInOut(duration: 0.28), value: hasPinnedPoints)
-                                .frame(minWidth: 56, minHeight: 46)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.regular)
-                        .disabled(isFlattenScanActive || (selectedFeature == .design && !hasPinnedPoints))
-                        .opacity(isFlattenScanActive ? 0.45 : 1)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
-                    .padding(.bottom, 22)
-
-                    if isFlattenScanActive {
-                        Color.clear
-                            .frame(height: 1)
-                            .padding(.top, 4)
-                    } else if let savedMessage = photoSavedBannerMessage {
-                        TopDownNoticeBanner(message: savedMessage)
-                            .padding(.top, 4)
-                            .transition(.move(edge: .top).combined(with: .opacity))
-                    } else {
-                        VStack(spacing: 6) {
-                            if !trackingGuideActive, !isFlattenScanActive, !trimmedHintText.isEmpty {
-                                Text(hintText)
-                                    .font(.callout.weight(.semibold))
-                                    .multilineTextAlignment(.center)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 8)
-                                    .background(.thinMaterial)
-                                    .overlay(
-                                        Capsule()
-                                            .fill(Color.black.opacity(0.25))
-                                    )
-                                    .clipShape(Capsule())
-                                    .padding(.top, 4)
-                                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
-                            }
-
-                            OverlayGuideBanner(text: secondaryGuideText, kind: secondaryGuideKind)
-                        }
-                        .animation(.easeIn(duration: 0.14), value: guidanceAnimationSignature)
-                    }
+                    topChrome
 
                     Spacer()
 
                     VStack(spacing: 10) {
-                        if usesSideActionLayout {
+                        if layoutMode.usesSideRail {
                             if actionBarState.showsStartScan {
                                 HStack {
                                     Spacer()
@@ -214,7 +144,14 @@ struct OverlaysView: View {
                             ARModeActionBar(placement: .bottomRow, state: actionBarState, actions: actionBarActions)
                         }
                     }
-                    .padding(.bottom, 8)
+                    .padding(.bottom, ARModeActionBarMetrics.compactRowBottomPadding)
+                }
+                .overlay(alignment: .trailing) {
+                    // Landscape phones: the iPad arrangement, condensed. Overlaying the VStack
+                    // (not the full screen) keeps the rail clear of the footer.
+                    if layoutMode == .landscapeRail {
+                        ARLandscapeActionRail(state: actionBarState, actions: actionBarActions)
+                    }
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     ARApplicationFooter(
@@ -241,7 +178,7 @@ struct OverlaysView: View {
                     }
                 }
 
-                if usesSideActionLayout {
+                if layoutMode == .regular {
                     ARModeActionBar(placement: .sideColumn, state: actionBarState, actions: actionBarActions)
                         .padding(.trailing, 28)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
@@ -253,8 +190,106 @@ struct OverlaysView: View {
         .onPreferenceChange(ARFooterHeightPreferenceKey.self, perform: onFooterHeightChange)
     }
 
+    private var isDesignMode: Bool {
+        selectedFeature == .design
+    }
+
+    /// Guides always sit in the top bar between Back and Clear All, in every layout. The Design
+    /// panel starts below the bar (`DesignTopChromeLayout.panelTopInset`), so they never overlap it.
+    /// Landscape phones also hold space for the eye beside Clear All, which keeps the trailing
+    /// rail below a single short row.
+    private var topChrome: some View {
+        HStack(alignment: .top, spacing: DesignTopChromeLayout.columnSpacing) {
+            backButton
+            guidanceSlot
+                .frame(maxWidth: layoutMode == .regular ? DesignTopChromeLayout.bannerMaxWidth : .infinity)
+                .frame(maxWidth: .infinity, minHeight: DesignTopChromeLayout.controlMinHeight)
+            if isDesignMode, layoutMode == .landscapeRail {
+                DesignPreviewToggleButton.slotReserve
+            }
+            clearButton
+        }
+        .padding(.horizontal, DesignTopChromeLayout.rowHorizontalPadding)
+        .padding(.top, DesignTopChromeLayout.rowTopPadding)
+        .padding(.bottom, isDesignMode ? DesignTopChromeLayout.spacingBelowClear : 8)
+    }
+
+    @ViewBuilder
+    private var guidanceSlot: some View {
+        let lineLimit = layoutMode.guideLineLimit
+        if isFlattenScanActive {
+            Color.clear
+                .frame(height: 1)
+        } else if let savedMessage = photoSavedBannerMessage {
+            TopDownNoticeBanner(message: savedMessage, sitsInTopBar: true, lineLimit: lineLimit)
+                .transition(.move(edge: .top).combined(with: .opacity))
+        } else {
+            VStack(spacing: 4) {
+                if !trackingGuideActive, !isFlattenScanActive, !trimmedHintText.isEmpty {
+                    Text(hintText)
+                        .font(.callout.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(lineLimit)
+                        .minimumScaleFactor(0.75)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, DesignTopChromeLayout.guideVerticalPadding)
+                        .background(.thinMaterial)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(Color.black.opacity(0.25))
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                }
+
+                OverlayGuideBanner(
+                    text: secondaryGuideText,
+                    kind: secondaryGuideKind,
+                    sitsInTopBar: true,
+                    lineLimit: lineLimit
+                )
+            }
+            .frame(maxWidth: .infinity)
+            .animation(.easeIn(duration: 0.14), value: guidanceAnimationSignature)
+        }
+    }
+
+    private var backButton: some View {
+        Button {
+            onBack()
+        } label: {
+            Image(systemName: "arrow.backward")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(minWidth: 46, minHeight: 46)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.regular)
+        .disabled(isFlattenScanActive)
+        .opacity(isFlattenScanActive ? 0.45 : 1)
+        .accessibilityLabel("Back")
+    }
+
+    private var clearButton: some View {
+        Button {
+            onClearMarks()
+        } label: {
+            Text("Clear All")
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(hasPinnedPoints ? Color.white : Color.white.opacity(0.4))
+                .animation(.easeInOut(duration: 0.28), value: hasPinnedPoints)
+                .frame(minWidth: 56, minHeight: 46)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.regular)
+        .disabled(isFlattenScanActive || (selectedFeature == .design && !hasPinnedPoints))
+        .opacity(isFlattenScanActive ? 0.45 : 1)
+    }
+
     private var actionBarState: ARModeActionBarState {
-        ARModeActionBarState(
+        var state = ARModeActionBarState(
             ARModeActionBarInputs(
                 feature: selectedFeature,
                 hasValidTarget: hasValidTarget,
@@ -265,9 +300,16 @@ struct OverlaysView: View {
                 isDesignItemSelected: isDesignItemSelected,
                 flattenSegmentCount: flattenSegmentCount,
                 flattenRelocationActive: flattenRelocationActive,
-                flattenScanCornersReady: flattenScanCornersReady
+                flattenScanCornersReady: flattenScanCornersReady,
+                showsDesignRowActions: layoutMode == .compactPortrait
             )
         )
+        // Phones (portrait and landscape): "Doesn't fit here" is attached to the Design panel,
+        // not the plus. Only the iPad layout shows it beside the plus.
+        if layoutMode != .regular {
+            state.placementHint = nil
+        }
+        return state
     }
 
     /// One wiring for every mode: Design places a shape, the other modes drop a point.

@@ -154,4 +154,34 @@ struct DesignSelectionTests {
         #expect(state.activeAxis == nil)
         #expect(state.activeEditItemID == itemID)
     }
+
+    @Test func emptyTapCollapsesAnExpandedPanelAndDeselectsWhenKeypadIsClosed() {
+        let controller = DesignSelectionController()
+        let itemID = UUID()
+
+        #expect(controller.resolveTap(hitItemID: nil, isKeypadOpen: false, isPanelExpanded: false) == .none)
+        #expect(controller.resolveTap(hitItemID: nil, isKeypadOpen: false, isPanelExpanded: true) == .collapsePanel)
+
+        #expect(controller.resolveTap(hitItemID: itemID, isKeypadOpen: false, isPanelExpanded: true) == .select(itemID))
+        #expect(controller.resolveTap(hitItemID: nil, isKeypadOpen: true, isPanelExpanded: true) == .dismissKeypad)
+        #expect(controller.selectedItemID == itemID)
+        #expect(controller.resolveTap(hitItemID: nil, isKeypadOpen: false, isPanelExpanded: true) == .deselect)
+        #expect(controller.selectedItemID == nil)
+    }
+
+    @Test func collapsePanelTokenMinimizesThePanelAndClosesTheKeypad() throws {
+        var state = DesignModeState(initialUnit: .centimeters, isSeeded: true)
+        state.beginEditing(.width)
+        #expect(state.isPanelExpanded)
+        #expect(state.activeAxis == .width)
+
+        let collapse = DesignSceneStatus(collapsePanelToken: 1)
+        state.syncFromSceneStatus(collapse, locale: posix)
+        #expect(!state.isPanelExpanded)
+        #expect(state.activeAxis == nil)
+
+        state.setPanelExpanded(true)
+        state.syncFromSceneStatus(collapse, locale: posix)
+        #expect(state.isPanelExpanded)
+    }
 }

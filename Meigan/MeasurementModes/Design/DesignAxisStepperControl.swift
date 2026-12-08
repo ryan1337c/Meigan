@@ -17,14 +17,23 @@ struct DesignAxisStepperControl: View {
     let valueFontSize: CGFloat
     let hapticsEnabled: Bool
     let onEditValue: () -> Void
+    /// Portrait merged container: 44 pt steppers, a tighter gap and a thinner slider.
+    var isCompact = false
 
-    @ScaledMetric(relativeTo: .title3) private var stepperSize: CGFloat = 48
+    @ScaledMetric(relativeTo: .title3) private var scaledStepperSize: CGFloat = 48
+
+    private var stepperSize: CGFloat { isCompact ? 44 : scaledStepperSize }
+    private var sliderGap: CGFloat { isCompact ? 2 : Self.sliderGap }
+
+    private static let sliderGap: CGFloat = 14
+    private static let sliderInset: CGFloat = 6
 
     private var unit: DesignInputUnit { draft.unit }
     private var text: String { draft[parameter.id] }
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: sliderGap) {
+            // - and + sit on the outer edges; the value takes the space between them.
             HStack(spacing: 8) {
                 stepButton(direction: -1, systemImage: "minus", label: "Decrease \(parameter.label)")
                 valueButton
@@ -32,8 +41,11 @@ struct DesignAxisStepperControl: View {
             }
 
             if showsSlider {
+                // Clear vertical gap and a small inset keep the slider handle away from the steppers.
                 Slider(value: sliderValue, in: unit.sliderRange, step: unit.stepSize)
                     .tint(Color(red: 0.35, green: 0.78, blue: 0.98))
+                    .controlSize(isCompact ? .mini : .regular)
+                    .padding(.horizontal, Self.sliderInset)
                     .accessibilityLabel("\(parameter.label) slider")
                     .accessibilityValue(text.isEmpty ? "empty" : "\(text) \(unit.symbol)")
             }

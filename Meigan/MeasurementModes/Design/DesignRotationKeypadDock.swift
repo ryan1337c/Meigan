@@ -15,7 +15,6 @@ struct DesignRotationKeypadDock: View {
     let hapticsEnabled: Bool
 
     @ScaledMetric(relativeTo: .title2) private var regularKeyHeight: CGFloat = 60
-    @ScaledMetric(relativeTo: .title2) private var phoneKeyHeight: CGFloat = 52
     @ScaledMetric(relativeTo: .title2) private var landscapeKeyHeight: CGFloat = 44
 
     private var decimalSeparator: String {
@@ -25,27 +24,49 @@ struct DesignRotationKeypadDock: View {
     private var keyHeight: CGFloat {
         switch layout {
         case .regular:          return regularKeyHeight
-        case .compactPortrait:  return min(phoneKeyHeight, 60)
+        case .compactPortrait:  return min(landscapeKeyHeight, 52)
         case .compactLandscape: return min(landscapeKeyHeight, 52)
+        }
+    }
+
+    private static func arrangement(for layout: DesignPanelLayout) -> DesignNumericKeypad.Arrangement {
+        switch layout {
+        case .regular: return .threeColumns
+        case .compactPortrait: return .sixColumns
+        case .compactLandscape: return .sixColumns
         }
     }
 
     var body: some View {
         if let axis = state.rotation.activeAxis {
-            VStack(spacing: layout == .compactLandscape ? 8 : 12) {
+            VStack(spacing: layout == .regular ? 12 : 4) {
                 DesignKeypadToolbar(
                     fields: DesignRotationAxis.allCases,
                     activeField: axis,
                     label: { $0.label },
-                    showsFieldArrows: layout != .compactLandscape,
+                    showsFieldArrows: layout == .regular,
                     onSelect: { state.beginEditing($0) },
                     onDone: { state.endEditing() }
-                )
+                ) {
+                    if layout == .compactPortrait {
+                        HStack(spacing: 6) {
+                            signButton
+                            DesignKeypadInlineReadout(
+                                text: state.rotation.text,
+                                unitSymbol: "°",
+                                accessibilityLabel: "\(axis.label) in degrees"
+                            )
+                        }
+                    }
+                }
 
-                readout(for: axis)
+                if layout != .compactPortrait {
+                    readout(for: axis)
+                }
+
 
                 DesignNumericKeypad(
-                    arrangement: layout == .regular ? .threeColumns : .fourColumns,
+                    arrangement: Self.arrangement(for: layout),
                     decimalSeparator: decimalSeparator,
                     isDecimalEnabled: DesignKeypadInput.canInsertDecimal(
                         in: state.rotation.text,
@@ -58,9 +79,7 @@ struct DesignRotationKeypadDock: View {
                     }
                 )
             }
-            .padding(layout == .compactLandscape ? 10 : 14)
-            .designGlassSurface(cornerRadius: layout == .compactLandscape ? 24 : 30)
-            .foregroundStyle(.white)
+            .designDockSurface(layout: layout)
         }
     }
 
@@ -95,7 +114,7 @@ struct DesignRotationKeypadDock: View {
             .accessibilityLabel("Toggle negative")
 
             Text(text.isEmpty ? "0" : text)
-                .font(.system(size: layout == .compactLandscape ? 26 : 34, weight: .semibold, design: .rounded).monospacedDigit())
+                .font(.system(size: layout == .regular ? 34 : 26, weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundStyle(text.isEmpty ? .white.opacity(0.4) : .white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
@@ -117,5 +136,20 @@ struct DesignRotationKeypadDock: View {
         if hapticsEnabled {
             UISelectionFeedbackGenerator().selectionChanged()
         }
+    }
+
+    private var signButton: some View {
+        Button {
+            state.rotation.toggleSign(decimalSeparator: decimalSeparator)
+            selectionHaptic()
+        } label: {
+            Text("±")
+                .font(.title3.weight(.semibold))
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(Color.white.opacity(0.14)))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Toggle negative")
     }
 }

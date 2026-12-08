@@ -4,7 +4,7 @@
 //
 //  Pitch / Yaw / Roll controls for the selected Design Item: a tappable degree value
 //  (opens the docked keypad) with a slider per axis, and a Reset upright button.
-//  `DesignRotationSection` lists all three axes (iPad side panel); `DesignCompactRotationControls`
+//  `DesignRotationSection` lists all three axes (iPad Rotation tab); `DesignCompactRotationControls`
 //  shows one axis at a time (iPhone card).
 //
 
@@ -17,6 +17,7 @@ struct DesignRotationAxisControl: View {
     let axis: DesignRotationAxis
     let valueFontSize: CGFloat
     let onEditValue: () -> Void
+    var isCompact = false
 
     private var isTyping: Bool { editor.activeAxis == axis }
     private var valueText: String {
@@ -57,6 +58,7 @@ struct DesignRotationAxisControl: View {
                 onEditingChanged: { editor.setSliderActive($0) }
             )
             .tint(Color(red: 0.35, green: 0.78, blue: 0.98))
+            .controlSize(isCompact ? .mini : .regular)
             .accessibilityLabel("\(axis.label) slider")
             .accessibilityValue("\(valueText) degrees")
         }
@@ -100,7 +102,7 @@ struct DesignResetUprightButton: View {
     }
 }
 
-/// iPad side panel: all three axes with a header and Reset upright.
+/// iPad Rotation tab: all three axes with Reset upright (the tab bar already names the section).
 struct DesignRotationSection: View {
     @Binding var state: DesignModeState
     let hapticsEnabled: Bool
@@ -108,9 +110,6 @@ struct DesignRotationSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Rotation")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.9))
                 Spacer(minLength: 4)
                 DesignResetUprightButton(editor: $state.rotation, hapticsEnabled: hapticsEnabled)
             }
@@ -137,26 +136,30 @@ struct DesignRotationSection: View {
     }
 }
 
-/// iPhone card: Pitch / Yaw / Roll selector, Reset upright, a trailing accessory, and one axis control.
-struct DesignCompactRotationControls<Accessory: View>: View {
+/// iPhone card: Pitch / Yaw / Roll selector, Reset upright, and one axis control.
+struct DesignCompactRotationControls<Leading: View>: View {
     @Binding var state: DesignModeState
     let hapticsEnabled: Bool
-    @ViewBuilder let accessory: () -> Accessory
+    /// Placed before the axis selector (the portrait container puts its Size / Rotate toggle here).
+    @ViewBuilder var leading: Leading
+    /// Portrait merged container: tighter gap and a thinner slider.
+    var isCompact = false
 
     var body: some View {
         let axis = state.rotation.selectedAxis
 
-        VStack(spacing: 8) {
+        VStack(spacing: isCompact ? 2 : 8) {
             HStack(spacing: 6) {
+                leading
                 axisSelector
                 DesignResetUprightButton(editor: $state.rotation, hapticsEnabled: hapticsEnabled, isIconOnly: true)
-                accessory()
             }
             DesignRotationAxisControl(
                 editor: $state.rotation,
                 axis: axis,
-                valueFontSize: 32,
-                onEditValue: { state.beginEditing(axis) }
+                valueFontSize: isCompact ? 30 : 32,
+                onEditValue: { state.beginEditing(axis) },
+                isCompact: isCompact
             )
         }
     }
@@ -172,17 +175,22 @@ struct DesignCompactRotationControls<Accessory: View>: View {
                     VStack(spacing: 1) {
                         Text(axis.label.uppercased())
                             .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.white.opacity(isSelected ? 0.85 : 0.6))
+                            .foregroundStyle(.white.opacity(
+                                isSelected ? DesignInspectorStyle.activeLabelOpacity : DesignInspectorStyle.inactiveLabelOpacity
+                            ))
                         Text(DesignRotationDegrees.format(state.rotation.degrees[axis]) + "°")
                             .font(.callout.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(.white.opacity(
+                                isSelected ? DesignInspectorStyle.activeValueOpacity : DesignInspectorStyle.inactiveValueOpacity
+                            ))
                             .lineLimit(1)
                             .minimumScaleFactor(0.6)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: DesignInspectorStyle.minTarget)
                     .background {
                         if isSelected {
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .fill(Color.accentColor)
+                            RoundedRectangle(cornerRadius: DesignInspectorStyle.controlCorner, style: .continuous)
+                                .fill(DesignInspectorStyle.activeFill)
                         }
                     }
                     .contentShape(Rectangle())
@@ -195,8 +203,14 @@ struct DesignCompactRotationControls<Accessory: View>: View {
         }
         .padding(3)
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.white.opacity(0.1))
+            RoundedRectangle(cornerRadius: DesignInspectorStyle.trackCorner, style: .continuous)
+                .fill(DesignInspectorStyle.trackFill)
         )
+    }
+}
+
+extension DesignCompactRotationControls where Leading == EmptyView {
+    init(state: Binding<DesignModeState>, hapticsEnabled: Bool) {
+        self.init(state: state, hapticsEnabled: hapticsEnabled) { EmptyView() }
     }
 }

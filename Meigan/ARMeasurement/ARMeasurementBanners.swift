@@ -33,6 +33,9 @@ enum FeatureLockPrompt: Equatable, Identifiable {
 /// Shown in the top guidance slot after the user saves an image to the photo library.
 struct TopDownNoticeBanner: View {
     let message: String
+    var sitsInTopBar = false
+    /// Longest the text may wrap while it sits in the top bar.
+    var lineLimit = 3
 
     var body: some View {
         HStack(spacing: 8) {
@@ -40,21 +43,24 @@ struct TopDownNoticeBanner: View {
                 .font(.body.weight(.semibold))
             Text(message)
                 .font(.subheadline.weight(.semibold))
+                .multilineTextAlignment(.center)
+                .lineLimit(sitsInTopBar ? lineLimit : 2)
+                .minimumScaleFactor(sitsInTopBar ? 0.75 : 1)
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.horizontal, sitsInTopBar ? 12 : 16)
+        .padding(.vertical, sitsInTopBar ? 8 : 10)
         .frame(maxWidth: .infinity)
-        .background(
-            Capsule()
-                .fill(Color(red: 0.18, green: 0.55, blue: 0.34).opacity(0.94))
-        )
+        .background(bannerShape.fill(Color(red: 0.18, green: 0.55, blue: 0.34).opacity(0.94)))
         .overlay {
-            Capsule()
-                .strokeBorder(Color.white.opacity(0.28), lineWidth: 1)
+            bannerShape.strokeBorder(Color.white.opacity(0.28), lineWidth: 1)
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, sitsInTopBar ? 0 : 4)
         .allowsHitTesting(false)
+    }
+
+    private var bannerShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: 18, style: .continuous)
     }
 }
 
@@ -62,6 +68,9 @@ struct TopDownNoticeBanner: View {
 struct OverlayGuideBanner: View {
     let text: String
     let kind: PlacementBannerKind
+    var sitsInTopBar = false
+    /// Longest the text may wrap while it sits in the top bar.
+    var lineLimit = 3
 
     private var trimmed: String {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -73,23 +82,27 @@ struct OverlayGuideBanner: View {
                 Text(trimmed)
                     .font(.callout.weight(.semibold))
                     .multilineTextAlignment(.center)
+                    .lineLimit(sitsInTopBar ? lineLimit : nil)
+                    .minimumScaleFactor(sitsInTopBar ? 0.75 : 1)
                     .foregroundStyle(kind == .instruction ? Color.white.opacity(0.92) : Color.white)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 9)
+                    .padding(.horizontal, sitsInTopBar ? 12 : 16)
+                    .padding(.vertical, sitsInTopBar ? 7 : 9)
                     .background(
-                        Capsule()
-                            .fill(kind == .instruction ? Color.black.opacity(0.42) : Color.red.opacity(0.88))
+                        bannerShape.fill(kind == .instruction ? Color.black.opacity(0.42) : Color.red.opacity(0.88))
                     )
                     .overlay {
                         if kind == .instruction {
-                            Capsule()
-                                .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
+                            bannerShape.strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
                         }
                     }
-                    .padding(.top, 4)
+                    .padding(.top, sitsInTopBar ? 0 : 4)
                     .transition(.opacity.combined(with: .scale(scale: 0.98)))
             }
         }
+    }
+
+    private var bannerShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: 16, style: .continuous)
     }
 }
 

@@ -10,6 +10,8 @@ import SwiftUI
 import UIKit
 
 extension ARMeasurementView {
+    /// Mounted beneath `OverlaysView` so the shared action bar renders on top of the portrait
+    /// container's glass; the panel and keypad never overlap its buttons by layout.
     @ViewBuilder
     func designModeOverlay(isSelected: Bool, isCoachingActive: Bool, footerHeight: CGFloat) -> some View {
         if isSelected {

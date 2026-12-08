@@ -3,7 +3,10 @@
 //  Meigan
 //
 //  Positions the Design dimensions panel and the docked keypad for the current size
-//  class, keeping both clear of the footer, the bottom action row, and the reticle.
+//  class (portrait phones: one merged container; landscape and iPad: leading panel), keeping
+//  both clear of the footer, the action buttons, the top bar (Back, guides,
+//  Clear All) and the reticle. Guides live in OverlaysView's top bar in every layout, and
+//  the panel starts below it. The eye stays fixed under Clear All, or beside it in landscape.
 //
 
 import SwiftUI
@@ -14,16 +17,15 @@ nonisolated enum DesignPanelLayout: Equatable, Sendable {
     case regular
     /// iPhone portrait — bottom single-axis card, full-width keypad above the footer.
     case compactPortrait
-    /// iPhone landscape — leading compact card, trailing side keypad.
+    /// iPhone landscape — the iPad model, condensed: leading compact card, leading keypad,
+    /// trailing button rail.
     case compactLandscape
 
     static func resolve(
         horizontal: UserInterfaceSizeClass?,
         vertical: UserInterfaceSizeClass?
     ) -> DesignPanelLayout {
-        if vertical == .compact { return .compactLandscape }
-        if horizontal == .compact { return .compactPortrait }
-        return .regular
+        ARLayoutMode.resolve(horizontal: horizontal, vertical: vertical).panelLayout
     }
 }
 
@@ -37,11 +39,14 @@ struct DesignModeOverlay: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Space below the top Back / Clear controls.
-    private static let topControlsInset: CGFloat = 76
-    /// Height of the iPhone Place / Photo row that sits directly above the footer.
-    private static let compactActionRowHeight: CGFloat = 92
+    /// One guide line at the current text size; keeps `panelTopInset` clear of a two-line guide.
+    @ScaledMetric(relativeTo: .callout) private var guideLineHeight: CGFloat = 21
     private static let edgePadding: CGFloat = 12
+
+    /// Space below the top bar (Back, guides, Clear All) used by the leading side panel and keypad.
+    private var panelTopInset: CGFloat {
+        DesignTopChromeLayout.panelTopInset(guideLineHeight: guideLineHeight)
+    }
 
     private var layout: DesignPanelLayout {
         .resolve(horizontal: horizontalSizeClass, vertical: verticalSizeClass)
@@ -51,24 +56,22 @@ struct DesignModeOverlay: View {
 
     private var dockTransition: AnyTransition {
         guard !reduceMotion else { return .opacity }
-        let edge: Edge = layout == .compactLandscape ? .trailing : .bottom
+        let edge: Edge = layout == .compactLandscape ? .leading : .bottom
         return .move(edge: edge).combined(with: .opacity)
     }
 
     var body: some View {
         GeometryReader { proxy in
             ZStack {
-                panelLayer
+                panelLayer(in: proxy.size, safeArea: proxy.safeAreaInsets)
                 dockLayer(in: proxy.size)
-                previewToggleLayer
-                sweepBannerLayer
+                topChromeLayer
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.88), value: state.activeAxis)
         .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.88), value: state.rotation.activeAxis)
         .animation(reduceMotion ? nil : DesignDimensionsPanel.panelAnimation, value: state.isPanelExpanded)
-        .animation(reduceMotion ? nil : .easeIn(duration: 0.14), value: state.sceneStatus.showsLidarSweepBanner)
         .onAppear {
             state.syncFromSceneStatus(state.sceneStatus)
         }
@@ -82,26 +85,40 @@ struct DesignModeOverlay: View {
         }
     }
 
-    // MARK: - LiDAR sweep banner
+    // MARK: - Top chrome (fixed eye by Clear All)
 
+    /// The eye is pinned and does not move with banners, panel, or selection. Portrait and
+    /// iPad put it under Clear All; landscape phones put it beside Clear All in the top bar
+    /// (OverlaysView holds the matching gap), which leaves the trailing rail the full height.
     @ViewBuilder
-    private var sweepBannerLayer: some View {
-        if state.sceneStatus.showsLidarSweepBanner {
-            LidarSweepBanner {
-                state.dismissLidarSweepToken += 1
+    private var topChromeLayer: some View {
+        let eye = DesignPreviewToggleButton(isPreviewHidden: $state.isPreviewHidden)
+        Group {
+            if layout == .compactLandscape {
+                HStack(alignment: .top, spacing: DesignTopChromeLayout.columnSpacing) {
+                    Spacer(minLength: 0)
+                    eye
+                    DesignTopChromeLayout.clearRowSpacer
+                }
+            } else {
+                HStack {
+                    Spacer(minLength: 0)
+                    VStack(alignment: .trailing, spacing: DesignTopChromeLayout.spacingBelowClear) {
+                        DesignTopChromeLayout.clearRowSpacer
+                        eye
+                    }
+                }
             }
-            .padding(.top, Self.topControlsInset)
-            .padding(.horizontal, 24)
-            .frame(maxWidth: 420)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .transition(.opacity.combined(with: .scale(scale: 0.98)))
         }
+        .padding(.horizontal, DesignTopChromeLayout.rowHorizontalPadding)
+        .padding(.top, DesignTopChromeLayout.rowTopPadding)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     // MARK: - Panel
 
     @ViewBuilder
-    private var panelLayer: some View {
+    private func panelLayer(in size: CGSize, safeArea: EdgeInsets) -> some View {
         let panel = DesignDimensionsPanel(
             state: $state,
             layout: layout,
@@ -112,38 +129,43 @@ struct DesignModeOverlay: View {
         case .regular:
             panel
                 .padding(.leading, 16)
-                .padding(.top, Self.topControlsInset)
+                .padding(.top, panelTopInset)
                 .padding(.bottom, footerHeight + 16)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
         case .compactPortrait:
-            if !isEditing {
-                panel
-                    .padding(.horizontal, Self.edgePadding)
-                    .padding(.bottom, footerHeight + Self.compactActionRowHeight)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                    .transition(.opacity)
-            }
+            // Inspector, keypad and the action row's backing in one glass container (see its docs).
+            DesignMergedContainer(
+                state: $state,
+                hapticsEnabled: settings.hapticFeedbackEnabled,
+                screenHeight: DesignMergedLayout.screenHeight(
+                    geometryHeight: size.height,
+                    safeAreaTop: safeArea.top,
+                    safeAreaBottom: safeArea.bottom
+                )
+            )
+            .padding(.bottom, footerHeight)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
 
         case .compactLandscape:
-            panel
-                .frame(maxWidth: 340)
-                .padding(.leading, Self.edgePadding)
-                .padding(.bottom, footerHeight + Self.compactActionRowHeight)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-        }
-    }
-
-    // MARK: - Preview toggle
-
-    /// iPhone landscape: the side keypad covers the top-trailing corner, so hide the toggle while typing.
-    /// Also hidden while a placed Design Item is selected (its prior value restores on deselect).
-    @ViewBuilder
-    private var previewToggleLayer: some View {
-        if !state.isEditingSelectedItem && !(layout == .compactLandscape && isEditing) {
-            DesignPreviewToggleButton(isPreviewHidden: $state.isPreviewHidden)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                .transition(.opacity)
+            // Leading, below the top bar and above the footer; the trailing rail is never reached.
+            // Hidden while the keypad is open, which takes the same spot.
+            if !isEditing {
+                panel
+                    .frame(maxWidth: state.isPanelExpanded ? DesignTopChromeLayout.landscapePanelWidth : nil)
+                    .padding(.leading, DesignTopChromeLayout.landscapeEdgePadding)
+                    .padding(.top, panelTopInset)
+                    .padding(.bottom, footerHeight + DesignTopChromeLayout.landscapeBottomGap)
+                    .frame(
+                        maxWidth: .infinity,
+                        maxHeight: .infinity,
+                        alignment: DesignTopChromeLayout.compactPanelAlignment(
+                            isExpanded: state.isPanelExpanded,
+                            layout: layout
+                        )
+                    )
+                    .transition(.opacity)
+            }
         }
     }
 
@@ -165,20 +187,10 @@ struct DesignModeOverlay: View {
                 regularDock(dock, in: size)
 
             case .compactPortrait:
-                dock
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, footerHeight + 8)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                    .transition(dockTransition)
+                EmptyView() // the keypad lives inside `DesignMergedContainer`
 
             case .compactLandscape:
-                dock
-                    .frame(width: 300)
-                    .padding(.trailing, Self.edgePadding)
-                    .padding(.top, 8)
-                    .padding(.bottom, footerHeight + 8)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                    .transition(dockTransition)
+                landscapeDock(dock, in: size)
             }
         }
     }
@@ -206,5 +218,22 @@ struct DesignModeOverlay: View {
             .padding(.bottom, footerHeight + 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             .transition(dockTransition)
+    }
+
+    /// Landscape phone: leading, below the top bar, above the footer and clear of the rail.
+    /// Falls back to scrolling if a very large text size outgrows the space.
+    private func landscapeDock<Dock: View>(_ dock: Dock, in size: CGSize) -> some View {
+        let leading = DesignTopChromeLayout.landscapeEdgePadding
+        let width = min(340, max(0, size.width - leading - ARLandscapeActionRail.reservedWidth))
+        return ViewThatFits(in: .vertical) {
+            dock
+            ScrollView(showsIndicators: false) { dock }
+        }
+        .frame(width: width)
+        .padding(.leading, leading)
+        .padding(.top, panelTopInset)
+        .padding(.bottom, footerHeight + DesignTopChromeLayout.landscapeBottomGap)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        .transition(dockTransition)
     }
 }

@@ -16,6 +16,11 @@ struct ARModeActionSlotFlexibleKey: LayoutValueKey {
     static let defaultValue = false
 }
 
+/// Marks the slot that must sit at the exact centre of a row; siblings spread evenly on each side.
+struct ARModeActionSlotCenteredKey: LayoutValueKey {
+    static let defaultValue = false
+}
+
 struct ARModeActionBarLayout: Layout {
     enum Axis {
         /// Bottom row: equal gaps before, between and after the visible buttons (centers a lone button).
@@ -25,8 +30,8 @@ struct ARModeActionBarLayout: Layout {
     }
 
     var axis: Axis
-    var rowHeight: CGFloat = 100
-    var columnSpacing: CGFloat = 16
+    var rowHeight: CGFloat = ARModeActionBarMetrics.placeFrame
+    var columnSpacing: CGFloat = ARModeActionBarMetrics.sideColumnSpacing
 
     private func visibleIndices(_ subviews: Subviews) -> [Int] {
         subviews.indices.filter { subviews[$0][ARModeActionSlotVisibleKey.self] }
@@ -61,6 +66,11 @@ struct ARModeActionBarLayout: Layout {
 
     private func placeRow(in bounds: CGRect, subviews: Subviews, visible: [Int]) {
         guard !visible.isEmpty else { return }
+        // A centred plus (Ruler, Flatten, Design) stays pinned even when Start Scan is visible.
+        if let anchor = visible.first(where: { subviews[$0][ARModeActionSlotCenteredKey.self] }) {
+            placeCenteredRow(in: bounds, subviews: subviews, visible: visible, anchor: anchor)
+            return
+        }
         let flexible = visible.filter { subviews[$0][ARModeActionSlotFlexibleKey.self] }
         let fixed = visible.filter { !flexible.contains($0) }
         let fixedWidth = fixed.reduce(CGFloat(0)) { $0 + subviews[$1].sizeThatFits(.unspecified).width }
@@ -80,6 +90,54 @@ struct ARModeActionBarLayout: Layout {
             }
             subviews[index].place(
                 at: CGPoint(x: x, y: bounds.midY),
+                anchor: .leading,
+                proposal: ProposedViewSize(width: width, height: nil)
+            )
+            x += width + gap
+        }
+    }
+
+    /// Anchor at the row's midpoint; slots before it share the space to its left evenly, slots
+    /// after it share the space to its right, so a lone Camera or Delete never crowds the centre.
+    private func placeCenteredRow(in bounds: CGRect, subviews: Subviews, visible: [Int], anchor: Int) {
+        let anchorWidth = subviews[anchor].sizeThatFits(.unspecified).width
+        let anchorLeading = bounds.midX - anchorWidth / 2
+        subviews[anchor].place(
+            at: CGPoint(x: anchorLeading, y: bounds.midY),
+            anchor: .leading,
+            proposal: ProposedViewSize(width: anchorWidth, height: nil)
+        )
+        guard let split = visible.firstIndex(of: anchor) else { return }
+        placeEvenly(Array(visible[..<split]), from: bounds.minX, to: anchorLeading, y: bounds.midY, subviews: subviews)
+        placeEvenly(
+            Array(visible[(split + 1)...]),
+            from: anchorLeading + anchorWidth,
+            to: bounds.maxX,
+            y: bounds.midY,
+            subviews: subviews
+        )
+    }
+
+    private func placeEvenly(_ indices: [Int], from start: CGFloat, to end: CGFloat, y: CGFloat, subviews: Subviews) {
+        guard !indices.isEmpty else { return }
+        let flexible = indices.filter { subviews[$0][ARModeActionSlotFlexibleKey.self] }
+        let fixed = indices.filter { !flexible.contains($0) }
+        let fixedWidth = fixed.reduce(CGFloat(0)) { $0 + subviews[$1].sizeThatFits(.unspecified).width }
+        let flexIdeal = flexible.map { subviews[$0].sizeThatFits(.unspecified).width }
+        let gapCount = CGFloat(indices.count + 1)
+        let share = max(0, (end - start - fixedWidth) / (gapCount + CGFloat(flexible.count)))
+        let flexWidths = flexIdeal.map { max($0, share) }
+        let gap = max(0, (end - start - fixedWidth - flexWidths.reduce(0, +)) / gapCount)
+        var x = start + gap
+        for index in indices {
+            let width: CGFloat
+            if let slot = flexible.firstIndex(of: index) {
+                width = flexWidths[slot]
+            } else {
+                width = subviews[index].sizeThatFits(.unspecified).width
+            }
+            subviews[index].place(
+                at: CGPoint(x: x, y: y),
                 anchor: .leading,
                 proposal: ProposedViewSize(width: width, height: nil)
             )

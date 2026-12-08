@@ -21,6 +21,9 @@ struct ARModeActionBarInputs {
     var flattenSegmentCount: Int
     var flattenRelocationActive: Bool
     var flattenScanCornersReady: Bool
+    /// Portrait phones fold the Design inspector into the action row, which adds Reset
+    /// (nothing selected) and Undo (item selected) beside the other buttons.
+    var showsDesignRowActions = false
 }
 
 /// Equatable description of the bar: which buttons are visible, enabled, and which icon they use.
@@ -32,11 +35,17 @@ struct ARModeActionBarState: Equatable {
     var showsPlace = false
     var placeEnabled = false
     var placementHint: String?
+    /// Ruler, Flatten and Design pin the plus at the row's (or column's) centre, with
+    /// Camera and any side buttons spaced evenly around it. Identify has no plus.
+    var centersPlace = false
 
     var screenshotIcon = "camera.fill"
     var screenshotEnabled = true
 
     var showsDelete = false
+    /// Portrait Design row only. Placeholders for now: visible, no behaviour behind them yet.
+    var showsReset = false
+    var showsUndo = false
 
     var showsStartScan = false
     var startScanReady = false
@@ -47,6 +56,7 @@ struct ARModeActionBarState: Equatable {
     init(_ inputs: ARModeActionBarInputs) {
         let isDesign = inputs.feature == .design
         showsPlace = inputs.feature != .identify
+        centersPlace = showsPlace
         placeAccessibilityLabel = isDesign ? "Place" : "Add point"
         if isDesign {
             placeEnabled = inputs.canPlaceDesignItem
@@ -59,6 +69,8 @@ struct ARModeActionBarState: Equatable {
         }
         screenshotEnabled = !(inputs.trackingGuideActive || inputs.isFlattenScanActive)
         showsDelete = isDesign && inputs.isDesignItemSelected
+        showsReset = isDesign && inputs.showsDesignRowActions && !inputs.isDesignItemSelected
+        showsUndo = isDesign && inputs.showsDesignRowActions && inputs.isDesignItemSelected
         showsStartScan = inputs.feature == .flatten
             && inputs.flattenSegmentCount >= 3
             && !inputs.flattenRelocationActive
@@ -68,7 +80,7 @@ struct ARModeActionBarState: Equatable {
 
     /// Changes here move buttons, so the bar animates its layout; enabled state fades on its own.
     var slotSignature: [Bool] {
-        [showsDelete, showsPlace, showsStartScan]
+        [showsDelete, showsReset, showsUndo, showsPlace, showsStartScan]
     }
 }
 
@@ -78,4 +90,8 @@ struct ARModeActionBarActions {
     var screenshot: () -> Void
     var delete: () -> Void
     var startScan: () -> Void
+    // TODO(design-actions): wire Reset (restore the draft / item to its defaults) and Undo
+    // (step back the last Design edit). Both are visible placeholders until then.
+    var reset: () -> Void = {}
+    var undo: () -> Void = {}
 }

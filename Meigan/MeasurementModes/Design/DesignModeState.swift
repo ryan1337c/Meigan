@@ -23,8 +23,8 @@ nonisolated struct DesignSceneStatus: Equatable, Sendable {
     /// True while the selected item's live rotated pose collides (it reverts on release).
     var rotationBlocked: Bool = false
     var dismissKeypadToken: Int = 0
-    /// LiDAR room-sweep prompt; placement stays enabled while this is true.
-    var showsLidarSweepBanner: Bool = false
+    /// Bumped when a scene tap should collapse the dimensions panel.
+    var collapsePanelToken: Int = 0
 
     var isAtLimit: Bool {
         placedItemCount >= DesignSession.defaultMaxCount
@@ -41,13 +41,12 @@ nonisolated struct DesignSceneInput: Equatable, Sendable {
     /// Hides only the live ghost preview; placement logic and placed items are unaffected.
     var isPreviewHidden: Bool = false
     var isKeypadOpen: Bool = false
+    var isPanelExpanded: Bool = true
     /// Non-nil when SwiftUI's `shape` represents edits to the selected Design Item.
     var editingItemID: UUID? = nil
     var deleteSelectedToken: Int = 0
     /// Latest Pitch / Yaw / Roll change from the panel; applied once per `token`.
     var rotationEdit: DesignRotationEdit? = nil
-    /// Bumped when the user dismisses the LiDAR room-sweep banner.
-    var dismissLidarSweepToken: Int = 0
     /// Current side-panel unit (cm / m / in / ft). Shared for the session; not stored per item.
     var unit: DesignInputUnit = .centimeters
 }
@@ -73,11 +72,10 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     private(set) var activeEditItemID: UUID? = nil
     /// Incremented when the user taps the glass Delete button for the selected item.
     var deleteSelectedToken: Int = 0
-    /// Incremented when the user dismisses the LiDAR room-sweep banner.
-    var dismissLidarSweepToken: Int = 0
     private var stashedNewItemDraft: DesignDimensionDraft? = nil
     private var stashedDraftsByKind: [DesignShapeKind: DesignDimensionDraft] = [:]
     private var lastHandledDismissKeypadToken: Int = 0
+    private var lastHandledCollapsePanelToken: Int = 0
     private var hasSeededInitialUnit: Bool
 
     init(initialUnit: DesignInputUnit = .centimeters, isSeeded: Bool = false) {
@@ -94,6 +92,17 @@ nonisolated struct DesignModeState: Equatable, Sendable {
 
     var isEditDimensionsBlocked: Bool {
         isEditingSelectedItem && (sceneStatus.editDimensionsBlocked || sceneStatus.rotationBlocked)
+    }
+
+    /// Placement "Doesn't fit here" while aiming a new item (not while a placed item is selected).
+    var showsPlacementFitWarning: Bool {
+        guard !isEditingSelectedItem, !isPreviewHidden, !sceneStatus.isPreviewSuppressed else { return false }
+        guard !sceneStatus.isAtLimit, sceneStatus.hasValidSurface else { return false }
+        return canPlace() && !sceneStatus.isValidPlacement
+    }
+
+    var showsCompactFitWarning: Bool {
+        isEditDimensionsBlocked || showsPlacementFitWarning
     }
 
     /// True while either keypad (dimensions or rotation) is open.
@@ -134,10 +143,10 @@ nonisolated struct DesignModeState: Equatable, Sendable {
             shape: validatedShape(locale: locale),
             isPreviewHidden: isPreviewHidden,
             isKeypadOpen: isKeypadOpen,
+            isPanelExpanded: isPanelExpanded,
             editingItemID: activeEditItemID,
             deleteSelectedToken: deleteSelectedToken,
             rotationEdit: rotation.lastEdit,
-            dismissLidarSweepToken: dismissLidarSweepToken,
             unit: draft.unit
         )
     }
@@ -176,6 +185,13 @@ nonisolated struct DesignModeState: Equatable, Sendable {
         if status.dismissKeypadToken != lastHandledDismissKeypadToken {
             lastHandledDismissKeypadToken = status.dismissKeypadToken
             endEditing()
+        }
+
+        if status.collapsePanelToken != lastHandledCollapsePanelToken {
+            lastHandledCollapsePanelToken = status.collapsePanelToken
+            if status.collapsePanelToken > 0 {
+                setPanelExpanded(false)
+            }
         }
 
         rotation.sync(itemID: status.selectedItemID, degrees: status.selectedItemRotation)

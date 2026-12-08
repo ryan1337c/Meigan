@@ -12,6 +12,8 @@ nonisolated enum DesignTapAction: Equatable, Sendable {
     case select(UUID)
     case deselect
     case dismissKeypad
+    /// Empty-scene tap while the panel is expanded and nothing is selected.
+    case collapsePanel
     case none
 }
 
@@ -29,8 +31,14 @@ final class DesignSelectionController {
     }
 
     /// Resolves a tap on a placed item (`hitItemID != nil`) or empty space (`hitItemID == nil`).
-    /// When the docked keypad is open, tapping empty space dismisses the keypad without deselecting.
-    func resolveTap(hitItemID: UUID?, isKeypadOpen: Bool) -> DesignTapAction {
+    /// Empty space with the keypad open dismisses the keypad only (selection and panel stay).
+    /// Empty space with the keypad closed deselects if needed and collapses an expanded panel.
+    /// Tapping a (different) item selects it and leaves the panel expanded.
+    func resolveTap(
+        hitItemID: UUID?,
+        isKeypadOpen: Bool,
+        isPanelExpanded: Bool = false
+    ) -> DesignTapAction {
         if let hitItemID {
             guard hitItemID != selectedItemID else { return .none }
             selectedItemID = hitItemID
@@ -41,9 +49,12 @@ final class DesignSelectionController {
             return .dismissKeypad
         }
 
-        guard selectedItemID != nil else { return .none }
-        selectedItemID = nil
-        return .deselect
+        if selectedItemID != nil {
+            selectedItemID = nil
+            return .deselect
+        }
+
+        return isPanelExpanded ? .collapsePanel : .none
     }
 
     @discardableResult

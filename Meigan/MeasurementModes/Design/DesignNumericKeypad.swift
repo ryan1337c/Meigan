@@ -14,6 +14,8 @@ struct DesignNumericKeypad: View {
         case threeColumns
         /// Short 4 × 3 grid for tight heights: `⌫`, `.`, `0` in the fourth column.
         case fourColumns
+        /// Two wide rows (`1…6`, `7 8 9 0 . ⌫`) for landscape phones, where height is scarce.
+        case sixColumns
     }
 
     private enum Cell: Hashable {
@@ -43,10 +45,15 @@ struct DesignNumericKeypad: View {
                 [.digit("4"), .digit("5"), .digit("6"), .decimal],
                 [.digit("7"), .digit("8"), .digit("9"), .digit("0")]
             ]
+        case .sixColumns:
+            return [
+                [.digit("1"), .digit("2"), .digit("3"), .digit("4"), .digit("5"), .digit("6")],
+                [.digit("7"), .digit("8"), .digit("9"), .digit("0"), .decimal, .delete]
+            ]
         }
     }
 
-    private var spacing: CGFloat { keyHeight >= 52 ? 10 : 7 }
+    private var spacing: CGFloat { keyHeight >= 52 ? 10 : 6 }
 
     var body: some View {
         VStack(spacing: spacing) {

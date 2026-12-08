@@ -5,6 +5,7 @@
 //  Checks which shared action-bar buttons each mode shows and enables. Safe to delete.
 //
 
+import Foundation
 import Testing
 @testable import Meigan
 
@@ -78,5 +79,21 @@ struct ARModeActionBarStateTests {
         #expect(ARModeActionBarState(inputs(.flatten, segments: 3)).showsStartScan)
         #expect(!ARModeActionBarState(inputs(.flatten, segments: 3, relocating: true)).showsStartScan)
         #expect(!ARModeActionBarState(inputs(.ruler, segments: 4)).showsStartScan)
+    }
+
+    @Test func rulerFlattenAndDesignCentreThePlusIdentifyDoesNot() {
+        for feature in [ARFooterFeature.ruler, .flatten, .design] {
+            #expect(ARModeActionBarState(inputs(feature)).centersPlace)
+            #expect(ARModeActionBarState(inputs(feature)).showsPlace)
+        }
+        #expect(!ARModeActionBarState(inputs(.identify)).centersPlace)
+        #expect(!ARModeActionBarState(inputs(.identify)).showsPlace)
+    }
+
+    @Test func sharedActionBarMetricsCoverTheLargerPlusAndSecondaryHitTarget() {
+        #expect(ARModeActionBarMetrics.placeFrame == 104)
+        #expect(ARModeActionBarMetrics.placeSymbolSize == 92)
+        #expect(ARModeActionBarMetrics.secondaryControlSize >= ARModeActionBarMetrics.minTarget)
+        #expect(ARModeActionBarMetrics.minTarget >= 44)
     }
 }

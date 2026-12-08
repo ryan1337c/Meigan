@@ -50,7 +50,6 @@ extension ARSceneView.Coordinator {
                 return
             }
 
-            self.updateLidarSweepGuide(from: currentFrame, now: now)
 
             // Update lighting guidance
             self.updateSmoothedAmbientIntensity(currentFrame.lightEstimate)

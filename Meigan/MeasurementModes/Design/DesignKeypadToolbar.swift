@@ -8,13 +8,15 @@
 
 import SwiftUI
 
-struct DesignKeypadToolbar<Field: Hashable & Identifiable>: View {
+struct DesignKeypadToolbar<Field: Hashable & Identifiable, Accessory: View>: View {
     let fields: [Field]
     let activeField: Field
     let label: (Field) -> String
     let showsFieldArrows: Bool
     let onSelect: (Field) -> Void
     let onDone: () -> Void
+    /// Sits between the field tabs and Done (the portrait container shows the typed value here).
+    @ViewBuilder var accessory: Accessory
 
     private var activeIndex: Int? { fields.firstIndex(of: activeField) }
 
@@ -33,6 +35,8 @@ struct DesignKeypadToolbar<Field: Hashable & Identifiable>: View {
             }
 
             axisTabs
+
+            accessory
 
             Button(action: onDone) {
                 Label("Done", systemImage: "checkmark")
@@ -103,5 +107,25 @@ struct DesignKeypadToolbar<Field: Hashable & Identifiable>: View {
         .disabled(!isEnabled)
         .opacity(isEnabled ? 1 : 0.35)
         .accessibilityLabel(label)
+    }
+}
+
+extension DesignKeypadToolbar where Accessory == EmptyView {
+    init(
+        fields: [Field],
+        activeField: Field,
+        label: @escaping (Field) -> String,
+        showsFieldArrows: Bool,
+        onSelect: @escaping (Field) -> Void,
+        onDone: @escaping () -> Void
+    ) {
+        self.init(
+            fields: fields,
+            activeField: activeField,
+            label: label,
+            showsFieldArrows: showsFieldArrows,
+            onSelect: onSelect,
+            onDone: onDone
+        ) { EmptyView() }
     }
 }

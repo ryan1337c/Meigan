@@ -112,7 +112,6 @@ extension ARSceneView.Coordinator {
 
         hideRing()
         clearAllMeasurements()
-        resetLidarSweepGuide()
 
         DispatchQueue.main.async {
             self.isRelocalizing = false
