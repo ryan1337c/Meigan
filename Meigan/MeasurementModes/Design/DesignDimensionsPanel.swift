@@ -107,17 +107,11 @@ struct DesignDimensionsPanel: View {
                     shapePicker
                 }
                 unitPicker
-                DesignAssemblyReadout(state: state, showsHeight: state.selectedAssembly == nil)
                 if state.selectedAssembly != nil {
                     if state.isEditDimensionsBlocked { blockedLabel }
-                    DesignDimensionCard(
-                        draft: $state.activeDraft,
-                        parameter: state.activeParameterDescriptor,
-                        isEditing: state.activeAxis == .height,
-                        hapticsEnabled: hapticsEnabled,
-                        onEditValue: { state.beginEditing(.height) },
-                        unavailableReason: state.assemblyHeightBlock?.message
-                    )
+                    dimensionCards
+                } else {
+                    DesignAssemblyReadout(state: state)
                 }
             } else {
                 itemControls
@@ -143,15 +137,20 @@ struct DesignDimensionsPanel: View {
             DesignRotationSection(state: $state, hapticsEnabled: hapticsEnabled)
         } else {
             unitPicker
-            ForEach(state.activeParameterSchema) { parameter in
-                DesignDimensionCard(
-                    draft: $state.draft,
-                    parameter: parameter,
-                    isEditing: state.activeAxis == parameter.id,
-                    hapticsEnabled: hapticsEnabled,
-                    onEditValue: { state.beginEditing(parameter.id) }
-                )
-            }
+            dimensionCards
+        }
+    }
+
+    private var dimensionCards: some View {
+        ForEach(state.activeParameterSchema) { parameter in
+            DesignDimensionCard(
+                draft: $state.activeDraft,
+                parameter: parameter,
+                isEditing: state.activeAxis == parameter.id,
+                hapticsEnabled: hapticsEnabled,
+                onEditValue: { state.beginEditing(parameter.id) },
+                unavailableReason: state.assemblyResizeBlock(for: parameter.id)?.message
+            )
         }
     }
 
@@ -179,6 +178,7 @@ struct DesignDimensionsPanel: View {
                 .font(.headline)
                 .foregroundStyle(.white.opacity(0.95))
                 .lineLimit(1)
+                .minimumScaleFactor(0.75)
                 .accessibilityAddTraits(.isHeader)
 
             Spacer(minLength: 0)

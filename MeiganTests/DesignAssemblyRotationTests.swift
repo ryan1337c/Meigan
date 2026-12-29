@@ -314,14 +314,14 @@ struct DesignAssemblyRotationTests {
         scene.push(nil)
 
         scene.holdAssembly(touching: base, expecting: [base, post])
-        #expect(scene.state.lastPublishedStatus.selectedAssembly?.heightBlock == .tiltedPart)
+        #expect(scene.state.lastPublishedStatus.selectedAssembly?.resizeBlocks[.height] == .tiltedPart)
         scene.push([0, 1])
         scene.hold(seconds: 1)
         scene.push(nil)
 
         let assembly = try #require(scene.state.lastPublishedStatus.selectedAssembly)
         #expect(abs(assembly.heightMeters - 1.4) < 1e-4)
-        #expect(assembly.heightBlock == nil)
+        #expect(assembly.resizeBlocks[.height] == nil)
     }
 
     // MARK: - Panel state

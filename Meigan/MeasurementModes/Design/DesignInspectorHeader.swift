@@ -16,6 +16,9 @@ struct DesignCompactInspectorHeader: View {
     /// Keeps the centred title clear of Copy and the chevron (and the toggles opposite them).
     private static let titleClearance = DesignInspectorStyle.minTarget * 2 + 4
 
+    /// A selected assembly has none, so its longer title starts at the leading edge.
+    private var hasLeadingControl: Bool { state.selectedAssembly == nil }
+
     var body: some View {
         ZStack {
             Text(state.panelTitle)
@@ -23,7 +26,9 @@ struct DesignCompactInspectorHeader: View {
                 .foregroundStyle(.white.opacity(0.95))
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-                .padding(.horizontal, state.canCopySelection ? Self.titleClearance : 0)
+                .padding(.leading, hasLeadingControl && state.canCopySelection ? Self.titleClearance : 0)
+                .padding(.trailing, state.canCopySelection ? Self.titleClearance : 0)
+                .frame(maxWidth: .infinity, alignment: hasLeadingControl ? .center : .leading)
                 .accessibilityAddTraits(.isHeader)
 
             HStack(spacing: 0) {
@@ -42,7 +47,7 @@ struct DesignCompactInspectorHeader: View {
 
     @ViewBuilder
     private var leading: some View {
-        if state.selectedAssembly != nil {
+        if !hasLeadingControl {
             EmptyView()
         } else if state.isEditingSelectedItem {
             DesignInspectorModeToggle(state: $state)

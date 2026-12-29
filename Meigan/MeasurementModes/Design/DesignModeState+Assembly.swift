@@ -4,7 +4,7 @@
 //
 //  Panel state while a Design Assembly is selected or its copy is previewed. Controls that act on
 //  one Design Item stay unavailable (`isEditingSelectedItem` is false). Editing the overall
-//  height is in `DesignModeState+AssemblyResize`.
+//  size is in `DesignModeState+AssemblyResize`.
 //
 
 import Foundation

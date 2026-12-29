@@ -46,7 +46,7 @@ struct DesignDimensionCard: View {
             )
             .designUnavailable(unavailableReason != nil)
 
-            if let unavailableReason { DesignUnavailableReason(text: unavailableReason) }
+            if let unavailableReason { DesignUnavailableReason(controlName: parameter.label, text: unavailableReason) }
 
             if case .invalid(let error) = axisState {
                 Text(error.message(unit: draft.unit))

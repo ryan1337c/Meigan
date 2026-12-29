@@ -75,6 +75,14 @@ nonisolated struct DesignBoxShape: DesignShapeDefinition, Equatable, Hashable, S
         }
     }
 
+    func parameterStretching(_ axis: DesignLocalAxis) -> DesignShapeParameterID? {
+        switch axis {
+        case .x: return .width
+        case .y: return .height
+        case .z: return .depth
+        }
+    }
+
     func compactSummary(unit: DesignInputUnit, locale: Locale) -> String {
         let w = unit.formatForInput(meters: dimensions.widthMeters, locale: locale)
         let d = unit.formatForInput(meters: dimensions.depthMeters, locale: locale)

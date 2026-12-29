@@ -24,11 +24,15 @@ struct DesignCompactDimensionsCard: View {
 
             if state.shownAssembly != nil {
                 HStack(spacing: 8) {
-                    DesignAssemblyReadout(state: state)
+                    if state.selectedAssembly != nil {
+                        DesignCompactFieldSelector(state: $state)
+                    } else {
+                        DesignAssemblyReadout(state: state)
+                    }
                     DesignCompactUnitMenu(state: $state)
                 }
                 if state.selectedAssembly != nil {
-                    DesignAssemblyHeightControl(
+                    DesignAssemblySizeControl(
                         state: $state,
                         showsSlider: showsSlider,
                         valueFontSize: 32,
