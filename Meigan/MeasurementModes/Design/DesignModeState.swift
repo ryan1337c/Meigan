@@ -37,7 +37,7 @@ nonisolated struct DesignSceneStatus: Equatable, Sendable {
     var copiedSelection: DesignCopiedSelection? = nil
     /// Bumped whenever the scene, not the panel, sets the selected item's size (a pinch).
     var sceneResizeSerial: Int = 0
-    /// True while the selected item's live rotated pose collides (it reverts on release).
+    /// True while the selection's live rotated pose collides (it reverts on release).
     var rotationBlocked: Bool = false
     var dismissKeypadToken: Int = 0
     /// Bumped when a scene tap should collapse the dimensions panel.
@@ -131,7 +131,7 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     }
 
     var isEditDimensionsBlocked: Bool {
-        isEditingSelectedItem && (sceneStatus.editDimensionsBlocked || sceneStatus.rotationBlocked)
+        (isEditingSelectedItem && sceneStatus.editDimensionsBlocked) || (hasSelection && sceneStatus.rotationBlocked)
     }
 
     /// Placement "Doesn't fit here" while aiming a new item (not while a placed item is selected).
@@ -152,7 +152,7 @@ nonisolated struct DesignModeState: Equatable, Sendable {
 
     /// The rotation joystick needs something to rotate, and gives way to the keypad.
     var showsJoystick: Bool {
-        isEditingSelectedItem && !isKeypadOpen
+        hasSelection && !isKeypadOpen
     }
 
     /// Parameter descriptors currently shown by the panel (matches the active shape or selected item).
