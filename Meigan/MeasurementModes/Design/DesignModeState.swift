@@ -61,7 +61,7 @@ nonisolated struct DesignSceneInput: Equatable, Sendable {
     /// Latest `DesignSceneStatus.sceneResizeSerial` the panel has shown. While it is behind, `shape`
     /// is an outdated size rather than an edit.
     var shownSceneResizeSerial: Int = 0
-    var deleteSelectedToken: Int = 0
+    var deleteRequest: DesignDeleteRequest? = nil
     /// Latest Pitch / Yaw / Roll change from the panel; applied once per `token`.
     var rotationEdit: DesignRotationEdit? = nil
     /// Joystick push (`+x` right, `+y` up, inside the unit circle); `nil` when released.
@@ -91,8 +91,10 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     var isPreviewHidden: Bool = false
     /// ID of the placed Design Item currently loaded into the panel for live editing.
     private(set) var activeEditItemID: UUID? = nil
-    /// Incremented when the user taps the glass Delete button for the selected item.
-    var deleteSelectedToken: Int = 0
+    /// Latest deletion the user asked for, and confirmed if it was an assembly.
+    var deleteRequest: DesignDeleteRequest?
+    /// Parts of the assembly the user is being asked about; `nil` hides the prompt.
+    var assemblyAwaitingDeletion: Set<UUID>?
     private var stashedNewItemDraft: DesignDimensionDraft? = nil
     private var stashedDraftsByKind: [DesignShapeKind: DesignDimensionDraft] = [:]
     private var lastHandledDismissKeypadToken: Int = 0
@@ -173,7 +175,7 @@ nonisolated struct DesignModeState: Equatable, Sendable {
             isPanelExpanded: isPanelExpanded,
             editingItemID: activeEditItemID,
             shownSceneResizeSerial: shownSceneResizeSerial,
-            deleteSelectedToken: deleteSelectedToken,
+            deleteRequest: deleteRequest,
             rotationEdit: rotation.lastEdit,
             joystickDeflection: showsJoystick ? joystickDeflection : nil,
             unit: draft.unit
@@ -223,6 +225,7 @@ nonisolated struct DesignModeState: Equatable, Sendable {
             }
         }
 
+        closeDeletionPromptIfOutdated(by: status)
         rotation.sync(itemID: status.selectedItemID, degrees: status.selectedItemRotation)
         // An assembly has nothing to type into, and a draft being typed is for the next new item.
         if status.selectedAssembly != nil, isKeypadOpen {

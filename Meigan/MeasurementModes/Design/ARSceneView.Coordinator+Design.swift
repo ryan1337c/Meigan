@@ -66,7 +66,7 @@ final class DesignCoordinatorState {
 
     func selectedAssemblySummary() -> DesignAssemblySummary? {
         selectedAssemblyBounds().map {
-            DesignAssemblySummary(partCount: selectionController.selectedItemIDs.count, bounds: $0)
+            DesignAssemblySummary(itemIDs: selectionController.selectedItemIDs, bounds: $0)
         }
     }
 }
@@ -103,9 +103,9 @@ extension ARSceneView.Coordinator {
         state.renderer?.setPreviewHidden(input.isPreviewHidden)
         state.renderer?.setLabelUnit(input.unit)
 
-        if input.deleteSelectedToken != state.lastProcessedDeleteToken {
-            state.lastProcessedDeleteToken = input.deleteSelectedToken
-            deleteSelectedDesignItem()
+        if let request = input.deleteRequest, request.token != state.lastProcessedDeleteToken {
+            state.lastProcessedDeleteToken = request.token
+            deleteSelectedDesignItems(request)
             return
         }
 
@@ -265,20 +265,37 @@ extension ARSceneView.Coordinator {
         )
     }
 
-    private func deleteSelectedDesignItem() {
+    private func deleteSelectedDesignItems(_ request: DesignDeleteRequest) {
         let state = designCoordinatorState
-        guard let selectedID = state.selectionController.selectedItemID else { return }
+        // The selection may have changed after the panel sent this.
+        guard state.selectionController.selectedItemIDs == request.itemIDs else { return }
         state.manipulationHandler?.cancelActiveManipulation()
-        state.session.remove(id: selectedID)
-        state.renderer?.removePlacedItem(id: selectedID)
+        for itemID in request.itemIDs {
+            state.session.remove(id: itemID)
+            state.renderer?.removePlacedItem(id: itemID)
+        }
+        state.renderer?.setAssemblyBounds(nil)
         state.selectionController.clearSelection()
         state.editDimensionsBlocked = false
         state.resetFitState()
-        UIAccessibility.post(notification: .announcement, argument: "Design item deleted")
+        announceDeletion(request.announcement)
         publishDesignSceneStatus(
             hasValidSurface: isDesignMode && hasHorizontalDesignSurface,
             isValidPlacement: true
         )
+    }
+
+    private func announceDeletion(_ text: String) {
+        let announcement = NSMutableAttributedString(string: text)
+        // The confirmation closes at the same moment, and moving focus would cut off normal speech.
+        if #available(iOS 17.0, *) {
+            announcement.addAttribute(
+                .accessibilitySpeechAnnouncementPriority,
+                value: UIAccessibilityPriority.high,
+                range: NSRange(location: 0, length: announcement.length)
+            )
+        }
+        UIAccessibility.post(notification: .announcement, argument: announcement)
     }
 
     func syncDesignShapeFromSwiftUI(_ shape: DesignShape?) {
