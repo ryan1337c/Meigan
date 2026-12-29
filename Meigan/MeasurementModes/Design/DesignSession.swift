@@ -23,7 +23,11 @@ final class DesignSession {
     var count: Int { items.count }
     var isEmpty: Bool { items.isEmpty }
     var isAtLimit: Bool { items.count >= maxCount }
-    var canPlace: Bool { !isAtLimit }
+    var canPlace: Bool { hasRoom(for: 1) }
+
+    func hasRoom(for itemCount: Int) -> Bool {
+        items.count + itemCount <= maxCount
+    }
 
     func item(withID id: UUID) -> DesignItem? {
         items.first { $0.id == id }

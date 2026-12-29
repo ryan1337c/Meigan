@@ -19,8 +19,7 @@ nonisolated struct DesignCopiedItem: Equatable, Sendable {
 nonisolated struct DesignCopyMode: Equatable, Sendable {
     /// The size the user had for new items, given back when copying ends.
     let newItemDraft: DesignDimensionDraft
-    /// Tilt every copy keeps, whatever size it is changed to.
-    let tilt: simd_quatf
+    let template: DesignPlacementTemplate
 }
 
 nonisolated extension DesignModeState {
@@ -31,6 +30,12 @@ nonisolated extension DesignModeState {
 
     /// Shape shown on the Shape Picker: the copied one, or the one chosen for new items.
     var previewedShapeKind: DesignShapeKind { isCopying ? draft.shapeKind : selectedShapeKind }
+
+    /// What the preview shows and + places: a new item, or the copy at the size shown in the panel.
+    func placementTemplate(locale: Locale = .current) -> DesignPlacementTemplate? {
+        let tilt = copyMode?.template.parts.first?.tilt ?? DesignPlacementTemplate.uprightTilt
+        return validatedShape(locale: locale).map { DesignPlacementTemplate(shape: $0, tilt: tilt) }
+    }
 
     /// Asks the coordinator to copy the selected item, which also deselects it.
     mutating func copySelection() {

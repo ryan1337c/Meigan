@@ -54,9 +54,10 @@ nonisolated struct DesignSceneStatus: Equatable, Sendable {
 
 /// SwiftUI-to-coordinator input for Design Mode, passed through `ARSceneView` as one value.
 nonisolated struct DesignSceneInput: Equatable, Sendable {
+    /// The panel's size, or `nil` while it is incomplete.
     var shape: DesignShape?
-    /// Tilt of the next placed item: the copied item's, or upright. Not used while editing an item.
-    var placementTilt: simd_quatf = DesignPlacementTemplate.uprightTilt
+    /// What + places next. Not used while editing an item.
+    var placementTemplate: DesignPlacementTemplate?
     /// Hides only the live ghost preview; placement logic and placed items are unaffected.
     var isPreviewHidden: Bool = false
     var isKeypadOpen: Bool = false
@@ -179,7 +180,7 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     func sceneInput(locale: Locale = .current) -> DesignSceneInput {
         DesignSceneInput(
             shape: validatedShape(locale: locale),
-            placementTilt: copyMode?.tilt ?? DesignPlacementTemplate.uprightTilt,
+            placementTemplate: placementTemplate(locale: locale),
             isPreviewHidden: isPreviewHidden,
             isKeypadOpen: isKeypadOpen,
             isPanelExpanded: isPanelExpanded,
@@ -288,13 +289,15 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     private mutating func beginCopying(_ copied: DesignCopiedItem, locale: Locale) {
         copyMode = DesignCopyMode(
             newItemDraft: copyMode?.newItemDraft ?? stashedNewItemDraft ?? draft,
-            tilt: copied.template.tilt
+            template: copied.template
         )
         stashedNewItemDraft = nil
         activeEditItemID = nil
         isShowingRotation = false
         isPreviewHidden = false
-        draft = DesignDimensionDraft.populated(from: copied.template.shape, unit: draft.unit, locale: locale)
+        if let part = copied.template.parts.first {
+            draft = DesignDimensionDraft.populated(from: part.shape, unit: draft.unit, locale: locale)
+        }
         ensureSelectedAxisInSchema()
         endEditing(locale: locale)
     }

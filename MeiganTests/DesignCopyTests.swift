@@ -84,7 +84,7 @@ struct DesignCopyTests {
         #expect(!harness.state.canCopySelection)
         let design = harness.coordinator.designCoordinatorState
         #expect(!design.selectionController.isSelected)
-        #expect(design.placementTemplate?.shape == shape)
+        #expect(design.placementTemplate?.parts.map(\.shape) == [shape])
         #expect(design.session.items == [original])
     }
 
@@ -94,7 +94,7 @@ struct DesignCopyTests {
         for shape in shapes {
             let (harness, _) = try await harness(selecting: shape)
             await copySelection(harness)
-            #expect(harness.coordinator.designCoordinatorState.placementTemplate?.shape == shape)
+            #expect(harness.coordinator.designCoordinatorState.placementTemplate?.parts.map(\.shape) == [shape])
         }
     }
 
@@ -129,7 +129,7 @@ struct DesignCopyTests {
         // The camera is on the target's +X side, which is a heading of 90 degrees.
         let target = SIMD3<Float>(2, 0.4, -3)
         aim(harness, at: target, from: target + SIMD3<Float>(1.5, 1, 0))
-        let preview = try #require(harness.coordinator.designCoordinatorState.renderer).previewItem.root
+        let preview = try #require(harness.coordinator.designCoordinatorState.renderer).previewParts[0].visual.root
         #expect(preview.isEnabled)
         #expect(angle(preview.orientation, tilt(pitch: 20, yaw: 90, roll: 30)) < 1e-2)
 

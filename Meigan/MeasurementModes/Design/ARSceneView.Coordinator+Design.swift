@@ -41,9 +41,9 @@ final class DesignCoordinatorState {
     var sceneResizeSerial = 0
     var lastPreviewYaw: Float = 0
     var fitHysteresis = DesignFitHysteresis()
-    var lastEvaluatedVolume: DesignPlacementVolume?
+    var lastEvaluatedVolumes: [DesignPlacementVolume]?
     var lastPublishedStatus = DesignSceneStatus()
-    /// After a place, the ghost stays hidden until the reticle moves off this item.
+    /// After a place, the ghost stays hidden until the reticle moves off what was placed.
     var previewSuppression: DesignPreviewSuppression?
     private var assemblyBoundsMemo = DesignAssemblyBoundsMemo()
 
@@ -57,7 +57,7 @@ final class DesignCoordinatorState {
 
     func resetFitState() {
         fitHysteresis.reset()
-        lastEvaluatedVolume = nil
+        lastEvaluatedVolumes = nil
     }
 
     /// Overall bounds of the selected Design Assembly; `nil` for one item or no selection.
@@ -134,7 +134,7 @@ extension ARSceneView.Coordinator {
             guard !isOutdated, state.pinchController?.isPinching != true else { return }
             applyEditedShapeToSelectedItem(input.shape, itemID: editingID)
         } else {
-            syncPlacementTemplate(input.shape.map { DesignPlacementTemplate(shape: $0, tilt: input.placementTilt) })
+            syncPlacementTemplate(input.placementTemplate)
         }
     }
 
