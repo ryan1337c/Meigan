@@ -206,7 +206,7 @@ struct DesignAssemblyHeightPanelTests {
         let top = try harness.place(try box(0.4, 0.4, 0.02), at: [0, 0.2, -1])
         harness.coordinator.handleDesignSceneHold(hitItemID: top.id)
         await harness.settle()
-        #expect(harness.state.assemblyHeightBlock == .cannotGrowTaller(.sphere))
+        #expect(harness.state.assemblyHeightBlock == .cannotStretch(.sphere, .height))
 
         harness.state.activeDraft.step(.height, by: 1, locale: posix)
         await harness.settle()

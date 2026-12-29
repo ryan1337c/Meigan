@@ -47,7 +47,7 @@ final class DesignCoordinatorState {
     /// After a place, the ghost stays hidden until the reticle moves off what was placed.
     var previewSuppression: DesignPreviewSuppression?
     private var assemblyBoundsMemo = DesignAssemblyBoundsMemo()
-    private var assemblyHeightBlockMemo = DesignAssemblyHeightBlockMemo()
+    private var assemblyResizeBlocksMemo = DesignAssemblyResizeBlocksMemo()
 
     init() {
         if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) {
@@ -73,12 +73,13 @@ final class DesignCoordinatorState {
         guard let bounds = selectedAssemblyBounds() else { return nil }
         let itemIDs = selectionController.selectedItemIDs
         let parts = session.items.filter { itemIDs.contains($0.id) }
+        guard let contacts = selectionController.assemblyContacts, let layout = selectionController.assemblyLayout else {
+            return DesignAssemblySummary(itemIDs: itemIDs, bounds: bounds)
+        }
         return DesignAssemblySummary(
             itemIDs: itemIDs,
             bounds: bounds,
-            heightBlock: selectionController.assemblyContacts.flatMap {
-                assemblyHeightBlockMemo.block(of: parts, contacts: $0)
-            }
+            resizeBlocks: assemblyResizeBlocksMemo.blocks(of: parts, contacts: contacts, layout: layout)
         )
     }
 }

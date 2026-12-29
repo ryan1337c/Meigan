@@ -41,13 +41,23 @@ struct DesignAssemblyHeightTests {
     }
 
     private func resized(_ parts: [DesignItem], to height: Double, around obstacles: [DesignItem] = []) -> [DesignItem] {
-        DesignAssemblyGeometry.resizeHeight(
-            of: parts, contacts: DesignAssemblyContacts(parts: parts), to: height, fit: fit(items: obstacles)
+        resized(parts, contacts: DesignAssemblyContacts(parts: parts), to: height, around: obstacles)
+    }
+
+    private func resized(
+        _ parts: [DesignItem], contacts: DesignAssemblyContacts, to height: Double, around obstacles: [DesignItem] = []
+    ) -> [DesignItem] {
+        DesignAssemblyGeometry.resize(
+            .height, of: parts, contacts: contacts, layout: DesignAssemblyLayout(parts: parts, touchedItemID: parts[0].id),
+            to: height, fit: fit(items: obstacles)
         )
     }
 
     private func block(_ parts: [DesignItem]) -> DesignAssemblyResizeBlock? {
-        DesignAssemblyGeometry.heightBlock(of: parts, contacts: DesignAssemblyContacts(parts: parts))
+        DesignAssemblyGeometry.resizeBlocks(
+            of: parts, contacts: DesignAssemblyContacts(parts: parts),
+            layout: DesignAssemblyLayout(parts: parts, touchedItemID: parts[0].id)
+        )[.height]
     }
 
     private func height(_ item: DesignItem) throws -> Double {
@@ -55,7 +65,7 @@ struct DesignAssemblyHeightTests {
     }
 
     private func overallHeight(_ parts: [DesignItem]) throws -> Double {
-        try #require(DesignAssemblyBounds(items: parts, touchedItemID: parts[0].id)).heightMeters
+        try #require(DesignAssemblyBounds(items: parts, touchedItemID: parts[0].id)).meters(.height)
     }
 
     /// Four 70 cm legs, then a 4 cm top: 74 cm overall.
@@ -148,7 +158,7 @@ struct DesignAssemblyHeightTests {
 
         // Contacts are those from the hold, so landing on the vase doesn't pin the top there.
         let contacts = DesignAssemblyContacts(parts: start)
-        let regrown = DesignAssemblyGeometry.resizeHeight(of: result, contacts: contacts, to: 0.8, fit: fit())
+        let regrown = resized(result, contacts: contacts, to: 0.8)
         #expect(abs(try height(regrown[0]) - 0.76) < 1e-6)
     }
 
@@ -180,7 +190,7 @@ struct DesignAssemblyHeightTests {
         var parts = try table() + [bar]
         let contacts = DesignAssemblyContacts(parts: parts)
         for _ in 0..<40 {
-            parts = DesignAssemblyGeometry.resizeHeight(of: parts, contacts: contacts, to: 0.1, fit: fit())
+            parts = resized(parts, contacts: contacts, to: 0.1)
         }
         #expect(try height(parts[0]) > 0.3294)
     }
@@ -190,7 +200,7 @@ struct DesignAssemblyHeightTests {
         let contacts = DesignAssemblyContacts(parts: parts)
         for step in 1...300 {
             let target = 0.74 + 0.4 * sin(Double(step) * 0.7)
-            parts = DesignAssemblyGeometry.resizeHeight(of: parts, contacts: contacts, to: target, fit: fit())
+            parts = resized(parts, contacts: contacts, to: target)
             #expect(abs(try overallHeight(parts) - target) < 2e-6)
         }
         #expect(DesignAssemblyConnections.assembly(containing: parts[0].id, in: parts).count == 5)
@@ -200,10 +210,10 @@ struct DesignAssemblyHeightTests {
 
     @Test func aSphereTorusOrTiltedPartOnTheFloorBlocksHeight() throws {
         let ball = try sphere(0.2, at: [0, 0, 0])
-        #expect(try block([ball, box(0.3, 0.3, 0.02, at: [0, 0.2, 0])]) == .cannotGrowTaller(.sphere))
+        #expect(try block([ball, box(0.3, 0.3, 0.02, at: [0, 0.2, 0])]) == .cannotStretch(.sphere, .height))
 
         let ring = item(.torus(try #require(DesignTorusDimensions(outerDiameterMeters: 0.4, tubeDiameterMeters: 0.1))), at: .zero)
-        #expect(try block([ring, box(0.5, 0.5, 0.02, at: [0, 0.1, 0])]) == .cannotGrowTaller(.torus))
+        #expect(try block([ring, box(0.5, 0.5, 0.02, at: [0, 0.1, 0])]) == .cannotStretch(.torus, .height))
 
         let leaning = try box(0.1, 0.1, 0.5, at: .zero)
             .reoriented(to: DesignOrientation.quaternion(from: DesignEulerAngles(degrees: 0, 0, 30)), contactY: 0)
@@ -229,7 +239,7 @@ struct DesignAssemblyHeightTests {
 
     @Test func everyBlockHasAShortExplanation() {
         let blocks: [DesignAssemblyResizeBlock] = [
-            .cannotGrowTaller(.sphere), .cannotGrowTaller(.torus), .tiltedPart, .tallestPartStaysPut, .partsWouldSeparate
+            .cannotStretch(.sphere, .height), .cannotStretch(.torus, .height), .tiltedPart, .tallestPartStaysPut, .partsWouldSeparate
         ]
         for block in blocks {
             #expect(!block.message.isEmpty && block.message.count <= 50)

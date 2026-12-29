@@ -12,7 +12,8 @@ import Foundation
 /// Asks the scene to give exactly these items an overall height, or as close to it as fits.
 nonisolated struct DesignAssemblyResizeRequest: Equatable, Sendable {
     let itemIDs: Set<UUID>
-    let heightMeters: Double
+    let dimension: DesignAssemblyDimension
+    let meters: Double
     /// Applied once per value.
     let token: Int
 }
@@ -52,7 +53,7 @@ nonisolated extension DesignModeState {
     }
 
     /// Why the selected assembly's height can't be changed; `nil` if it can.
-    var assemblyHeightBlock: DesignAssemblyResizeBlock? { selectedAssembly?.heightBlock }
+    var assemblyHeightBlock: DesignAssemblyResizeBlock? { selectedAssembly?.resizeBlocks[.height] }
 
     /// Only a selected assembly's height can be edited, and only when the parts allow it. A copied
     /// assembly being previewed is placed exactly as it was.
@@ -74,7 +75,7 @@ nonisolated extension DesignModeState {
     /// scene (a pinch) also replaces a height being typed.
     mutating func syncAssemblyEditor(with status: DesignSceneStatus, wasResizedInScene: Bool, locale: Locale) {
         guard status.selectedAssembly?.itemIDs != assemblyEditor?.itemIDs else {
-            if status.selectedAssembly?.heightBlock != nil, activeAxis != nil { endEditing(locale: locale) }
+            if status.selectedAssembly?.resizeBlocks[.height] != nil, activeAxis != nil { endEditing(locale: locale) }
             showRealAssemblySize(from: status, replacingTypedHeight: wasResizedInScene, locale: locale)
             return
         }
@@ -117,7 +118,8 @@ nonisolated extension DesignModeState {
         guard let assemblyEditor else { return }
         lastAssemblyResize = DesignAssemblyResizeRequest(
             itemIDs: assemblyEditor.itemIDs,
-            heightMeters: meters,
+            dimension: .height,
+            meters: meters,
             token: (lastAssemblyResize?.token ?? 0) + 1
         )
     }

@@ -42,11 +42,17 @@ nonisolated struct DesignSelection: Equatable, Sendable {
 @MainActor
 final class DesignSelectionController {
     private(set) var selection: DesignSelection? {
-        didSet { assemblyContacts = nil }
+        didSet {
+            assemblyContacts = nil
+            assemblyLayout = nil
+        }
     }
 
     /// How the parts of the held assembly touched at the hold; `nil` for one item or no selection.
     private(set) var assemblyContacts: DesignAssemblyContacts?
+
+    /// Which parts of the held assembly spanned it, and which side the others were on, at the hold.
+    private(set) var assemblyLayout: DesignAssemblyLayout?
 
     /// Every selected item; empty when nothing is selected.
     var selectedItemIDs: Set<UUID> {
@@ -77,7 +83,9 @@ final class DesignSelectionController {
         )
         selection = selected
         if selected.singleItemID == nil {
-            assemblyContacts = DesignAssemblyContacts(parts: items.filter { selected.itemIDs.contains($0.id) })
+            let parts = items.filter { selected.itemIDs.contains($0.id) }
+            assemblyContacts = DesignAssemblyContacts(parts: parts)
+            assemblyLayout = DesignAssemblyLayout(parts: parts, touchedItemID: id)
         }
         return selected
     }

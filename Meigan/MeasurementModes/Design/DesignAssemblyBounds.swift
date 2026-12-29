@@ -15,17 +15,40 @@ nonisolated struct DesignAssemblyBounds: Equatable, Sendable {
     /// Overall width, height and depth along the assembly's own axes, in metres.
     let extents: SIMD3<Float>
 
-    /// Overall height without the rounding noise of world coordinates (whole micrometres), so a
-    /// height that was reached compares equal to the one asked for.
-    var heightMeters: Double {
+    /// An overall dimension without the rounding noise of world coordinates (whole micrometres), so a
+    /// size that was reached compares equal to the one asked for.
+    func meters(_ dimension: DesignAssemblyDimension) -> Double {
         let micrometersPerMeter = 1_000_000.0
-        return (Double(extents.y) * micrometersPerMeter).rounded() / micrometersPerMeter
+        return (Double(extent(along: dimension)) * micrometersPerMeter).rounded() / micrometersPerMeter
+    }
+
+    /// World direction in which `dimension` is measured.
+    func axis(of dimension: DesignAssemblyDimension) -> SIMD3<Float> {
+        let rotation = DesignOrientation.upright(yaw: yaw)
+        switch dimension {
+        case .width: return simd_act(rotation, SIMD3<Float>(1, 0, 0))
+        case .depth: return simd_act(rotation, SIMD3<Float>(0, 0, 1))
+        case .height: return SIMD3<Float>(0, 1, 0)
+        }
+    }
+
+    /// Where the box begins and ends along `axis(of:)`.
+    func interval(along dimension: DesignAssemblyDimension) -> ClosedRange<Float> {
+        if dimension == .height { return baseCenter.y...(baseCenter.y + extents.y) }
+        let middle = simd_dot(baseCenter, axis(of: dimension))
+        let half = extent(along: dimension) / 2
+        return (middle - half)...(middle + half)
     }
 
     /// `nil` if `touchedItemID` isn't one of `items`.
     init?(items: [DesignItem], touchedItemID: UUID) {
         guard let touched = items.first(where: { $0.id == touchedItemID }) else { return nil }
-        let yaw = touched.yaw
+        self.init(items: items, yaw: touched.yaw)
+    }
+
+    /// A box around `items` turned to `yaw`; `nil` if there are none.
+    init?(items: [DesignItem], yaw: Float) {
+        guard !items.isEmpty else { return nil }
         let toAssembly = DesignOrientation.upright(yaw: -yaw)
 
         var lower = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
@@ -60,6 +83,14 @@ nonisolated struct DesignAssemblyBounds: Equatable, Sendable {
     }
 
     // MARK: - Private
+
+    private func extent(along dimension: DesignAssemblyDimension) -> Float {
+        switch dimension {
+        case .width: return extents.x
+        case .depth: return extents.z
+        case .height: return extents.y
+        }
+    }
 
     private static func outlinePoints(of item: DesignItem, toAssembly: simd_quatf) -> [SIMD3<Float>] {
         let bounds = item.shape.localBounds
@@ -101,8 +132,16 @@ nonisolated struct DesignAssemblySummary: Equatable, Sendable {
     let heightMeters: Double
     /// The selected parts, so an action can check it still applies to the same assembly.
     var itemIDs: Set<UUID> = []
-    /// Why the height can't be changed; `nil` if it can.
-    var heightBlock: DesignAssemblyResizeBlock?
+    /// Why a dimension can't be changed; those that can have no entry.
+    var resizeBlocks: [DesignAssemblyDimension: DesignAssemblyResizeBlock] = [:]
+
+    func meters(_ dimension: DesignAssemblyDimension) -> Double {
+        switch dimension {
+        case .width: return widthMeters
+        case .depth: return depthMeters
+        case .height: return heightMeters
+        }
+    }
 
     func announcement(unit: DesignInputUnit) -> String {
         "Selected \(spokenDescription(unit: unit))"
@@ -117,14 +156,18 @@ nonisolated struct DesignAssemblySummary: Equatable, Sendable {
 }
 
 nonisolated extension DesignAssemblySummary {
-    init(itemIDs: Set<UUID>, bounds: DesignAssemblyBounds, heightBlock: DesignAssemblyResizeBlock? = nil) {
+    init(
+        itemIDs: Set<UUID>,
+        bounds: DesignAssemblyBounds,
+        resizeBlocks: [DesignAssemblyDimension: DesignAssemblyResizeBlock] = [:]
+    ) {
         self.init(
             partCount: itemIDs.count,
-            widthMeters: Double(bounds.extents.x),
-            depthMeters: Double(bounds.extents.z),
-            heightMeters: bounds.heightMeters,
+            widthMeters: bounds.meters(.width),
+            depthMeters: bounds.meters(.depth),
+            heightMeters: bounds.meters(.height),
             itemIDs: itemIDs,
-            heightBlock: heightBlock
+            resizeBlocks: resizeBlocks
         )
     }
 }
