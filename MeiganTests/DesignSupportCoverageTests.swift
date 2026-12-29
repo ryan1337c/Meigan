@@ -73,7 +73,8 @@ struct DesignSupportCoverageTests {
         let climb = DesignSupportResolver.preferredSupport(
             movingFootprint: rectangle(x: 0, z: 0, width: 1, depth: 1),
             current: floor.id,
-            supports: supports
+            supports: supports,
+            pointedTop: top.id
         )
         #expect(climb == .moveTo(top))
     }

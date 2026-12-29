@@ -37,15 +37,9 @@ struct DesignSupportResolverTests {
         #expect(abs(DesignPolygonGeometry.coverage(moving: shifted, over: b, supportOutset: 0) - 0.5) < 1e-3)
     }
 
-    @Test func preferredSupportClimbsAtEnterThresholdAndStaysOnFloorJustBelowIt() throws {
+    @Test func preferredSupportClimbsOntoRealSurfaceAtEnterThresholdAndStaysOnFloorJustBelowIt() {
         let floor = plane(heightY: 0, width: 10, depth: 10)
-        let supportItem = DesignItem(
-            dimensions: try dims(1, 1, 0.4),
-            basePosition: SIMD3<Float>(0, 0, 0),
-            yaw: 0,
-            planeNormal: SIMD3<Float>(0, 1, 0)
-        )
-        let top = DesignSupportSurface.itemSupports(supportItem)[0]
+        let top = plane(heightY: 0.4, width: 1, depth: 1)
         let supports = [floor, top]
 
         let enter = DesignSupportResolver.preferredSupport(
@@ -61,6 +55,60 @@ struct DesignSupportResolverTests {
             supports: supports
         )
         #expect(stay == .remain(floor))
+    }
+
+    @Test func placedItemTopIsEnteredOnlyWhenPointedAt() throws {
+        let floor = plane(heightY: 0, width: 10, depth: 10)
+        let supportItem = DesignItem(
+            dimensions: try dims(1, 1, 0.4),
+            basePosition: SIMD3<Float>(0, 0, 0),
+            yaw: 0,
+            planeNormal: SIMD3<Float>(0, 1, 0)
+        )
+        let top = DesignSupportSurface.itemSupports(supportItem)[0]
+        let supports = [floor, top]
+
+        // Full overlap is not enough on its own.
+        let overlapping = DesignSupportResolver.preferredSupport(
+            movingFootprint: rectangle(x: 0, z: 0),
+            current: floor.id,
+            supports: supports
+        )
+        #expect(overlapping == .remain(floor))
+
+        // Pointing is enough, even at the edge where the overlap is below 60%.
+        let pointing = DesignSupportResolver.preferredSupport(
+            movingFootprint: rectangle(x: 0.5, z: 0),
+            current: floor.id,
+            supports: supports,
+            pointedTop: top.id
+        )
+        #expect(pointing == .moveTo(top))
+    }
+
+    @Test func itemWithNoSupportLandsOnATopBelowItButNotOneAboveIt() throws {
+        let supportItem = DesignItem(
+            dimensions: try dims(1, 1, 0.4),
+            basePosition: SIMD3<Float>(0, 0, 0),
+            yaw: 0,
+            planeNormal: SIMD3<Float>(0, 1, 0)
+        )
+        let top = DesignSupportSurface.itemSupports(supportItem)[0]
+        let landing = DesignSupportResolver.preferredSupport(
+            movingFootprint: rectangle(x: 0, z: 0),
+            current: nil,
+            supports: [top],
+            restingY: 0.8
+        )
+        #expect(landing == .moveTo(top))
+
+        let climbing = DesignSupportResolver.preferredSupport(
+            movingFootprint: rectangle(x: 0, z: 0),
+            current: nil,
+            supports: [top],
+            restingY: 0.1
+        )
+        #expect(climbing == nil)
     }
 
     @Test func preferredSupportHoldsItemUntilExitThresholdThenDropsToLowerPlane() throws {

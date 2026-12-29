@@ -65,7 +65,7 @@ nonisolated struct DesignSupportSurface: Equatable, Sendable {
 nonisolated enum DesignSupportDecision: Equatable, Sendable {
     /// Stay on the current support at the candidate XZ.
     case remain(DesignSupportSurface)
-    /// Climb (or drop) onto this support; coverage meets the enter rule and it is a different height.
+    /// Climb (or drop) onto this support; it meets the enter rule and is a different height.
     case moveTo(DesignSupportSurface)
     /// Coverage of the current support is below exit, and nothing is below. Stay clamped at the exit edge.
     case holdAtExit(DesignSupportSurface)
@@ -93,18 +93,32 @@ nonisolated enum DesignSupportResolver {
     static func preferredSupport(
         movingFootprint: DesignXZPolygon,
         current: DesignSupportID?,
-        supports: [DesignSupportSurface]
+        supports: [DesignSupportSurface],
+        restingY: Float? = nil,
+        pointedTop: DesignSupportID? = nil
     ) -> DesignSupportDecision? {
-        preferredSupport(footprintOn: { _ in movingFootprint }, current: current, supports: supports)
+        preferredSupport(
+            footprintOn: { _ in movingFootprint },
+            current: current,
+            supports: supports,
+            restingY: restingY,
+            pointedTop: pointedTop
+        )
     }
 
     /// Same hysteresis, with the moving footprint placed per candidate surface (under the
     /// finger at that surface's height). Enter (60%) > stay (5%) > drop (below 5%), all
     /// judged against one stable footprint per surface, so one finger position gives one answer.
+    ///
+    /// The top of a placed item is climbed only when it is `pointedTop`, whatever the overlap,
+    /// so an item can be dragged underneath it. `restingY` is the moving item's own base height,
+    /// used to tell a climb from a landing when it has no current support.
     static func preferredSupport(
         footprintOn: (DesignSupportSurface) -> DesignXZPolygon,
         current: DesignSupportID?,
-        supports: [DesignSupportSurface]
+        supports: [DesignSupportSurface],
+        restingY: Float?,
+        pointedTop: DesignSupportID?
     ) -> DesignSupportDecision? {
         let currentSurface = current.flatMap { id in supports.first(where: { $0.id == id }) }
 
@@ -114,7 +128,9 @@ nonisolated enum DesignSupportResolver {
                 if let higher = bestEnterCandidate(
                     footprintOn: footprintOn,
                     in: supports,
-                    higherThan: currentSurface.heightY
+                    higherThan: currentSurface.heightY,
+                    climbingFrom: currentSurface.heightY,
+                    pointedTop: pointedTop
                 ) {
                     return .moveTo(higher)
                 }
@@ -131,10 +147,32 @@ nonisolated enum DesignSupportResolver {
             return .holdAtExit(currentSurface)
         }
 
-        if let best = bestEnterCandidate(footprintOn: footprintOn, in: supports, higherThan: nil, lowerThan: nil) {
+        if let best = bestEnterCandidate(
+            footprintOn: footprintOn,
+            in: supports,
+            climbingFrom: restingY,
+            pointedTop: pointedTop
+        ) {
             return .moveTo(best)
         }
         return nil
+    }
+
+    /// How strongly the moving item may enter `surface`, or nil when it may not.
+    /// Real surfaces, and item tops at or below `climbingFrom`, need 60% overlap. A higher item
+    /// top needs the finger on it instead, and then counts as fully covered.
+    static func enterStrength(
+        of moving: DesignXZPolygon,
+        on surface: DesignSupportSurface,
+        climbingFrom: Float?,
+        pointedTop: DesignSupportID?
+    ) -> Float? {
+        if case .item = surface.id, let climbingFrom,
+           surface.heightY > climbingFrom + heightMatchToleranceMeters {
+            return surface.id == pointedTop ? 1 : nil
+        }
+        let fraction = surface.coverage(of: moving)
+        return fraction >= stackEnterOverlap ? fraction : nil
     }
 
     /// Infers the current support from pose: a surface within 2 cm of the base with any overlap.
@@ -209,7 +247,8 @@ nonisolated enum DesignSupportResolver {
         footprintOn: (DesignSupportSurface) -> DesignXZPolygon,
         in supports: [DesignSupportSurface],
         higherThan: Float? = nil,
-        lowerThan: Float? = nil
+        climbingFrom: Float?,
+        pointedTop: DesignSupportID?
     ) -> DesignSupportSurface? {
         var best: DesignSupportSurface?
         var bestFraction: Float = 0
@@ -217,11 +256,12 @@ nonisolated enum DesignSupportResolver {
             if let minHeight = higherThan, surface.heightY <= minHeight + heightMatchToleranceMeters {
                 continue
             }
-            if let maxHeight = lowerThan, surface.heightY >= maxHeight - heightMatchToleranceMeters {
-                continue
-            }
-            let fraction = surface.coverage(of: footprintOn(surface))
-            guard fraction >= stackEnterOverlap else { continue }
+            guard let fraction = enterStrength(
+                of: footprintOn(surface),
+                on: surface,
+                climbingFrom: climbingFrom,
+                pointedTop: pointedTop
+            ) else { continue }
             if fraction > bestFraction + 1e-4
                 || (abs(fraction - bestFraction) <= 1e-4 && surface.heightY > (best?.heightY ?? -.greatestFiniteMagnitude)) {
                 bestFraction = fraction
