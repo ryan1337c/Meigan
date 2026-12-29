@@ -7,22 +7,27 @@
 //
 //  The surface an item stands on is uneven, so the item is checked slightly raised. That also
 //  raises its top, so a hit only counts if the item where it really is touches something too.
+//  Bumps in that surface don't count as "something" if the raised item clears them.
 //
 
 import Foundation
 import simd
 
 struct DesignSceneMeshCheck {
+    private typealias Bounds = (min: SIMD3<Float>, max: SIMD3<Float>)
+    private typealias Hit = (meshIndex: Int, point: SIMD3<Float>)
+
     private static let wallMeshExclusionMeters: Float = 0.03
+    /// Nearly horizontal triangles up to this far above the support may be bumps in it.
+    private static let highestBumpMeters = 2 * DesignPlacementVolume.supportingSurfaceMarginMeters
 
     /// Item volume with the supporting-surface margin cleared, by raising it unless it is an upright box.
     private let clearedVolume: DesignCollisionVolume
     /// The item where it really is, or `nil` if `clearedVolume` doesn't reach above it.
     private let actualVolume: DesignCollisionVolume?
-    /// Holds everything that can block the item: from above the margin up to the item's real top.
+    /// Holds everything that can block the item, for skipping meshes that are nowhere near.
     let bounds: (min: SIMD3<Float>, max: SIMD3<Float>)
-    /// Nearly horizontal triangles up to this height are the surface the item stands on.
-    private let supportingCutoffY: Float
+    private let supportY: Float
     private let excludedWalls: [DesignWallPlane]
     private let occupied: DesignOccupiedPrisms
 
@@ -34,28 +39,36 @@ struct DesignSceneMeshCheck {
         let isTrimmedFromBelow = volume.isUpright && volume.shape.collidesAsOrientedBox
         actualVolume = isTrimmedFromBelow ? nil : volume.shape.collisionVolume(at: volume.pose)
         var bounds = clearedVolume.worldAABB
-        if let actualVolume { bounds.max.y = actualVolume.worldAABB.max.y }
+        if let actual = actualVolume?.worldAABB {
+            bounds = (simd_min(bounds.min, actual.min), simd_max(bounds.max, actual.max))
+        }
         self.bounds = bounds
-        supportingCutoffY = volume.lowestY + DesignPlacementVolume.supportingSurfaceMarginMeters
+        supportY = volume.lowestY
         self.excludedWalls = excludedWalls
         occupied = DesignOccupiedPrisms(items: placedItems)
     }
 
     /// Centre of the first triangle found blocking the item, and the index of its mesh.
     func firstHit(in meshes: [DesignMeshTriangles]) -> (meshIndex: Int, point: SIMD3<Float>)? {
-        let hit = firstTriangle(touching: clearedVolume, in: meshes)
-        guard hit != nil, let actualVolume else { return hit }
-        return firstTriangle(touching: actualVolume, in: meshes)
+        let raisedHit = firstTriangle(touching: clearedVolume, in: meshes)
+        guard raisedHit != nil, let actualVolume else { return raisedHit }
+        guard let hit = firstTriangle(touching: actualVolume, in: meshes) else { return nil }
+        // Something low that also stops the raised item is an object, not a bump.
+        if firstTriangle(touching: clearedVolume, in: meshes, where: isPossibleBump) != nil { return hit }
+        return firstTriangle(touching: actualVolume, in: meshes) { !isPossibleBump($0, $1, $2) }
     }
 
     private func firstTriangle(
         touching volume: DesignCollisionVolume,
-        in meshes: [DesignMeshTriangles]
-    ) -> (meshIndex: Int, point: SIMD3<Float>)? {
+        in meshes: [DesignMeshTriangles],
+        where isIncluded: (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>) -> Bool = { _, _, _ in true }
+    ) -> Hit? {
+        // Each volume's own bounds: an item lower than the margin lies wholly below its raised copy.
+        let bounds = volume.worldAABB
         for (index, mesh) in meshes.enumerated() {
             var point: SIMD3<Float>?
             let isHit = mesh.containsTriangle(overlappingMin: bounds.min, max: bounds.max) { v0, v1, v2 in
-                guard isObstacle(v0, v1, v2),
+                guard isObstacle(v0, v1, v2, within: bounds), isIncluded(v0, v1, v2),
                       DesignCollisionGeometry.volumeIntersectsTriangle(volume, v0, v1, v2)
                 else { return false }
                 point = (v0 + v1 + v2) / 3
@@ -66,21 +79,31 @@ struct DesignSceneMeshCheck {
         return nil
     }
 
+    private func isPossibleBump(_ v0: SIMD3<Float>, _ v1: SIMD3<Float>, _ v2: SIMD3<Float>) -> Bool {
+        isNearlyHorizontal(v0, v1, v2, upTo: supportY + Self.highestBumpMeters)
+    }
+
+    /// True for a floor-like triangle that lies wholly at or below `height`.
+    private func isNearlyHorizontal(
+        _ v0: SIMD3<Float>, _ v1: SIMD3<Float>, _ v2: SIMD3<Float>, upTo height: Float
+    ) -> Bool {
+        guard max(v0.y, max(v1.y, v2.y)) <= height else { return false }
+        let normal = simd_cross(v1 - v0, v2 - v0)
+        let length = simd_length(normal)
+        return length > 1e-8 && abs(normal.y / length) >= DesignItem.minHorizontalNormalY
+    }
+
     /// False for the surface the item stands on, and for scan data that something else covers.
-    private func isObstacle(_ v0: SIMD3<Float>, _ v1: SIMD3<Float>, _ v2: SIMD3<Float>) -> Bool {
+    private func isObstacle(
+        _ v0: SIMD3<Float>, _ v1: SIMD3<Float>, _ v2: SIMD3<Float>, within bounds: Bounds
+    ) -> Bool {
         // Ignore only nearly-horizontal floor/table triangles within 1.5 cm of the support.
         // Vertical baseboard or wall triangles in that band still count.
-        let triMaxY = max(v0.y, max(v1.y, v2.y))
-        if triMaxY <= supportingCutoffY {
-            let triNormal = simd_cross(v1 - v0, v2 - v0)
-            let triLen = simd_length(triNormal)
-            if triLen > 1e-8, abs(triNormal.y / triLen) >= DesignItem.minHorizontalNormalY {
-                return false
-            }
-        }
+        let supportingCutoffY = supportY + DesignPlacementVolume.supportingSurfaceMarginMeters
+        if isNearlyHorizontal(v0, v1, v2, upTo: supportingCutoffY) { return false }
 
         // Fast AABB rejection before SAT.
-        if triMaxY < bounds.min.y || min(v0.y, min(v1.y, v2.y)) > bounds.max.y { return false }
+        if max(v0.y, max(v1.y, v2.y)) < bounds.min.y || min(v0.y, min(v1.y, v2.y)) > bounds.max.y { return false }
         if max(v0.x, max(v1.x, v2.x)) < bounds.min.x || min(v0.x, min(v1.x, v2.x)) > bounds.max.x { return false }
         if max(v0.z, max(v1.z, v2.z)) < bounds.min.z || min(v0.z, min(v1.z, v2.z)) > bounds.max.z { return false }
 

@@ -165,6 +165,21 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
 
     // MARK: - One-finger drag
 
+    /// Takes over the selection for a drag, ending an angle still being set. `nil` if the joystick
+    /// is rotating it or nothing is selected.
+    func startDragging() -> DesignRigidBody? {
+        guard !isRotating, let state = coordinator?.designCoordinatorState else { return nil }
+        state.rotationController?.handOverToDrag()
+        guard let body = state.selectedBody() else { return nil }
+        isDragging = true
+        return body
+    }
+
+    func stopDragging() {
+        isDragging = false
+        scheduleBlockedTintRevert()
+    }
+
     @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
         guard let coordinator, coordinator.isDesignMode,
               let arView
@@ -173,10 +188,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
 
         switch recognizer.state {
         case .began:
-            guard !isRotating else { return }
-            state.rotationController?.handOverToDrag()
-            guard let body = state.selectedBody() else { return }
-            isDragging = true
+            guard let body = startDragging() else { return }
             let others = state.unselectedItems
             let frame = arView.session.currentFrame
             let supports = worldSupports(
@@ -263,8 +275,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
             continueDrag(body: body, at: recognizer.location(in: arView), in: arView, frame: frame, state: state)
 
         case .ended, .cancelled, .failed:
-            isDragging = false
-            scheduleBlockedTintRevert()
+            stopDragging()
             #if DEBUG
             DesignWallDiagnostics.logDragEnded()
             #endif

@@ -12,8 +12,6 @@ import Foundation
 import simd
 
 nonisolated struct DesignAssemblySpacing {
-    /// How far inside a limit parts are kept, so rounding can't carry them over it.
-    private static let marginMeters: Float = 0.00005
     /// Distances are settled to within this.
     private static let resolutionMeters: Float = 0.000001
     /// Most assemblies settle within a few sweeps; if one hasn't by now, its parts pull against each other.
@@ -26,21 +24,13 @@ nonisolated struct DesignAssemblySpacing {
     /// Parts this close to the lowest point stand on the support and are only moved sideways.
     private static let standingToleranceMeters: Float = 0.0001
 
-    /// One place where two parts touch.
-    private struct Contact {
-        let first: Int
-        let second: Int
-        /// Unit direction from the first part to the second.
-        let direction: SIMD3<Float>
-        /// Gap along `direction`; negative when the parts overlap.
-        let gap: Float
-        /// `nil` where another contact already holds the two parts together.
-        let largestGap: Float?
-        /// `nil` for parts that already overlapped too much, which simply scale.
-        let smallestGap: Float?
-    }
+    /// Contacts whose direction has at least this vertical share are sloped or level. Closing a gap
+    /// there by moving a standing part sideways takes a much longer move than the gap itself.
+    private static let slopedVerticalShare: Float = 0.5
+    /// Furthest that parts may slide sideways along such a contact, at their starting size.
+    private static let maxSlideMeters = DesignAssemblyConnections.connectionToleranceMeters
 
-    private let contacts: [Contact]
+    private let contacts: [DesignSpacingContact]
     private let isStanding: [Bool]
     /// How readily each part moves, relative to the others.
     private let mobility: [Float]
@@ -51,25 +41,30 @@ nonisolated struct DesignAssemblySpacing {
         let touching = DesignAssemblyContacts(parts: parts)
         let lowestY = parts.map(\.lowestY).min() ?? 0
         isStanding = parts.map { $0.lowestY <= lowestY + Self.standingToleranceMeters }
-        let unordered = parts.indices.flatMap { first in
-            parts.indices.dropFirst(first + 1)
-                .filter { touching.areTouching(parts[first].id, parts[$0].id) }
-                .flatMap { Self.contacts(between: first, and: $0, in: parts) }
+        // By ID, so the result doesn't depend on which part is held and so comes first.
+        let order = parts.indices.sorted { parts[$0].id.uuidString < parts[$1].id.uuidString }
+        let hulls = parts.map(DesignPartHulls.init)
+        let unordered = order.indices.flatMap { position in
+            order[(position + 1)...]
+                .filter { touching.areTouching(parts[order[position]].id, parts[$0].id) }
+                .flatMap { DesignSpacingContact.all(between: order[position], and: $0, in: hulls) }
         }
         let steps = Self.stepsFromSupport(isStanding: isStanding, contacts: unordered)
         mobility = steps.map { powf(Self.mobilityPerStep, Float($0)) }
         // From the support outwards, so each part settles against one that already has.
-        contacts = unordered.sorted {
-            (steps[$0.first] + steps[$0.second], $0.first, $0.second) < (steps[$1.first] + steps[$1.second], $1.first, $1.second)
-        }
+        contacts = unordered.enumerated().sorted { a, b in
+            (steps[a.element.first] + steps[a.element.second], a.offset) < (steps[b.element.first] + steps[b.element.second], b.offset)
+        }.map(\.element)
         contactGuard = DesignAssemblyContactGuard(parts: parts, contacts: touching)
     }
 
     /// `scaled` with its parts moved to stay in touch, or `nil` if they can't all do so.
     /// - Parameter scaled: The parts given at the start, evenly scaled by `factor`.
     func settled(_ scaled: DesignRigidBody, factor: Float) -> DesignRigidBody? {
+        // The parts as they were given, exactly.
+        guard factor != 1 else { return scaled }
         guard let offsets = offsets(factor: factor, lowestYs: scaled.parts.map(\.lowestY)) else { return nil }
-        guard offsets.contains(where: { $0 != .zero }) else { return scaled }
+        guard slidesAreShort(offsets, factor: factor) else { return nil }
         let settled = scaled.moved(by: offsets)
         return contactGuard.allows(settled.parts) ? settled : nil
     }
@@ -85,7 +80,7 @@ nonisolated struct DesignAssemblySpacing {
                 let gap = contact.gap * factor
                     + simd_dot(contact.direction, offsets[contact.second] - offsets[contact.first])
                 let excess = contact.largestGap.map { max(0, gap - $0) } ?? 0
-                let change = excess > 0 ? -excess : contact.smallestGap.map { max(0, $0 - gap) } ?? 0
+                let change = excess > 0 ? -excess : max(0, contact.smallestGap - gap)
                 guard abs(change) > Self.resolutionMeters else { continue }
                 isSettled = false
 
@@ -104,12 +99,21 @@ nonisolated struct DesignAssemblySpacing {
         return nil
     }
 
+    /// False if closing a small gap made a leaning part slide visibly along what it leans on.
+    private func slidesAreShort(_ offsets: [SIMD3<Float>], factor: Float) -> Bool {
+        contacts.allSatisfy { contact in
+            guard abs(contact.direction.y) >= Self.slopedVerticalShare else { return true }
+            let move = offsets[contact.second] - offsets[contact.first]
+            return simd_length(SIMD2(move.x, move.z)) <= Self.maxSlideMeters * factor
+        }
+    }
+
     private func movable(_ direction: SIMD3<Float>, part: Int) -> SIMD3<Float> {
         (isStanding[part] ? SIMD3<Float>(direction.x, 0, direction.z) : direction) * mobility[part]
     }
 
     /// For each part, how many contacts lie between it and a part standing on the support.
-    private static func stepsFromSupport(isStanding: [Bool], contacts: [Contact]) -> [Int] {
+    private static func stepsFromSupport(isStanding: [Bool], contacts: [DesignSpacingContact]) -> [Int] {
         var steps = isStanding.map { $0 ? 0 : nil }
         for step in 1...max(1, isStanding.count) {
             let reached = contacts.flatMap { contact -> [Int] in
@@ -124,61 +128,6 @@ nonisolated struct DesignAssemblySpacing {
         }
         return steps.map { $0 ?? 0 }
     }
-
-    // MARK: - Finding contacts
-
-    private static func contacts(between first: Int, and second: Int, in parts: [DesignItem]) -> [Contact] {
-        let connection = DesignAssemblyConnections.connectionToleranceMeters
-        let overlap = DesignPlacementVolume.placedItemOverlapToleranceMeters
-        let hulls = [first, second].map { parts[$0].shape.collisionVolume(at: parts[$0].pose).convexParts }
-        let separations = hulls[0].flatMap { a in
-            hulls[1].compactMap { b in separation(from: a, to: b, within: connection) }
-        }
-        guard let nearest = separations.indices.min(by: { separations[$0].gap < separations[$1].gap }) else { return [] }
-        return separations.enumerated().map { index, separation in
-            // A gap too small to see stays that small.
-            let limit = separation.gap <= overlap ? overlap : connection
-            return Contact(
-                first: first,
-                second: second,
-                direction: separation.direction,
-                gap: separation.gap,
-                largestGap: index == nearest ? max(limit - marginMeters, separation.gap) : nil,
-                smallestGap: separation.gap >= -overlap - marginMeters ? min(marginMeters - overlap, separation.gap) : nil
-            )
-        }
-    }
-
-    private static func separation(
-        from a: DesignConvexHull,
-        to b: DesignConvexHull,
-        within distance: Float
-    ) -> (direction: SIMD3<Float>, gap: Float)? {
-        let (boundsA, boundsB) = (a.worldAABB, b.worldAABB)
-        guard DesignCollisionGeometry.aabbsOverlap(
-            minA: boundsA.min - distance, maxA: boundsA.max + distance, minB: boundsB.min, maxB: boundsB.max
-        ) else { return nil }
-
-        // Between two corners or edges only the nearest points give the true gap; for parts that
-        // meet or overlap there are none.
-        let offset = DesignHullDistance.nearestOffset(from: a, to: b)
-        let length = simd_length(offset)
-        if length > smallestMeasurableGapMeters {
-            return length <= distance ? (offset / length, length) : nil
-        }
-        var best: (direction: SIMD3<Float>, gap: Float)?
-        for axis in DesignConvexSAT.candidateAxes(a, b) {
-            let (intervalA, intervalB) = (a.projectedInterval(onto: axis), b.projectedInterval(onto: axis))
-            for (direction, gap) in [(axis, intervalB.min - intervalA.max), (-axis, intervalA.min - intervalB.max)]
-            where gap > best?.gap ?? -.greatestFiniteMagnitude {
-                best = (direction, gap)
-            }
-        }
-        return best
-    }
-
-    /// Nearest points closer than this don't give a reliable direction.
-    private static let smallestMeasurableGapMeters: Float = 0.00001
 }
 
 private nonisolated extension DesignRigidBody {

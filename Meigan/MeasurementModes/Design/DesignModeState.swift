@@ -39,6 +39,9 @@ nonisolated struct DesignSceneStatus: Equatable, Sendable {
     var copiedSelection: DesignCopiedSelection? = nil
     /// Bumped whenever the scene, not the panel, sets the selection's size (a pinch).
     var sceneResizeSerial: Int = 0
+    /// Latest angle from the panel that was ignored because the selection was being dragged or
+    /// pinched. A change makes the panel show the real angle again.
+    var ignoredRotationEditToken: Int = 0
     /// True while the selection's live rotated pose collides (it reverts on release).
     var rotationBlocked: Bool = false
     var dismissKeypadToken: Int = 0

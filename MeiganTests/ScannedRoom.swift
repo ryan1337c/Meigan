@@ -13,9 +13,15 @@ import simd
 @MainActor
 struct ScannedRoom {
     /// About the size of ARKit's scanned triangles.
-    private static let cellMeters: Float = 0.04
+    private static let defaultCellMeters: Float = 0.04
 
+    private let cellMeters: Float
     private(set) var meshes: [DesignMeshTriangles] = []
+    private var vertices: [SIMD3<Float>] = []
+
+    init(cellMeters: Float = defaultCellMeters) {
+        self.cellMeters = cellMeters
+    }
 
     /// Horizontal surface centred on `center`; `height` gives its height at each corner.
     mutating func addSurface(
@@ -33,8 +39,9 @@ struct ScannedRoom {
 
     /// Floor at height 0 with bumps of up to `bump`.
     mutating func addUnevenFloor(bump: Float) {
+        let size = cellMeters
         addSurface { point in
-            let cell = SIMD2<Int>(Int((point.x / Self.cellMeters).rounded()), Int((point.y / Self.cellMeters).rounded()))
+            let cell = SIMD2<Int>(Int((point.x / size).rounded()), Int((point.y / size).rounded()))
             return (cell.x + cell.y).isMultiple(of: 2) ? bump : 0
         }
     }
@@ -45,6 +52,14 @@ struct ScannedRoom {
         return DesignSceneMeshCheck(volume: volume, placedItems: placedItems)?.firstHit(in: meshes) == nil
     }
 
+    /// True if the item's own collision volume meets a triangle, ignoring every rule about supports.
+    func touches(_ item: DesignItem) -> Bool {
+        let volume = item.shape.collisionVolume(at: item.pose)
+        return stride(from: 0, to: vertices.count, by: 3).contains {
+            DesignCollisionGeometry.volumeIntersectsTriangle(volume, vertices[$0], vertices[$0 + 1], vertices[$0 + 2])
+        }
+    }
+
     func isClear(_ item: DesignItem) -> Bool { isClear(DesignPlacementVolume(item: item)) }
 
     var fit: DesignAssemblyFit {
@@ -52,9 +67,9 @@ struct ScannedRoom {
     }
 
     private mutating func add(center: SIMD2<Float>, halfSize: Float, corner: (SIMD2<Float>) -> SIMD3<Float>) {
-        let count = Int((2 * halfSize / Self.cellMeters).rounded(.up))
+        let count = Int((2 * halfSize / cellMeters).rounded(.up))
         func point(_ i: Int, _ j: Int) -> SIMD3<Float> {
-            corner(center + SIMD2(Float(i), Float(j)) * Self.cellMeters - halfSize)
+            corner(center + SIMD2(Float(i), Float(j)) * cellMeters - halfSize)
         }
         var vertices: [SIMD3<Float>] = []
         for i in 0..<count {
@@ -63,6 +78,7 @@ struct ScannedRoom {
                 vertices += [a, b, c, a, c, d]
             }
         }
+        self.vertices += vertices
         meshes.append(DesignMeshTriangles(vertices: vertices, sourceFaceCount: vertices.count / 3))
     }
 }

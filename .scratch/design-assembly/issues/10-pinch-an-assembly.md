@@ -18,3 +18,5 @@
 
 - **Near-touching parts, fixed later.** Even scaling also scaled the gaps and overlaps between touching parts, so a 1.5 mm gap passed the 2 mm rule at 1.33 times the size and the next hold split the assembly. `DesignAssemblySpacing` now moves parts by just enough to stay in touch and within the 0.5 mm overlap tolerance. Sizes still scale exactly.
 - If the parts can't all stay in touch, such as two equally placed legs where only one reaches the top, the pinch stops at the largest size that keeps them together.
+- A pinch also stops where keeping a leaning part in touch would slide it more than 2 mm sideways (measured at the starting size). A board leaning at 6° over a 1.5 mm gap stops at about 1.5 times its size instead of sliding centimetres.
+- Tilted boxes can touch with up to about 0.7 mm of overlap, more than the usual 0.5 mm. They keep the overlap they started with.

@@ -15,7 +15,9 @@ nonisolated struct DesignAssemblyContactGuard {
     private static let gapLimitsMeters: [Float] = [
         DesignPlacementVolume.placedItemOverlapToleranceMeters, DesignAssemblyConnections.connectionToleranceMeters
     ]
-    /// Overlap beyond the normal tolerance that is only rounding.
+    /// Overlap any two placed items may have.
+    private static let normalOverlapMeters = DesignPlacementVolume.placedItemOverlapToleranceMeters
+    /// Further overlap that is only rounding.
     private static let overlapNoiseMeters: Float = 0.00002
     /// Two parts that moved this equally have not moved relative to each other.
     private static let sameMoveMeters: Float = 0.000001
@@ -25,6 +27,7 @@ nonisolated struct DesignAssemblyContactGuard {
         let second: Int
         /// `nil` when the pair doesn't have to stay in touch.
         let gapLimit: Float?
+        /// The normal tolerance, or the overlap before the change if that was more.
         let overlapLimit: Float
     }
 
@@ -33,16 +36,17 @@ nonisolated struct DesignAssemblyContactGuard {
 
     init(parts: [DesignItem], contacts: DesignAssemblyContacts) {
         start = parts
+        let hulls = parts.map(DesignPartHulls.init)
         pairs = parts.indices.flatMap { first in
             parts.indices.dropFirst(first + 1).map { second in
-                let (a, b) = (parts[first], parts[second])
+                let (a, b) = (hulls[first], hulls[second])
                 return Pair(
                     first: first,
                     second: second,
-                    gapLimit: contacts.areTouching(a.id, b.id)
-                        ? Self.gapLimitsMeters.first { DesignAssemblyConnections.areWithin($0, a, b) }
+                    gapLimit: contacts.areTouching(parts[first].id, parts[second].id)
+                        ? Self.gapLimitsMeters.first { a.isWithin($0, of: b) }
                         : nil,
-                    overlapLimit: max(Self.overlapNoiseMeters, Self.excessOverlap(a, b))
+                    overlapLimit: Self.overlapNoiseMeters + max(Self.normalOverlapMeters, a.overlapDepth(with: b))
                 )
             }
         }
@@ -52,12 +56,13 @@ nonisolated struct DesignAssemblyContactGuard {
     ///   - candidate: The parts after the change, in the same order as before it.
     ///   - ignoringResizedParts: Pass `true` to check only parts that moved without changing size.
     func allows(_ candidate: [DesignItem], ignoringResizedParts: Bool = false) -> Bool {
-        pairs.allSatisfy { pair in
+        let hulls = candidate.map(DesignPartHulls.init)
+        return pairs.allSatisfy { pair in
             if ignoringResizedParts, isResized(pair, in: candidate) { return true }
             guard changesRelatively(pair, in: candidate) else { return true }
-            let (a, b) = (candidate[pair.first], candidate[pair.second])
-            guard Self.excessOverlap(a, b) <= pair.overlapLimit else { return false }
-            return pair.gapLimit.map { DesignAssemblyConnections.areWithin($0, a, b) } ?? true
+            let (a, b) = (hulls[pair.first], hulls[pair.second])
+            guard a.overlapDepth(with: b) <= pair.overlapLimit else { return false }
+            return pair.gapLimit.map { a.isWithin($0, of: b) } ?? true
         }
     }
 
@@ -72,18 +77,5 @@ nonisolated struct DesignAssemblyContactGuard {
 
     private func isResized(_ pair: Pair, in candidate: [DesignItem]) -> Bool {
         candidate[pair.first].shape != start[pair.first].shape || candidate[pair.second].shape != start[pair.second].shape
-    }
-
-    /// Overlap beyond the tolerance that placed items are normally allowed.
-    private static func excessOverlap(_ a: DesignItem, _ b: DesignItem) -> Float {
-        // Most pairs of a large assembly are nowhere near each other.
-        let (boundsA, boundsB) = (DesignPlacementVolume(item: a).worldAABB, DesignPlacementVolume(item: b).worldAABB)
-        guard DesignCollisionGeometry.aabbsOverlap(
-            minA: boundsA.min, maxA: boundsA.max, minB: boundsB.min, maxB: boundsB.max
-        ) else { return 0 }
-        let depth = DesignPlacedItemOverlap.penetrationDepth(DesignPlacementVolume(item: a), b)
-        // The depth between two boxes includes the tolerance; for other shapes it is already taken off.
-        let includesTolerance = a.shape.collidesAsOrientedBox && b.shape.collidesAsOrientedBox
-        return includesTolerance ? depth - DesignPlacementVolume.placedItemOverlapToleranceMeters : depth
     }
 }

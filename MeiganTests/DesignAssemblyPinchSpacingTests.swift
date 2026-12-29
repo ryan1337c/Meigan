@@ -51,7 +51,79 @@ struct DesignAssemblyPinchSpacingTests {
         expectSameAssembly(scaled.body, as: start)
     }
 
+    @Test(arguments: [0.0005, 0.002])
+    func aGapRightAtALimitDoesNotStopThePinch(gap: Float) throws {
+        let start = try pedestal(gap: gap - 0.0000005)
+        #expect(pinched(start, to: 2).factor == 2)
+    }
+
+    // MARK: - Tilted parts
+
+    @Test(arguments: [10, 30, 45])
+    func aTiltedBoxGrownIntoContactKeepsItsOverlap(degrees: Float) throws {
+        let shelf = try box(1, 1, 0.05, at: SIMD3(0, 0.5, 0))
+        let tilted = grown(try tiltedBox(degrees: degrees), under: shelf)
+        let before = overlap(tilted, shelf)
+        #expect(before > 0.0005)
+        // On its own, and with a part on top whose gap has to be corrected.
+        let ball = item(.sphere(try #require(DesignSphereDimensions(diameterMeters: 0.1))), at: SIMD3(0, 0.5515, 0))
+        for parts in [[tilted, shelf], [shelf, tilted, ball], [ball, shelf, tilted]] {
+            let start = try body(parts)
+            let scaled = pinched(start, to: 3)
+            #expect(scaled.factor == 3)
+            let after = scaled.body.parts
+            let tiltedAfter = try #require(after.first { $0.id == tilted.id })
+            let shelfAfter = try #require(after.first { $0.id == shelf.id })
+            #expect(overlap(tiltedAfter, shelfAfter) <= before + rounding)
+            #expect(DesignAssemblyConnections.assembly(containing: tilted.id, in: after).count == parts.count)
+            #expect(pinched(start, to: 0.5).factor == 0.5)
+        }
+    }
+
+    @Test func aLeaningBoardDoesNotSlideAway() throws {
+        let board = item(try box(0.8, 0.1, 0.02, at: .zero).shape, at: .zero)
+            .reoriented(to: simd_quatf(angle: 6 * .pi / 180, axis: SIMD3(0, 0, 1)), contactY: 0)
+        let foot = try #require(corners(of: board).min { $0.y < $1.y })
+        // The board's underside passes 1.5 mm above the edge of this 6 cm high box.
+        let edgeX = foot.x + (0.06 + 0.0015 / cosf(6 * .pi / 180)) / tanf(6 * .pi / 180)
+        let low = try box(0.1, 0.2, 0.06, at: SIMD3(edgeX + 0.05, 0, 0))
+        let start = try body([board, low])
+        #expect(DesignAssemblyConnections.areWithin(0.00151, board, low))
+        #expect(!DesignAssemblyConnections.areWithin(0.00149, board, low))
+        for scale in [2.0, 4] {
+            let scaled = pinched(start, to: scale)
+            expectSameAssembly(scaled.body, as: start)
+            #expect(scaled.factor > 1.3)
+            let distance = scaled.body.parts[1].basePosition - scaled.body.parts[0].basePosition
+            let expected = (low.basePosition - board.basePosition) * Float(scaled.factor)
+            #expect(simd_distance(distance, expected) <= connection * Float(scaled.factor) + rounding)
+        }
+    }
+
     // MARK: - Larger assemblies
+
+    @Test func theResultDoesNotDependOnWhichPartIsHeld() throws {
+        // Two sides, two shelves between them and a top: closing one gap changes others round the loop.
+        let parts = try [
+            box(0.05, 0.3, 0.5, at: .zero),
+            box(0.05, 0.3, 0.5, at: SIMD3(0.4533, 0, 0)),
+            box(0.4, 0.3, 0.05, at: SIMD3(0.2266, 0.2, 0)),
+            box(0.4, 0.3, 0.05, at: SIMD3(0.2262, 0.2515, 0)),
+            box(0.5, 0.3, 0.05, at: SIMD3(0.22, 0.5017, 0))
+        ]
+        #expect(DesignAssemblyConnections.assembly(containing: parts[0].id, in: parts).count == parts.count)
+        let results = try parts.map { held in
+            pinched(try #require(DesignRigidBody(parts: parts, leadID: held.id)), to: 2).body.parts
+                .sorted { $0.id.uuidString < $1.id.uuidString }
+        }
+        for result in results.dropFirst() {
+            for (part, first) in zip(result, results[0]) {
+                // Relative to one part, as the assembly grows about the held one.
+                let offset = part.basePosition - result[0].basePosition
+                #expect(simd_distance(offset, first.basePosition - results[0][0].basePosition) < 0.000001)
+            }
+        }
+    }
 
     @Test func repeatedPinchesKeepEveryKindOfAssemblyTogether() throws {
         for (name, original) in try assemblies() {
@@ -173,6 +245,31 @@ struct DesignAssemblyPinchSpacingTests {
         DesignCollisionGeometry.volumeOverlapDepth(
             first.shape.collisionVolume(at: first.pose), second.shape.collisionVolume(at: second.pose)
         )
+    }
+
+    private func corners(of item: DesignItem) -> [SIMD3<Float>] {
+        item.shape.collisionVolume(at: item.pose).convexParts.flatMap(\.vertices)
+    }
+
+    private func tiltedBox(degrees: Float) throws -> DesignItem {
+        try box(0.1, 0.1, 0.2, at: .zero)
+            .reoriented(to: simd_quatf(angle: degrees * .pi / 180, axis: SIMD3(0, 0, 1)), contactY: 0)
+    }
+
+    /// `item` made taller until it touches `obstacle`, as the panel does.
+    private func grown(_ item: DesignItem, under obstacle: DesignItem) -> DesignItem {
+        let fit = DesignAssemblyFit(
+            isClear: {
+                DesignCollisionGeometry.evaluateWallsAndPlacedItems(
+                    volume: DesignPlacementVolume(item: $0), walls: [], placedItems: [obstacle]
+                ).isValid
+            },
+            overlapDepths: { _ in [] }
+        )
+        return [DesignShapeParameterID.height, .width].reduce(item) { current, parameter in
+            let target = current.shape.updatingParameter(id: parameter, value: 3) ?? current.shape
+            return DesignAssemblyGeometry.resize(current, to: target, fit: fit)
+        }
     }
 
     /// Height between the pedestal's leg and its top.

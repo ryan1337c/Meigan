@@ -105,15 +105,38 @@ struct DesignScannedSurfaceTests {
         #expect(abs(drag(item, toX: -0.3, in: room).basePosition.x + 0.3) < 0.001)
     }
 
-    @Test func aFloorThatRisesUnderACurvedSideStillDoesNotBlock() throws {
-        // 2 cm high at 9 cm out, where the underside of the ball is only about 1 cm up.
-        var room = ScannedRoom()
-        room.addSurface { point in min(0.02, simd_length(point) * 0.22) }
-        let ball = item(try sphere(0.5), at: .zero)
-        #expect(room.isClear(ball))
-        // The same with a surface just above it.
-        room.addSurface { _ in 0.502 }
-        #expect(room.isClear(ball))
+    @Test func aFloorThatRisesUnderATiltedSideDoesNotBlock() throws {
+        let leaning = try leaningCylinder()
+        let room = roomWithRise()
+        // Higher than the margin, and really inside the cylinder.
+        #expect(room.touches(leaning))
+        #expect(room.isClear(leaning))
+    }
+
+    @Test func aFloorThatRisesUnderATiltedSideDoesNotKeepItFromTheSurfaceAbove() throws {
+        let leaning = try leaningCylinder()
+        for slope: Float in [0, 0.3] {
+            var room = roomWithRise()
+            room.addSurface { 0.5 + slope * $0.x }
+            let grown = DesignAssemblyGeometry.resize(leaning, to: try cylinder(0.12, 2), fit: room.fit)
+            #expect(room.isClear(grown))
+            // The surface above is within a millimetre: lowering it by that much would block.
+            var lowered = ScannedRoom()
+            lowered.addSurface { 0.499 + slope * $0.x }
+            #expect(lowered.touches(grown), "slope \(slope)")
+        }
+    }
+
+    @Test func aLowObjectOnTheFloorStillBlocksWhatReachesIntoIt() throws {
+        // A thin board through a 2.5 cm high book: the raised copy meets the book elsewhere.
+        for degrees: Float in [5, 10, 20, 45] {
+            var room = ScannedRoom(cellMeters: 0.01)
+            room.addSurface(halfSize: 0.3) { _ in 0.025 }
+            room.addSurface { _ in 0.4 }
+            let board = item(try box(0.5, 0.1, 0.016), at: .zero)
+                .reoriented(to: simd_quatf(angle: degrees * .pi / 180, axis: SIMD3(0, 0, 1)), contactY: 0)
+            #expect(!room.isClear(board), "\(degrees)°")
+        }
     }
 
     // MARK: - Still blocked
@@ -127,7 +150,7 @@ struct DesignScannedSurfaceTests {
         }
         // A thin board leaning through the table, whose raised copy meets different triangles.
         for degrees: Float in [10, 20, 45, 80] {
-            let board = item(.box(try #require(DesignDimensions(widthMeters: 1, depthMeters: 0.1, heightMeters: 0.016))), at: .zero)
+            let board = item(try box(1, 0.1, 0.016), at: .zero)
                 .reoriented(to: simd_quatf(angle: degrees * .pi / 180, axis: SIMD3(0, 0, 1)), contactY: 0)
             #expect(!table.isClear(board), "\(degrees)°")
         }
@@ -146,13 +169,16 @@ struct DesignScannedSurfaceTests {
 
     @Test func aScannedWallStopsABoardLyingFlatThatIsLowerThanTheMargin() throws {
         // 1 cm thick once laid on its side.
-        let board = item(.box(try #require(DesignDimensions(widthMeters: 0.2, depthMeters: 0.01, heightMeters: 0.4))), at: .zero)
+        let board = item(try box(0.2, 0.01, 0.4), at: .zero)
             .reoriented(to: simd_quatf(angle: .pi / 2, axis: SIMD3(1, 0, 0)), contactY: 0)
         #expect(board.highestY < 0.011)
         for (x, isClear) in [(Float(0.101), true), (Float(0.09), false)] {
-            var room = ScannedRoom()
-            room.addWall(x: x)
-            #expect(room.isClear(board) == isClear)
+            // Coarse triangles span the board and the margin above it; fine ones don't.
+            for cell: Float in [0.04, 0.004] {
+                var room = ScannedRoom(cellMeters: cell)
+                room.addWall(x: x, halfSize: 0.08)
+                #expect(room.isClear(board) == isClear, "\(cell)")
+            }
         }
     }
 
@@ -160,6 +186,23 @@ struct DesignScannedSurfaceTests {
 
     private func item(_ shape: DesignShape, at base: SIMD3<Float>) -> DesignItem {
         DesignItem(shape: shape, basePosition: base, yaw: 0, planeNormal: up)
+    }
+
+    /// Tilted by 10°, so its underside rises 2 cm from one side to the other.
+    private func leaningCylinder() throws -> DesignItem {
+        item(try cylinder(0.12, 0.3), at: .zero)
+            .reoriented(to: simd_quatf(angle: 10 * .pi / 180, axis: SIMD3(0, 0, 1)), contactY: 0)
+    }
+
+    /// Floor that is 2 cm higher under the raised side of `leaningCylinder()`.
+    private func roomWithRise() -> ScannedRoom {
+        var room = ScannedRoom()
+        room.addSurface { point in min(0.02, max(0, (point.x + 0.02) * 0.5)) }
+        return room
+    }
+
+    private func box(_ w: Double, _ d: Double, _ h: Double) throws -> DesignShape {
+        .box(try #require(DesignDimensions(widthMeters: w, depthMeters: d, heightMeters: h)))
     }
 
     private func cylinder(_ diameter: Double, _ height: Double) throws -> DesignShape {

@@ -22,3 +22,4 @@
 - **Cause confirmed.** With a leg 3 mm short of a tabletop, one 5 mm step left the height at exactly 70 cm: the request was rejected outright.
 - **Second cause found.** For every shape except the cuboid, the 0.5 mm tolerance was applied by scaling the whole collision hull, so a 70 cm × 5 cm cylinder could sink about 7 mm into a tabletop. The tolerance now comes off each measured overlap.
 - **Scanned surfaces overhead, fixed later.** Other shapes, and tilted cuboids, stopped 1.5 cm below a scanned surface above them, because the scene check raised the whole item by the supporting-surface margin. A hit on the raised item now counts only if the item where it really is touches something too (`DesignSceneMeshCheck`). Tested with made-up scan triangles, not on a device.
+- Scanned bumps up to 3 cm above the support are ignored under a tilted item if the raised item clears them. If the raised item touches anything that low, they all count, so low objects still block.

@@ -12,9 +12,6 @@ import simd
 nonisolated extension DesignItem {
     var isUpright: Bool { DesignOrientation.isUpright(orientation) }
 
-    /// Cosine of the lean from vertical: 1 when upright, 0 when lying on a side.
-    var uprightness: Float { simd_act(orientation, SIMD3<Float>(0, 1, 0)).y }
-
     /// World height of the item's lowest point (its base when upright, a corner or edge when tilted).
     var lowestY: Float { DesignPlacementVolume(item: self).lowestY }
 
