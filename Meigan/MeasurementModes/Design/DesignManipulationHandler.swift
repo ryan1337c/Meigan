@@ -2,7 +2,7 @@
 //  DesignManipulationHandler.swift
 //  Meigan
 //
-//  Manages tap selection and one-finger drag on `ARView` exclusively while Design Mode
+//  Manages tap and hold selection and one-finger drag on `ARView` exclusively while Design Mode
 //  is active, and hosts the two-finger rotation gestures (`DesignRotationGestureController`).
 //
 
@@ -17,7 +17,10 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
     private weak var coordinator: ARSceneView.Coordinator?
     private weak var arView: ARView?
 
+    private static let holdDuration: TimeInterval = 0.5
+
     private var tapRecognizer: UITapGestureRecognizer?
+    private var holdRecognizer: UILongPressGestureRecognizer?
     private var panRecognizer: UIPanGestureRecognizer?
     private var rotationGestures: DesignRotationGestureController?
 
@@ -60,10 +63,17 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
         pan.cancelsTouchesInView = false
         pan.delegate = self
 
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(handleHold(_:)))
+        hold.minimumPressDuration = Self.holdDuration
+        hold.cancelsTouchesInView = false
+        hold.delegate = self
+
         arView.addGestureRecognizer(tap)
+        arView.addGestureRecognizer(hold)
         arView.addGestureRecognizer(pan)
 
         self.tapRecognizer = tap
+        self.holdRecognizer = hold
         self.panRecognizer = pan
     }
 
@@ -76,6 +86,15 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
 
         if gestureRecognizer === tapRecognizer {
             return true
+        }
+
+        if gestureRecognizer === holdRecognizer {
+            guard !isDragging, !isRotating, gestureRecognizer.numberOfTouches == 1 else { return false }
+            return DesignManipulationRaycaster.placedItemID(
+                at: gestureRecognizer.location(in: arView),
+                in: arView,
+                renderer: renderer
+            ) != nil
         }
 
         if gestureRecognizer === panRecognizer {
@@ -92,11 +111,13 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
         return false
     }
 
+    /// The hold only selects, so it must not block what follows it: the same finger can slide on
+    /// into a drag. It does replace the tap, which would narrow the new selection to one item.
     func gestureRecognizer(
         _ gestureRecognizer: UIGestureRecognizer,
         shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
-        false
+        gestureRecognizer === holdRecognizer && otherGestureRecognizer !== tapRecognizer
     }
 
     // MARK: - Tap selection
@@ -113,6 +134,21 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
             renderer: coordinator.designCoordinatorState.renderer
         )
         coordinator.handleDesignSceneTap(hitItemID: hitID)
+    }
+
+    // MARK: - Hold selection
+
+    @objc private func handleHold(_ recognizer: UILongPressGestureRecognizer) {
+        guard recognizer.state == .began,
+              let coordinator, coordinator.isDesignMode,
+              let arView,
+              let hitID = DesignManipulationRaycaster.placedItemID(
+                at: recognizer.location(in: arView),
+                in: arView,
+                renderer: coordinator.designCoordinatorState.renderer
+              )
+        else { return }
+        coordinator.handleDesignSceneHold(hitItemID: hitID)
     }
 
     // MARK: - One-finger drag
@@ -393,7 +429,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
 
     private func triggerBlockedFeedback(for itemID: UUID) {
         blockedTintRevertWorkItem?.cancel()
-        coordinator?.designCoordinatorState.renderer?.setSelectedItem(id: itemID, isBlockedTint: true)
+        coordinator?.designCoordinatorState.renderer?.setSelectedItems([itemID], isBlockedTint: true)
 
         let now = CACurrentMediaTime()
         if (now - lastBlockedHapticTime) >= Self.blockedHapticCooldown {
@@ -412,7 +448,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
             guard let self,
                   let state = self.coordinator?.designCoordinatorState
             else { return }
-            state.renderer?.setSelectedItem(id: state.selectionController.selectedItemID, isBlockedTint: false)
+            state.renderer?.setSelectedItems(state.selectionController.selectedItemIDs, isBlockedTint: false)
         }
         blockedTintRevertWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.blockedTintDuration, execute: work)
@@ -422,7 +458,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
         blockedTintRevertWorkItem?.cancel()
         blockedTintRevertWorkItem = nil
         if let state = coordinator?.designCoordinatorState {
-            state.renderer?.setSelectedItem(id: state.selectionController.selectedItemID, isBlockedTint: false)
+            state.renderer?.setSelectedItems(state.selectionController.selectedItemIDs, isBlockedTint: false)
         }
     }
 }

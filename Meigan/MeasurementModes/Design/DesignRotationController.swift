@@ -124,7 +124,7 @@ final class DesignRotationController {
         if let item { commit(item) }
         flashWorkItem?.cancel()
         let state = coordinator?.designCoordinatorState
-        state?.renderer?.setSelectedItem(id: state?.selectionController.selectedItemID, isBlockedTint: isBlockedTint)
+        state?.renderer?.setSelectedItems(state?.selectionController.selectedItemIDs ?? [], isBlockedTint: isBlockedTint)
         publishStatus()
     }
 
@@ -141,7 +141,7 @@ final class DesignRotationController {
         flashWorkItem?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.isActive, let state = self.coordinator?.designCoordinatorState else { return }
-            state.renderer?.setSelectedItem(id: state.selectionController.selectedItemID, isBlockedTint: false)
+            state.renderer?.setSelectedItems(state.selectionController.selectedItemIDs, isBlockedTint: false)
         }
         flashWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.revertFlashDuration, execute: work)

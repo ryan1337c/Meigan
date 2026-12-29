@@ -27,6 +27,8 @@ nonisolated struct DesignSceneStatus: Equatable, Sendable {
     var selectedItemShape: DesignShape? = nil
     var selectedItemDimensions: DesignDimensions? = nil
     var selectedItemRotation: DesignRotationDegrees? = nil
+    /// Set only while several connected items are selected; `selectedItemID` is then `nil`.
+    var selectedAssembly: DesignAssemblySummary? = nil
     /// True while the size being typed is larger than what fits.
     var editDimensionsBlocked: Bool = false
     var handledResize: DesignHandledResize? = nil
@@ -106,7 +108,7 @@ nonisolated struct DesignModeState: Equatable, Sendable {
 
     /// Placement "Doesn't fit here" while aiming a new item (not while a placed item is selected).
     var showsPlacementFitWarning: Bool {
-        guard !isEditingSelectedItem, !isPreviewHidden, !sceneStatus.isPreviewSuppressed else { return false }
+        guard !hasSelection, !isPreviewHidden, !sceneStatus.isPreviewSuppressed else { return false }
         guard !sceneStatus.isAtLimit, sceneStatus.hasValidSurface else { return false }
         return canPlace() && !sceneStatus.isValidPlacement
     }
@@ -168,7 +170,7 @@ nonisolated struct DesignModeState: Equatable, Sendable {
 
     /// Changes the shape for the next placed item without converting any placed items.
     mutating func selectShapeKind(_ newKind: DesignShapeKind, locale: Locale = .current) {
-        guard !isEditingSelectedItem, newKind != selectedShapeKind else { return }
+        guard !hasSelection, newKind != selectedShapeKind else { return }
         stashedDraftsByKind[selectedShapeKind] = draft
         selectedShapeKind = newKind
 
@@ -205,6 +207,10 @@ nonisolated struct DesignModeState: Equatable, Sendable {
         }
 
         rotation.sync(itemID: status.selectedItemID, degrees: status.selectedItemRotation)
+        // An assembly has nothing to type into, and a draft being typed is for the next new item.
+        if status.selectedAssembly != nil, isKeypadOpen {
+            endEditing(locale: locale)
+        }
         guard status.selectedItemID != activeEditItemID else {
             showRealSizeOfSelectedItem(from: status, locale: locale)
             return

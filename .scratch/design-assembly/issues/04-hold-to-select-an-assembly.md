@@ -6,16 +6,16 @@
 
 **Status:** ready-for-agent
 
-- [ ] Selection is first refactored to hold a set of items plus the touched item, with single-item behaviour unchanged
-- [ ] Items whose Design Collision Volumes are within 2 mm are connected, in any direction and through one another; 1 mm apart is included and 3 mm apart is excluded
-- [ ] A leg, a tabletop and a lamp on top form one assembly
-- [ ] The hold gives a haptic, if haptics are enabled
-- [ ] Holding an unconnected item selects just that item
-- [ ] A normal tap still selects one item
-- [ ] Every part is highlighted, and only the overall width, depth and height are labelled
-- [ ] The panel shows the overall dimensions as read-only; tickets 11 and 12 make them editable
-- [ ] Tapping a part switches to editing it alone; tapping empty space deselects
-- [ ] Membership stays fixed until deselection and is not saved
-- [ ] Actions that don't support assemblies yet are hidden or disabled, never applied to only one part
-- [ ] VoiceOver announces the selection and its part count
+- [x] Selection is first refactored to hold a set of items plus the touched item, with single-item behaviour unchanged
+- [x] Items whose Design Collision Volumes are within 2 mm are connected, in any direction and through one another; 1 mm apart is included and 3 mm apart is excluded
+- [x] A leg, a tabletop and a lamp on top form one assembly
+- [x] The hold gives a haptic, if haptics are enabled
+- [x] Holding an unconnected item selects just that item
+- [x] A normal tap still selects one item
+- [x] Every part is highlighted, and only the overall width, depth and height are labelled
+- [x] The panel shows the overall dimensions as read-only; tickets 11 and 12 make them editable
+- [x] Tapping a part switches to editing it alone; tapping empty space deselects
+- [x] Membership stays fixed until deselection and is not saved
+- [x] Actions that don't support assemblies yet are hidden or disabled, never applied to only one part
+- [x] VoiceOver announces the selection and its part count
 - [ ] Checked on a device: the hold doesn't interfere with tapping or dragging
