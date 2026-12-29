@@ -23,7 +23,8 @@ nonisolated extension DesignModeState {
 
     var panelTitle: String {
         if let selectedAssembly { return "Assembly · \(selectedAssembly.partCount) parts" }
-        return isEditingSelectedItem ? "Editing item" : "Dimensions"
+        if isEditingSelectedItem { return "Editing item" }
+        return isCopying ? "Copying item" : "Dimensions"
     }
 
     /// Overall dimensions of the selected assembly, or the active shape's own parameters.

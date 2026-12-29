@@ -27,12 +27,16 @@ struct DesignMergedInspector: View {
                     DesignCompactUnitMenu(state: $state)
                 }
             } else if state.inspectorTab == .rotation {
-                DesignCompactRotationControls(state: $state, hapticsEnabled: hapticsEnabled, isCompact: true) { leading }
+                DesignCompactRotationControls(state: $state, hapticsEnabled: hapticsEnabled, isCompact: true) {
+                    leading
+                    copyButton
+                }
             } else {
                 HStack(spacing: 8) {
                     leading
                     DesignCompactFieldSelector(state: $state)
                     DesignCompactUnitMenu(state: $state)
+                    copyButton
                 }
 
                 DesignAxisStepperControl(
@@ -57,13 +61,18 @@ struct DesignMergedInspector: View {
         .padding(.bottom, 2)
     }
 
+    private var copyButton: some View {
+        DesignCopyButton(state: $state, hapticsEnabled: hapticsEnabled)
+    }
+
     @ViewBuilder
     private var leading: some View {
         if state.isEditingSelectedItem {
             DesignInspectorModeToggle(state: $state)
         } else {
             DesignCompactShapeMenu(
-                selectedKind: state.selectedShapeKind,
+                selectedKind: state.previewedShapeKind,
+                isCopying: state.isCopying,
                 onSelect: { state.selectShapeKind($0) }
             )
         }

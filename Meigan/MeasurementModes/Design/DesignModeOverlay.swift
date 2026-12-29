@@ -83,6 +83,7 @@ struct DesignModeOverlay: View {
         .onDisappear {
             // Only runs when leaving Design mode (the overlay stays mounted during coaching).
             state.endEditing()
+            state.endCopying()
             state.joystickDeflection = nil
             state.isPreviewHidden = false
         }

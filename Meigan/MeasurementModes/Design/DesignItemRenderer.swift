@@ -72,7 +72,7 @@ final class DesignItemRenderer {
     private let placedContainer: Entity
     let labelsContainer: Entity
 
-    private let previewItem: RenderedItem
+    let previewItem: RenderedItem
     private let previewSplitRenderer: DesignPreviewSplitRenderer
     private var lastPreviewShape: DesignShape?
     private var lastPreviewUsingCoralFill = false

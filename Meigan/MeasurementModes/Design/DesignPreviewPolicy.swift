@@ -12,17 +12,21 @@ import simd
 /// Pose at which the ghost preview is temporarily suppressed after a successful place.
 nonisolated struct DesignPreviewSuppression: Equatable, Sendable {
     var basePosition: SIMD3<Float>
-    var yaw: Float
+    var orientation: simd_quatf
     var shape: DesignShape
 
-    init(basePosition: SIMD3<Float>, yaw: Float, shape: DesignShape) {
+    init(item: DesignItem) {
+        self.init(basePosition: item.basePosition, orientation: item.orientation, shape: item.shape)
+    }
+
+    init(basePosition: SIMD3<Float>, orientation: simd_quatf, shape: DesignShape) {
         self.basePosition = basePosition
-        self.yaw = yaw
+        self.orientation = orientation
         self.shape = shape
     }
 
     init(basePosition: SIMD3<Float>, yaw: Float, dimensions: DesignDimensions) {
-        self.init(basePosition: basePosition, yaw: yaw, shape: .box(dimensions))
+        self.init(basePosition: basePosition, orientation: DesignOrientation.upright(yaw: yaw), shape: .box(dimensions))
     }
 }
 
@@ -41,7 +45,7 @@ nonisolated enum DesignPreviewPolicy {
         suppression: DesignPreviewSuppression
     ) -> Bool {
         let xz = SIMD2<Float>(reticleWorld.x, reticleWorld.z)
-        let pose = DesignItemPose(basePosition: suppression.basePosition, yaw: suppression.yaw)
+        let pose = DesignItemPose(basePosition: suppression.basePosition, orientation: suppression.orientation)
         let footprint = suppression.shape.footprint(at: pose)
         if contains(footprint, outsetBy: reshowFootprintOutsetMeters, point: xz) {
             return false
