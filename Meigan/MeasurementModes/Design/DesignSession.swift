@@ -23,7 +23,13 @@ final class DesignSession {
     var count: Int { items.count }
     var isEmpty: Bool { items.isEmpty }
     var isAtLimit: Bool { items.count >= maxCount }
-    var canPlace: Bool { !isAtLimit }
+    var canPlace: Bool { hasRoom(for: 1) }
+
+    var slotsLeft: Int { max(0, maxCount - items.count) }
+
+    func hasRoom(for itemCount: Int) -> Bool {
+        itemCount <= slotsLeft
+    }
 
     func item(withID id: UUID) -> DesignItem? {
         items.first { $0.id == id }
@@ -46,6 +52,14 @@ final class DesignSession {
         guard canPlace else { return nil }
         items.append(item)
         return item
+    }
+
+    /// Commits every one of `newItems` as they are, or none if they don't all fit under `maxCount`.
+    @discardableResult
+    func place(_ newItems: [DesignItem]) -> Bool {
+        guard hasRoom(for: newItems.count) else { return false }
+        items.append(contentsOf: newItems)
+        return true
     }
 
     /// Convenience overload committing a box Design Item from validated dimensions.
@@ -137,4 +151,19 @@ final class DesignSession {
     func clear() {
         items.removeAll()
     }
+}
+
+/// Why a placement of several parts can't be added: it needs more slots than are left.
+nonisolated struct DesignSlotShortage: Equatable, Sendable {
+    let needed: Int
+    let left: Int
+
+    /// `nil` when there are enough slots.
+    init?(needed: Int, left: Int) {
+        guard needed > left else { return nil }
+        self.needed = needed
+        self.left = left
+    }
+
+    var message: String { "Needs \(needed) slots, \(left) left" }
 }

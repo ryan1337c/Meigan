@@ -11,7 +11,7 @@ import SwiftUI
 
 /// iPad sidebar section: "Shapes" caption above a full-width dropdown.
 struct DesignShapePickerSection: View {
-    let selectedKind: DesignShapeKind
+    let selectedKind: DesignShapeKind?
     let isCopying: Bool
     let onSelect: (DesignShapeKind) -> Void
 
@@ -27,7 +27,7 @@ struct DesignShapePickerSection: View {
 
 /// iPhone compact card: the same dropdown as an icon pill.
 struct DesignCompactShapeMenu: View {
-    let selectedKind: DesignShapeKind
+    let selectedKind: DesignShapeKind?
     let isCopying: Bool
     let onSelect: (DesignShapeKind) -> Void
 
@@ -40,18 +40,24 @@ struct DesignCompactShapeMenu: View {
 struct DesignShapeDropdown: View {
     enum Style { case full, compact }
 
-    let selectedKind: DesignShapeKind
+    /// `nil` while a copied assembly, which has no single shape, is previewed.
+    let selectedKind: DesignShapeKind?
     /// While copying nothing is checked, so choosing any shape (even the same one) counts.
     let isCopying: Bool
     let style: Style
     let onSelect: (DesignShapeKind) -> Void
 
-    private var selectedEntry: DesignShapeCatalogEntry {
-        DesignShapeCatalog.entry(for: selectedKind)
+    private var selectedEntry: DesignShapeCatalogEntry? {
+        selectedKind.map { DesignShapeCatalog.entry(for: $0) }
+    }
+
+    private var symbolName: String {
+        selectedEntry?.symbolName ?? DesignCopyButton.symbolName
     }
 
     private var title: String {
-        isCopying ? "Copy of \(selectedEntry.displayName)" : selectedEntry.displayName
+        let name = selectedEntry?.displayName ?? "assembly"
+        return isCopying ? "Copy of \(name)" : name
     }
 
     private var selection: Binding<DesignShapeKind?> {
@@ -84,7 +90,7 @@ struct DesignShapeDropdown: View {
         switch style {
         case .full:
             HStack(spacing: 8) {
-                Image(systemName: selectedEntry.symbolName)
+                Image(systemName: symbolName)
                     .font(.subheadline.weight(.semibold))
                     .frame(width: 22)
                 Text(title)
@@ -106,7 +112,7 @@ struct DesignShapeDropdown: View {
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         case .compact:
             HStack(spacing: 4) {
-                Image(systemName: isCopying ? DesignCopyButton.symbolName : selectedEntry.symbolName)
+                Image(systemName: isCopying ? DesignCopyButton.symbolName : symbolName)
                     .font(.subheadline.weight(.semibold))
                 Image(systemName: "chevron.down")
                     .font(.caption2.weight(.bold))

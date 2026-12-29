@@ -2,7 +2,7 @@
 //  DesignAssemblyReadout.swift
 //  Meigan
 //
-//  Read-only overall Width / Depth / Height of the selected Design Assembly, shown in place
+//  Read-only overall Width / Depth / Height of the selected or copied Design Assembly, in place
 //  of the dimension controls in every panel layout.
 //
 

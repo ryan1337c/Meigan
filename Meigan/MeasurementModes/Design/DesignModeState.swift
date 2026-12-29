@@ -34,7 +34,7 @@ nonisolated struct DesignSceneStatus: Equatable, Sendable {
     var editDimensionsBlocked: Bool = false
     var handledResize: DesignHandledResize? = nil
     /// The latest copy taken in this Design Session.
-    var copiedItem: DesignCopiedItem? = nil
+    var copiedSelection: DesignCopiedSelection? = nil
     /// Bumped whenever the scene, not the panel, sets the selected item's size (a pinch).
     var sceneResizeSerial: Int = 0
     /// True while the selected item's live rotated pose collides (it reverts on release).
@@ -44,7 +44,11 @@ nonisolated struct DesignSceneStatus: Equatable, Sendable {
     var collapsePanelToken: Int = 0
 
     var isAtLimit: Bool {
-        placedItemCount >= DesignSession.defaultMaxCount
+        slotsLeft == 0
+    }
+
+    var slotsLeft: Int {
+        max(0, DesignSession.defaultMaxCount - placedItemCount)
     }
 
     var resolvedSelectedShape: DesignShape? {
@@ -54,9 +58,10 @@ nonisolated struct DesignSceneStatus: Equatable, Sendable {
 
 /// SwiftUI-to-coordinator input for Design Mode, passed through `ARSceneView` as one value.
 nonisolated struct DesignSceneInput: Equatable, Sendable {
+    /// The panel's size, or `nil` while it is incomplete.
     var shape: DesignShape?
-    /// Tilt of the next placed item: the copied item's, or upright. Not used while editing an item.
-    var placementTilt: simd_quatf = DesignPlacementTemplate.uprightTilt
+    /// What + places next. Not used while editing an item.
+    var placementTemplate: DesignPlacementTemplate?
     /// Hides only the live ghost preview; placement logic and placed items are unaffected.
     var isPreviewHidden: Bool = false
     var isKeypadOpen: Bool = false
@@ -132,7 +137,7 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     /// Placement "Doesn't fit here" while aiming a new item (not while a placed item is selected).
     var showsPlacementFitWarning: Bool {
         guard !hasSelection, !isPreviewHidden, !sceneStatus.isPreviewSuppressed else { return false }
-        guard !sceneStatus.isAtLimit, sceneStatus.hasValidSurface else { return false }
+        guard hasRoomToPlace, sceneStatus.hasValidSurface else { return false }
         return canPlace() && !sceneStatus.isValidPlacement
     }
 
@@ -175,13 +180,13 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     }
 
     func canPlace(locale: Locale = .current) -> Bool {
-        validatedShape(locale: locale) != nil
+        placementTemplate(locale: locale) != nil
     }
 
     func sceneInput(locale: Locale = .current) -> DesignSceneInput {
         DesignSceneInput(
             shape: validatedShape(locale: locale),
-            placementTilt: copyMode?.tilt ?? DesignPlacementTemplate.uprightTilt,
+            placementTemplate: placementTemplate(locale: locale),
             isPreviewHidden: isPreviewHidden,
             isKeypadOpen: isKeypadOpen,
             isPanelExpanded: isPanelExpanded,
@@ -247,7 +252,7 @@ nonisolated struct DesignModeState: Equatable, Sendable {
         if status.selectedAssembly != nil, isKeypadOpen {
             endEditing(locale: locale)
         }
-        if let copied = status.copiedItem, copied.id != lastHandledCopyID {
+        if let copied = status.copiedSelection, copied.id != lastHandledCopyID {
             lastHandledCopyID = copied.id
             beginCopying(copied, locale: locale)
         }
@@ -288,16 +293,24 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     // MARK: - Copying
 
     /// Makes the copy the live preview, setting aside the size the user had for new items.
-    private mutating func beginCopying(_ copied: DesignCopiedItem, locale: Locale) {
+    private mutating func beginCopying(_ copied: DesignCopiedSelection, locale: Locale) {
+        let unit = draft.unit
+        var newItemDraft = copyMode?.newItemDraft ?? stashedNewItemDraft ?? draft
         copyMode = DesignCopyMode(
-            newItemDraft: copyMode?.newItemDraft ?? stashedNewItemDraft ?? draft,
-            tilt: copied.template.tilt
+            newItemDraft: newItemDraft,
+            copied: copied
         )
         stashedNewItemDraft = nil
         activeEditItemID = nil
         isShowingRotation = false
         isPreviewHidden = false
-        draft = DesignDimensionDraft.populated(from: copied.template.shape, unit: draft.unit, locale: locale)
+        if copied.assembly == nil, let part = copied.template.parts.first {
+            draft = DesignDimensionDraft.populated(from: part.shape, unit: unit, locale: locale)
+        } else {
+            // An assembly's size can't be edited, so the draft only carries the unit.
+            newItemDraft.switchUnit(to: unit, locale: locale)
+            draft = newItemDraft
+        }
         ensureSelectedAxisInSchema()
         endEditing(locale: locale)
     }
