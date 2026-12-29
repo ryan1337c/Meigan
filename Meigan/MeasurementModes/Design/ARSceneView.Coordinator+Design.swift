@@ -23,10 +23,13 @@ final class DesignCoordinatorState {
     var rotationController: DesignRotationController?
     var joystickController: DesignJoystickController?
     var lastProcessedRotationEditToken = 0
-    var appliedShape: DesignShape?
+    /// What the preview shows and + places; `nil` while the panel's size is incomplete.
+    var placementTemplate: DesignPlacementTemplate?
     var isKeypadOpen = false
     var isPanelExpanded = true
     var lastProcessedDeleteToken = 0
+    var lastProcessedCopyToken = 0
+    var copiedItem: DesignCopiedItem?
     var dismissKeypadToken = 0
     var collapsePanelToken = 0
     var editDimensionsBlocked = false
@@ -101,6 +104,12 @@ extension ARSceneView.Coordinator {
             return
         }
 
+        if input.copySelectedToken != state.lastProcessedCopyToken {
+            state.lastProcessedCopyToken = input.copySelectedToken
+            copySelectedDesignItem()
+            return
+        }
+
         if let edit = input.rotationEdit, edit.token != state.lastProcessedRotationEditToken {
             state.lastProcessedRotationEditToken = edit.token
             if edit.itemID == state.selectionController.selectedItemID {
@@ -114,7 +123,7 @@ extension ARSceneView.Coordinator {
            editingID == state.selectionController.selectedItemID {
             applyEditedShapeToSelectedItem(input.shape, itemID: editingID)
         } else {
-            syncDesignShapeFromSwiftUI(input.shape)
+            syncPlacementTemplate(input.shape.map { DesignPlacementTemplate(shape: $0, tilt: input.placementTilt) })
         }
     }
 
@@ -270,10 +279,10 @@ extension ARSceneView.Coordinator {
         )
     }
 
-    func syncDesignShapeFromSwiftUI(_ shape: DesignShape?) {
-        let changed = designCoordinatorState.appliedShape != shape
-        designCoordinatorState.appliedShape = shape
-        if shape == nil {
+    private func syncPlacementTemplate(_ template: DesignPlacementTemplate?) {
+        let changed = designCoordinatorState.placementTemplate != template
+        designCoordinatorState.placementTemplate = template
+        if template == nil {
             designCoordinatorState.renderer?.hidePreview()
             designCoordinatorState.resetFitState()
             publishDesignSceneStatus(hasValidSurface: hasHorizontalDesignSurface, isValidPlacement: true)
@@ -303,6 +312,7 @@ extension ARSceneView.Coordinator {
         state.selectionController.clearSelection()
         state.editDimensionsBlocked = false
         state.session.clear()
+        state.copiedItem = nil
         state.renderer?.clearAll()
         state.previewSuppression = nil
         state.resetFitState()
@@ -328,6 +338,7 @@ extension ARSceneView.Coordinator {
             selectedAssembly: state.selectedAssemblySummary(),
             editDimensionsBlocked: state.editDimensionsBlocked,
             handledResize: state.handledResize,
+            copiedItem: state.copiedItem,
             rotationBlocked: state.rotationController?.isShowingBlocked ?? false,
             dismissKeypadToken: state.dismissKeypadToken,
             collapsePanelToken: state.collapsePanelToken

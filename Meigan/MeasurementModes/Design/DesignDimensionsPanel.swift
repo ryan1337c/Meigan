@@ -121,7 +121,8 @@ struct DesignDimensionsPanel: View {
             DesignPanelTabBar(state: $state)
         } else {
             DesignShapePickerSection(
-                selectedKind: state.selectedShapeKind,
+                selectedKind: state.previewedShapeKind,
+                isCopying: state.isCopying,
                 onSelect: { state.selectShapeKind($0) }
             )
         }
@@ -162,6 +163,7 @@ struct DesignDimensionsPanel: View {
 
             Spacer(minLength: 0)
 
+            DesignCopyButton(state: $state, hapticsEnabled: hapticsEnabled)
             DesignMinimizeChevron(
                 systemImage: "chevron.left",
                 accessibilityLabel: "Collapse dimensions panel",
