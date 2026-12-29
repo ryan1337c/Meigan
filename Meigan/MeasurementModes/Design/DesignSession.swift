@@ -37,13 +37,13 @@ final class DesignSession {
         yaw: Float,
         planeNormal: SIMD3<Float>
     ) -> DesignItem? {
+        place(DesignItem(shape: shape, basePosition: basePosition, yaw: yaw, planeNormal: planeNormal))
+    }
+
+    /// Commits `item` as it is if below `maxCount`.
+    @discardableResult
+    func place(_ item: DesignItem) -> DesignItem? {
         guard canPlace else { return nil }
-        let item = DesignItem(
-            shape: shape,
-            basePosition: basePosition,
-            yaw: yaw,
-            planeNormal: planeNormal
-        )
         items.append(item)
         return item
     }

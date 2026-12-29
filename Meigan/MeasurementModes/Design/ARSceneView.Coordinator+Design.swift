@@ -22,17 +22,23 @@ final class DesignCoordinatorState {
     var manipulationHandler: DesignManipulationHandler?
     var rotationController: DesignRotationController?
     var joystickController: DesignJoystickController?
+    var pinchController: DesignPinchController?
     var lastProcessedRotationEditToken = 0
-    var appliedShape: DesignShape?
+    /// What the preview shows and + places; `nil` while the panel's size is incomplete.
+    var placementTemplate: DesignPlacementTemplate?
     var isKeypadOpen = false
     var isPanelExpanded = true
     var lastProcessedDeleteToken = 0
+    var lastProcessedCopyToken = 0
+    var copiedItem: DesignCopiedItem?
     var dismissKeypadToken = 0
     var collapsePanelToken = 0
     var editDimensionsBlocked = false
     /// Last panel size applied to the selected item, kept until the panel shows the item's real size.
     var handledResize: DesignHandledResize?
     var resizeSerial = 0
+    /// Counts sizes set by a pinch, so panel input from before the latest one can be told apart.
+    var sceneResizeSerial = 0
     var lastPreviewYaw: Float = 0
     var fitHysteresis = DesignFitHysteresis()
     var lastEvaluatedVolume: DesignPlacementVolume?
@@ -63,7 +69,7 @@ final class DesignCoordinatorState {
 
     func selectedAssemblySummary() -> DesignAssemblySummary? {
         selectedAssemblyBounds().map {
-            DesignAssemblySummary(partCount: selectionController.selectedItemIDs.count, bounds: $0)
+            DesignAssemblySummary(itemIDs: selectionController.selectedItemIDs, bounds: $0)
         }
     }
 }
@@ -80,12 +86,17 @@ extension ARSceneView.Coordinator {
     func setupDesignRenderer(in arView: ARView) {
         designCoordinatorState.renderer = DesignItemRenderer(in: arView)
         setupDesignRotation()
+        setupDesignPinch()
         designCoordinatorState.manipulationHandler = DesignManipulationHandler(coordinator: self, arView: arView)
     }
 
     func setupDesignRotation() {
         designCoordinatorState.rotationController = DesignRotationController(coordinator: self)
         designCoordinatorState.joystickController = DesignJoystickController(coordinator: self)
+    }
+
+    func setupDesignPinch() {
+        designCoordinatorState.pinchController = DesignPinchController(coordinator: self)
     }
 
     func syncDesignInputFromSwiftUI(_ input: DesignSceneInput) {
@@ -95,15 +106,22 @@ extension ARSceneView.Coordinator {
         state.renderer?.setPreviewHidden(input.isPreviewHidden)
         state.renderer?.setLabelUnit(input.unit)
 
-        if input.deleteSelectedToken != state.lastProcessedDeleteToken {
-            state.lastProcessedDeleteToken = input.deleteSelectedToken
-            deleteSelectedDesignItem()
+        if let request = input.deleteRequest, request.token != state.lastProcessedDeleteToken {
+            state.lastProcessedDeleteToken = request.token
+            deleteSelectedDesignItems(request)
+            return
+        }
+
+        if input.copySelectedToken != state.lastProcessedCopyToken {
+            state.lastProcessedCopyToken = input.copySelectedToken
+            copySelectedDesignItem()
             return
         }
 
         if let edit = input.rotationEdit, edit.token != state.lastProcessedRotationEditToken {
             state.lastProcessedRotationEditToken = edit.token
-            if edit.itemID == state.selectionController.selectedItemID {
+            if edit.itemID == state.selectionController.selectedItemID,
+               state.pinchController?.isPinching != true {
                 state.rotationController?.apply(edit)
             }
         }
@@ -112,9 +130,11 @@ extension ARSceneView.Coordinator {
 
         if let editingID = input.editingItemID,
            editingID == state.selectionController.selectedItemID {
+            let isOutdated = input.shownSceneResizeSerial != state.sceneResizeSerial
+            guard !isOutdated, state.pinchController?.isPinching != true else { return }
             applyEditedShapeToSelectedItem(input.shape, itemID: editingID)
         } else {
-            syncDesignShapeFromSwiftUI(input.shape)
+            syncPlacementTemplate(input.shape.map { DesignPlacementTemplate(shape: $0, tilt: input.placementTilt) })
         }
     }
 
@@ -224,7 +244,7 @@ extension ARSceneView.Coordinator {
 
     /// Fit check against the scene as it is now, ignoring the items being changed.
     /// Without an AR frame only placed items count.
-    private func currentDesignFit(excluding changedIDs: Set<UUID>) -> DesignAssemblyFit {
+    func currentDesignFit(excluding changedIDs: Set<UUID>) -> DesignAssemblyFit {
         let obstacles = designCoordinatorState.session.items.filter { !changedIDs.contains($0.id) }
         let checker = designCoordinatorState.collisionChecker
         let frame = arView?.session.currentFrame
@@ -254,26 +274,43 @@ extension ARSceneView.Coordinator {
         )
     }
 
-    private func deleteSelectedDesignItem() {
+    private func deleteSelectedDesignItems(_ request: DesignDeleteRequest) {
         let state = designCoordinatorState
-        guard let selectedID = state.selectionController.selectedItemID else { return }
+        // The selection may have changed after the panel sent this.
+        guard state.selectionController.selectedItemIDs == request.itemIDs else { return }
         state.manipulationHandler?.cancelActiveManipulation()
-        state.session.remove(id: selectedID)
-        state.renderer?.removePlacedItem(id: selectedID)
+        for itemID in request.itemIDs {
+            state.session.remove(id: itemID)
+            state.renderer?.removePlacedItem(id: itemID)
+        }
+        state.renderer?.setAssemblyBounds(nil)
         state.selectionController.clearSelection()
         state.editDimensionsBlocked = false
         state.resetFitState()
-        UIAccessibility.post(notification: .announcement, argument: "Design item deleted")
+        announceDeletion(request.announcement)
         publishDesignSceneStatus(
             hasValidSurface: isDesignMode && hasHorizontalDesignSurface,
             isValidPlacement: true
         )
     }
 
-    func syncDesignShapeFromSwiftUI(_ shape: DesignShape?) {
-        let changed = designCoordinatorState.appliedShape != shape
-        designCoordinatorState.appliedShape = shape
-        if shape == nil {
+    private func announceDeletion(_ text: String) {
+        let announcement = NSMutableAttributedString(string: text)
+        // The confirmation closes at the same moment, and moving focus would cut off normal speech.
+        if #available(iOS 17.0, *) {
+            announcement.addAttribute(
+                .accessibilitySpeechAnnouncementPriority,
+                value: UIAccessibilityPriority.high,
+                range: NSRange(location: 0, length: announcement.length)
+            )
+        }
+        UIAccessibility.post(notification: .announcement, argument: announcement)
+    }
+
+    private func syncPlacementTemplate(_ template: DesignPlacementTemplate?) {
+        let changed = designCoordinatorState.placementTemplate != template
+        designCoordinatorState.placementTemplate = template
+        if template == nil {
             designCoordinatorState.renderer?.hidePreview()
             designCoordinatorState.resetFitState()
             publishDesignSceneStatus(hasValidSurface: hasHorizontalDesignSurface, isValidPlacement: true)
@@ -303,6 +340,7 @@ extension ARSceneView.Coordinator {
         state.selectionController.clearSelection()
         state.editDimensionsBlocked = false
         state.session.clear()
+        state.copiedItem = nil
         state.renderer?.clearAll()
         state.previewSuppression = nil
         state.resetFitState()
@@ -328,6 +366,8 @@ extension ARSceneView.Coordinator {
             selectedAssembly: state.selectedAssemblySummary(),
             editDimensionsBlocked: state.editDimensionsBlocked,
             handledResize: state.handledResize,
+            copiedItem: state.copiedItem,
+            sceneResizeSerial: state.sceneResizeSerial,
             rotationBlocked: state.rotationController?.isShowingBlocked ?? false,
             dismissKeypadToken: state.dismissKeypadToken,
             collapsePanelToken: state.collapsePanelToken

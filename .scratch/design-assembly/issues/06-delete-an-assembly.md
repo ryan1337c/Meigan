@@ -6,9 +6,9 @@
 
 **Status:** ready-for-agent
 
-- [ ] The confirmation states the part count, such as "Delete 5 items?"
-- [ ] Confirming removes every part and clears the selection
-- [ ] Cancelling changes nothing and keeps the assembly selected
-- [ ] Single items still delete immediately
-- [ ] The freed slots are available straight away
-- [ ] VoiceOver announces the deletion
+- [x] The confirmation states the part count, such as "Delete 5 items?"
+- [x] Confirming removes every part and clears the selection
+- [x] Cancelling changes nothing and keeps the assembly selected
+- [x] Single items still delete immediately
+- [x] The freed slots are available straight away
+- [x] VoiceOver announces the deletion

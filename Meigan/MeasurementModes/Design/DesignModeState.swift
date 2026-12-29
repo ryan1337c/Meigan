@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import simd
 
 /// A size the panel asked for that the coordinator has finished applying, in full or up to contact.
 nonisolated struct DesignHandledResize: Equatable, Sendable {
@@ -32,6 +33,10 @@ nonisolated struct DesignSceneStatus: Equatable, Sendable {
     /// True while the size being typed is larger than what fits.
     var editDimensionsBlocked: Bool = false
     var handledResize: DesignHandledResize? = nil
+    /// The latest copy taken in this Design Session.
+    var copiedItem: DesignCopiedItem? = nil
+    /// Bumped whenever the scene, not the panel, sets the selected item's size (a pinch).
+    var sceneResizeSerial: Int = 0
     /// True while the selected item's live rotated pose collides (it reverts on release).
     var rotationBlocked: Bool = false
     var dismissKeypadToken: Int = 0
@@ -50,13 +55,19 @@ nonisolated struct DesignSceneStatus: Equatable, Sendable {
 /// SwiftUI-to-coordinator input for Design Mode, passed through `ARSceneView` as one value.
 nonisolated struct DesignSceneInput: Equatable, Sendable {
     var shape: DesignShape?
+    /// Tilt of the next placed item: the copied item's, or upright. Not used while editing an item.
+    var placementTilt: simd_quatf = DesignPlacementTemplate.uprightTilt
     /// Hides only the live ghost preview; placement logic and placed items are unaffected.
     var isPreviewHidden: Bool = false
     var isKeypadOpen: Bool = false
     var isPanelExpanded: Bool = true
     /// Non-nil when SwiftUI's `shape` represents edits to the selected Design Item.
     var editingItemID: UUID? = nil
-    var deleteSelectedToken: Int = 0
+    /// Latest `DesignSceneStatus.sceneResizeSerial` the panel has shown. While it is behind, `shape`
+    /// is an outdated size rather than an edit.
+    var shownSceneResizeSerial: Int = 0
+    var deleteRequest: DesignDeleteRequest? = nil
+    var copySelectedToken: Int = 0
     /// Latest Pitch / Yaw / Roll change from the panel; applied once per `token`.
     var rotationEdit: DesignRotationEdit? = nil
     /// Joystick push (`+x` right, `+y` up, inside the unit circle); `nil` when released.
@@ -86,12 +97,20 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     var isPreviewHidden: Bool = false
     /// ID of the placed Design Item currently loaded into the panel for live editing.
     private(set) var activeEditItemID: UUID? = nil
-    /// Incremented when the user taps the glass Delete button for the selected item.
-    var deleteSelectedToken: Int = 0
+    /// Latest deletion the user asked for, and confirmed if it was an assembly.
+    var deleteRequest: DesignDeleteRequest?
+    /// Parts of the assembly the user is being asked about; `nil` hides the prompt.
+    var assemblyAwaitingDeletion: Set<UUID>?
+    /// Incremented when the user taps Copy for the selected item.
+    var copySelectedToken: Int = 0
+    /// Set while + places copies instead of new items, including while an item is selected meanwhile.
+    private(set) var copyMode: DesignCopyMode? = nil
+    private var lastHandledCopyID: UUID? = nil
     private var stashedNewItemDraft: DesignDimensionDraft? = nil
     private var stashedDraftsByKind: [DesignShapeKind: DesignDimensionDraft] = [:]
     private var lastHandledDismissKeypadToken: Int = 0
     private var lastHandledCollapsePanelToken: Int = 0
+    private var shownSceneResizeSerial: Int = 0
     private var hasSeededInitialUnit: Bool
 
     init(initialUnit: DesignInputUnit = .centimeters, isSeeded: Bool = false) {
@@ -162,11 +181,14 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     func sceneInput(locale: Locale = .current) -> DesignSceneInput {
         DesignSceneInput(
             shape: validatedShape(locale: locale),
+            placementTilt: copyMode?.tilt ?? DesignPlacementTemplate.uprightTilt,
             isPreviewHidden: isPreviewHidden,
             isKeypadOpen: isKeypadOpen,
             isPanelExpanded: isPanelExpanded,
             editingItemID: activeEditItemID,
-            deleteSelectedToken: deleteSelectedToken,
+            shownSceneResizeSerial: shownSceneResizeSerial,
+            deleteRequest: deleteRequest,
+            copySelectedToken: copySelectedToken,
             rotationEdit: rotation.lastEdit,
             joystickDeflection: showsJoystick ? joystickDeflection : nil,
             unit: draft.unit
@@ -178,9 +200,12 @@ nonisolated struct DesignModeState: Equatable, Sendable {
         sceneStatus.isValidPlacement
     }
 
-    /// Changes the shape for the next placed item without converting any placed items.
+    /// Changes the shape for the next placed item without converting any placed items. Ends copying,
+    /// even when the choice is the shape that was selected before.
     mutating func selectShapeKind(_ newKind: DesignShapeKind, locale: Locale = .current) {
-        guard !hasSelection, newKind != selectedShapeKind else { return }
+        guard !hasSelection else { return }
+        endCopying(locale: locale)
+        guard newKind != selectedShapeKind else { return }
         stashedDraftsByKind[selectedShapeKind] = draft
         selectedShapeKind = newKind
 
@@ -216,12 +241,23 @@ nonisolated struct DesignModeState: Equatable, Sendable {
             }
         }
 
+        closeDeletionPromptIfOutdated(by: status)
         rotation.sync(itemID: status.selectedItemID, degrees: status.selectedItemRotation)
         // An assembly has nothing to type into, and a draft being typed is for the next new item.
         if status.selectedAssembly != nil, isKeypadOpen {
             endEditing(locale: locale)
         }
+        if let copied = status.copiedItem, copied.id != lastHandledCopyID {
+            lastHandledCopyID = copied.id
+            beginCopying(copied, locale: locale)
+        }
+        let wasResizedInScene = status.sceneResizeSerial != shownSceneResizeSerial
+        shownSceneResizeSerial = status.sceneResizeSerial
         guard status.selectedItemID != activeEditItemID else {
+            if wasResizedInScene, activeEditItemID != nil, let realShape = status.resolvedSelectedShape {
+                draft.adopt(realShape, locale: locale)
+                return
+            }
             showRealSizeOfSelectedItem(from: status, locale: locale)
             return
         }
@@ -247,6 +283,37 @@ nonisolated struct DesignModeState: Equatable, Sendable {
             ensureSelectedAxisInSchema()
             endEditing()
         }
+    }
+
+    // MARK: - Copying
+
+    /// Makes the copy the live preview, setting aside the size the user had for new items.
+    private mutating func beginCopying(_ copied: DesignCopiedItem, locale: Locale) {
+        copyMode = DesignCopyMode(
+            newItemDraft: copyMode?.newItemDraft ?? stashedNewItemDraft ?? draft,
+            tilt: copied.template.tilt
+        )
+        stashedNewItemDraft = nil
+        activeEditItemID = nil
+        isShowingRotation = false
+        isPreviewHidden = false
+        draft = DesignDimensionDraft.populated(from: copied.template.shape, unit: draft.unit, locale: locale)
+        ensureSelectedAxisInSchema()
+        endEditing(locale: locale)
+    }
+
+    /// Goes back to placing new items at the size the user had before copying.
+    mutating func endCopying(locale: Locale = .current) {
+        guard var newItemDraft = copyMode?.newItemDraft else { return }
+        copyMode = nil
+        guard !isEditingSelectedItem else {
+            stashedNewItemDraft = newItemDraft
+            return
+        }
+        newItemDraft.switchUnit(to: draft.unit, locale: locale)
+        draft = newItemDraft
+        ensureSelectedAxisInSchema()
+        endEditing(locale: locale)
     }
 
     // MARK: - Keypad focus

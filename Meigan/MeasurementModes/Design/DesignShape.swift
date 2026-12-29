@@ -120,6 +120,8 @@ nonisolated protocol DesignShapeDefinition: Sendable {
     /// True when, standing upright on the same spot, a larger size always covers every smaller one,
     /// so a size that is blocked rules out all larger ones. False for shapes with a hole.
     var containsItsSmallerSizes: Bool { get }
+    /// Factors by which every parameter can be multiplied at once and still give a valid shape.
+    var evenScaleLimits: ClosedRange<Double> { get }
 
     func parameterValue(for id: DesignShapeParameterID) -> Double?
     func updatingParameter(id: DesignShapeParameterID, value: Double) -> DesignShape?
@@ -135,6 +137,20 @@ nonisolated extension DesignShapeDefinition {
     var hasCurvedWall: Bool { false }
     var collidesAsOrientedBox: Bool { false }
     var containsItsSmallerSizes: Bool { true }
+    var evenScaleLimits: ClosedRange<Double> { parameterScaleLimits }
+
+    /// Even scaling limits set by the range of each parameter on its own.
+    var parameterScaleLimits: ClosedRange<Double> {
+        var smallest = 0.0
+        var largest = Double.infinity
+        for parameter in parameterSchema {
+            guard let value = parameterValue(for: parameter.id) else { continue }
+            smallest = max(smallest, parameter.min / value)
+            largest = min(largest, parameter.max / value)
+        }
+        // The current size is valid, so 1 is always inside.
+        return min(smallest, 1)...max(largest, 1)
+    }
 
     /// World-space bounding-box center (the rotation pivot) for this shape at `pose`.
     func worldCenter(at pose: DesignItemPose) -> SIMD3<Float> {
@@ -206,6 +222,7 @@ nonisolated enum DesignShape: Equatable, Hashable, Sendable {
     var hasCurvedWall: Bool { definition.hasCurvedWall }
     var collidesAsOrientedBox: Bool { definition.collidesAsOrientedBox }
     var containsItsSmallerSizes: Bool { definition.containsItsSmallerSizes }
+    var evenScaleLimits: ClosedRange<Double> { definition.evenScaleLimits }
 
     func parameterValue(for id: DesignShapeParameterID) -> Double? {
         definition.parameterValue(for: id)
@@ -214,6 +231,16 @@ nonisolated enum DesignShape: Equatable, Hashable, Sendable {
     /// Returns a new `DesignShape` with `id` updated to `value` (in metres), or `nil` if invalid.
     func updatingParameter(id: DesignShapeParameterID, value: Double) -> DesignShape? {
         definition.updatingParameter(id: id, value: value)
+    }
+
+    /// Multiplies every parameter by `factor`, which must be within `evenScaleLimits`.
+    func evenlyScaled(by factor: Double) -> DesignShape? {
+        parameterSchema.reduce(self as DesignShape?) { shape, parameter in
+            guard let value = parameterValue(for: parameter.id) else { return nil }
+            // At a limit, rounding could land just outside the range.
+            let scaled = min(parameter.max, max(parameter.min, value * factor))
+            return shape?.updatingParameter(id: parameter.id, value: scaled)
+        }
     }
 
     func compactSummary(unit: DesignInputUnit, locale: Locale = .current) -> String {

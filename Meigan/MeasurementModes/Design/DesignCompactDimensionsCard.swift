@@ -20,7 +20,7 @@ struct DesignCompactDimensionsCard: View {
         let parameter = state.activeParameterDescriptor
 
         VStack(spacing: 8) {
-            DesignCompactInspectorHeader(state: $state, onCollapse: onCollapse)
+            DesignCompactInspectorHeader(state: $state, hapticsEnabled: hapticsEnabled, onCollapse: onCollapse)
 
             if state.selectedAssembly != nil {
                 HStack(spacing: 8) {

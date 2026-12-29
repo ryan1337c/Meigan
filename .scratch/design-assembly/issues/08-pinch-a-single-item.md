@@ -6,10 +6,10 @@
 
 **Status:** ready-for-agent
 
-- [ ] Every shape parameter scales by the same factor, for every Design Shape
-- [ ] The centre of the base stays in place, and tilted items keep their contact height
-- [ ] Growth stops at contact, or when any parameter reaches its limit
-- [ ] Shrinking stops when any parameter reaches its limit
-- [ ] The panel and dimension labels show the real size during the pinch
-- [ ] One-finger dragging and two-finger pinching never run at the same time
-- [ ] Pinching does nothing without a selection
+- [x] Every shape parameter scales by the same factor, for every Design Shape
+- [x] The centre of the base stays in place, and tilted items keep their contact height
+- [x] Growth stops at contact, or when any parameter reaches its limit
+- [x] Shrinking stops when any parameter reaches its limit
+- [x] The panel and dimension labels show the real size during the pinch
+- [x] One-finger dragging and two-finger pinching never run at the same time
+- [x] Pinching does nothing without a selection

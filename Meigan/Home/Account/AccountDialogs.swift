@@ -187,7 +187,7 @@ struct DeleteAccountDialog: View {
 
 /// Dimmed full-screen scrim with a centered rounded card. Tapping outside the
 /// card invokes `onTapOutside`.
-private struct DialogScrim<Content: View>: View {
+struct DialogScrim<Content: View>: View {
     let onTapOutside: () -> Void
     @ViewBuilder let content: () -> Content
 

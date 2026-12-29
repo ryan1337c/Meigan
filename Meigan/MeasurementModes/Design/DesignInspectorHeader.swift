@@ -3,14 +3,18 @@
 //  Meigan
 //
 //  iPhone inspector header: mode toggles (or the shape menu) on the left, a centred title,
-//  and the single minimize chevron on the right, with no ring or highlight behind it.
+//  then Copy (item selected) and the single minimize chevron on the right, with no ring or highlight behind it.
 //
 
 import SwiftUI
 
 struct DesignCompactInspectorHeader: View {
     @Binding var state: DesignModeState
+    let hapticsEnabled: Bool
     let onCollapse: () -> Void
+
+    /// Keeps the centred title clear of Copy and the chevron (and the toggles opposite them).
+    private static let titleClearance = DesignInspectorStyle.minTarget * 2 + 4
 
     var body: some View {
         ZStack {
@@ -18,11 +22,14 @@ struct DesignCompactInspectorHeader: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.95))
                 .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.horizontal, state.canCopySelection ? Self.titleClearance : 0)
                 .accessibilityAddTraits(.isHeader)
 
             HStack(spacing: 0) {
                 leading
                 Spacer(minLength: 0)
+                DesignCopyButton(state: $state, hapticsEnabled: hapticsEnabled)
                 DesignMinimizeChevron(
                     systemImage: "chevron.down",
                     accessibilityLabel: "Collapse dimensions panel",
@@ -41,7 +48,8 @@ struct DesignCompactInspectorHeader: View {
             DesignInspectorModeToggle(state: $state)
         } else {
             DesignCompactShapeMenu(
-                selectedKind: state.selectedShapeKind,
+                selectedKind: state.previewedShapeKind,
+                isCopying: state.isCopying,
                 onSelect: { state.selectShapeKind($0) }
             )
         }

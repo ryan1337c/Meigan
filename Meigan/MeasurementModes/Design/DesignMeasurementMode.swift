@@ -58,7 +58,8 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
         }
 
         guard isHorizontal,
-              let shape = state.appliedShape,
+              let normal = host.latestReticleSurfaceNormal,
+              let template = state.placementTemplate,
               state.session.canPlace,
               let renderer = state.renderer
         else {
@@ -89,9 +90,7 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
             state.previewSuppression = nil
         }
         let volume = DesignPlacementVolume(
-            basePosition: basePosition,
-            yaw: yaw,
-            shape: shape
+            item: template.item(on: basePosition, heading: yaw, planeNormal: normal)
         )
 
         let now = CACurrentMediaTime()
@@ -130,7 +129,7 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
         guard let host else { return }
         let state = host.designCoordinatorState
         guard !state.selectionController.isSelected else { return }
-        guard let shape = state.appliedShape,
+        guard let template = state.placementTemplate,
               state.session.canPlace,
               let normal = host.latestReticleSurfaceNormal,
               DesignItem.isHorizontalUpwardSurface(normal: normal),
@@ -139,11 +138,8 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
 
         let frame = host.arView?.session.currentFrame
         let basePosition = Self.snappedDesignBase(from: reticleWorld, in: frame)
-        let volume = DesignPlacementVolume(
-            basePosition: basePosition,
-            yaw: state.lastPreviewYaw,
-            shape: shape
-        )
+        let candidate = template.item(on: basePosition, heading: state.lastPreviewYaw, planeNormal: normal)
+        let volume = DesignPlacementVolume(item: candidate)
 
         // If pose or shape moved since the last throttled check, verify synchronously before committing.
         if state.lastEvaluatedVolume != volume, let frame {
@@ -174,20 +170,11 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
             }
         }
 
-        guard let item = state.session.place(
-            shape: shape,
-            basePosition: basePosition,
-            yaw: state.lastPreviewYaw,
-            planeNormal: normal
-        ) else { return }
+        guard let item = state.session.place(candidate) else { return }
 
         state.renderer?.addPlacedItem(item)
         state.resetFitState()
-        state.previewSuppression = DesignPreviewSuppression(
-            basePosition: basePosition,
-            yaw: item.yaw,
-            shape: item.shape
-        )
+        state.previewSuppression = DesignPreviewSuppression(item: item)
         state.renderer?.hidePreview()
         host.publishDesignSceneStatus(hasValidSurface: true, isValidPlacement: !state.session.isAtLimit)
     }

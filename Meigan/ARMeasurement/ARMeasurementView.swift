@@ -344,6 +344,7 @@ struct ARMeasurementView: View {
                     }
                 }
                 .animation(.easeInOut(duration: 0.22), value: featureLockPrompt)
+                .overlay { designDeletionDialog }
                 .fullScreenCover(isPresented: $showUpgradePaywall, onDismiss: {
                     subscriptions.clearPurchaseError()
                 }) {

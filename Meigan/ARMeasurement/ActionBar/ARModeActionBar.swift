@@ -140,7 +140,7 @@ struct ARModeActionBar: View {
 
     private var deleteButton: some View {
         sideButton(
-            icon: "trash", label: "Delete", hint: "Deletes the selected design item",
+            icon: "trash", label: "Delete", hint: "Deletes everything selected",
             isVisible: state.showsDelete, action: actions.delete
         )
     }

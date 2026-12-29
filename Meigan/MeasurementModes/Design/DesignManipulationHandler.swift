@@ -2,8 +2,9 @@
 //  DesignManipulationHandler.swift
 //  Meigan
 //
-//  Manages tap and hold selection and one-finger drag on `ARView` exclusively while Design Mode
-//  is active. Holding and dragging wait while the joystick (`DesignJoystickController`) rotates.
+//  Manages tap and hold selection, one-finger drag and two-finger pinch on `ARView` exclusively
+//  while Design Mode is active. Only one of dragging, pinching (`DesignPinchController`) and the
+//  joystick (`DesignJoystickController`) runs at a time, and holding waits for all three.
 //
 
 import ARKit
@@ -22,10 +23,17 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
     private var tapRecognizer: UITapGestureRecognizer?
     private var holdRecognizer: UILongPressGestureRecognizer?
     private var panRecognizer: UIPanGestureRecognizer?
+    private var pinchRecognizer: UIPinchGestureRecognizer?
 
     private(set) var isDragging = false
     private var isRotating: Bool {
         coordinator?.designCoordinatorState.joystickController?.isRotating ?? false
+    }
+    var pinchController: DesignPinchController? {
+        coordinator?.designCoordinatorState.pinchController
+    }
+    private var allowsOneFingerGestures: Bool {
+        pinchController?.allowsOneFingerGestures(fingersDown: pinchRecognizer?.numberOfTouches ?? 0) ?? true
     }
     private var dragEngine = DesignDragEngine()
 
@@ -43,6 +51,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
 
     func cancelActiveManipulation() {
         isDragging = false
+        pinchController?.end()
         coordinator?.designCoordinatorState.rotationController?.cancel()
         clearBlockedTintImmediately()
     }
@@ -63,16 +72,27 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
         hold.cancelsTouchesInView = false
         hold.delegate = self
 
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
+        pinch.cancelsTouchesInView = false
+        pinch.delegate = self
+
         arView.addGestureRecognizer(tap)
         arView.addGestureRecognizer(hold)
         arView.addGestureRecognizer(pan)
+        arView.addGestureRecognizer(pinch)
 
         self.tapRecognizer = tap
         self.holdRecognizer = hold
         self.panRecognizer = pan
+        self.pinchRecognizer = pinch
     }
 
     // MARK: - UIGestureRecognizerDelegate
+
+    /// Fingers landing during a drag are left out, so they can't move, end or replace it.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        !isDragging
+    }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard let coordinator, coordinator.isDesignMode, let arView else { return false }
@@ -84,7 +104,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
         }
 
         if gestureRecognizer === holdRecognizer {
-            guard !isDragging, !isRotating, gestureRecognizer.numberOfTouches == 1 else { return false }
+            guard !isDragging, !isRotating, allowsOneFingerGestures, gestureRecognizer.numberOfTouches == 1 else { return false }
             return DesignManipulationRaycaster.placedItemID(
                 at: gestureRecognizer.location(in: arView),
                 in: arView,
@@ -93,7 +113,11 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
         }
 
         if gestureRecognizer === panRecognizer {
-            return !isRotating && grabbedPartHit(in: arView, state: state) != nil
+            return !isRotating && allowsOneFingerGestures && grabbedPartHit(in: arView, state: state) != nil
+        }
+
+        if gestureRecognizer === pinchRecognizer {
+            return pinchController?.canBegin ?? false
         }
 
         return false

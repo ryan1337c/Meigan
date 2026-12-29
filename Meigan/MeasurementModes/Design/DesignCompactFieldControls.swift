@@ -38,7 +38,7 @@ struct DesignCompactFieldSelector: View {
                                 isSelected ? DesignInspectorStyle.activeLabelOpacity : DesignInspectorStyle.inactiveLabelOpacity
                             ))
                             .lineLimit(1)
-                            .minimumScaleFactor(0.75)
+                            .minimumScaleFactor(0.6)
                         Text(text.isEmpty ? "–" : text)
                             .font(.callout.weight(.semibold).monospacedDigit())
                             .foregroundStyle(.white.opacity(

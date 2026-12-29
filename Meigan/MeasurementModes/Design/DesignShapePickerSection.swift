@@ -12,6 +12,7 @@ import SwiftUI
 /// iPad sidebar section: "Shapes" caption above a full-width dropdown.
 struct DesignShapePickerSection: View {
     let selectedKind: DesignShapeKind
+    let isCopying: Bool
     let onSelect: (DesignShapeKind) -> Void
 
     var body: some View {
@@ -19,7 +20,7 @@ struct DesignShapePickerSection: View {
             Text("Shapes")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.68))
-            DesignShapeDropdown(selectedKind: selectedKind, style: .full, onSelect: onSelect)
+            DesignShapeDropdown(selectedKind: selectedKind, isCopying: isCopying, style: .full, onSelect: onSelect)
         }
     }
 }
@@ -27,10 +28,11 @@ struct DesignShapePickerSection: View {
 /// iPhone compact card: the same dropdown as an icon pill.
 struct DesignCompactShapeMenu: View {
     let selectedKind: DesignShapeKind
+    let isCopying: Bool
     let onSelect: (DesignShapeKind) -> Void
 
     var body: some View {
-        DesignShapeDropdown(selectedKind: selectedKind, style: .compact, onSelect: onSelect)
+        DesignShapeDropdown(selectedKind: selectedKind, isCopying: isCopying, style: .compact, onSelect: onSelect)
     }
 }
 
@@ -39,6 +41,8 @@ struct DesignShapeDropdown: View {
     enum Style { case full, compact }
 
     let selectedKind: DesignShapeKind
+    /// While copying nothing is checked, so choosing any shape (even the same one) counts.
+    let isCopying: Bool
     let style: Style
     let onSelect: (DesignShapeKind) -> Void
 
@@ -46,9 +50,14 @@ struct DesignShapeDropdown: View {
         DesignShapeCatalog.entry(for: selectedKind)
     }
 
-    private var selection: Binding<DesignShapeKind> {
-        Binding(get: { selectedKind }, set: { kind in
-            if kind != selectedKind { onSelect(kind) }
+    private var title: String {
+        isCopying ? "Copy of \(selectedEntry.displayName)" : selectedEntry.displayName
+    }
+
+    private var selection: Binding<DesignShapeKind?> {
+        let checkedKind = isCopying ? nil : selectedKind
+        return Binding(get: { checkedKind }, set: { kind in
+            if let kind, kind != checkedKind { onSelect(kind) }
         })
     }
 
@@ -58,7 +67,7 @@ struct DesignShapeDropdown: View {
                 ForEach(DesignShapeCatalog.entries) { entry in
                     Label(entry.displayName, systemImage: entry.symbolName)
                         .accessibilityLabel(entry.accessibilityLabel)
-                        .tag(entry.kind)
+                        .tag(Optional(entry.kind))
                 }
             }
             .pickerStyle(.inline)
@@ -66,8 +75,8 @@ struct DesignShapeDropdown: View {
         } label: {
             label
         }
-        .accessibilityLabel("Shape, \(selectedEntry.displayName)")
-        .accessibilityHint("Opens the list of shapes")
+        .accessibilityLabel("Shape, \(title)")
+        .accessibilityHint(isCopying ? "Choosing a shape stops copying" : "Opens the list of shapes")
     }
 
     @ViewBuilder
@@ -78,7 +87,7 @@ struct DesignShapeDropdown: View {
                 Image(systemName: selectedEntry.symbolName)
                     .font(.subheadline.weight(.semibold))
                     .frame(width: 22)
-                Text(selectedEntry.displayName)
+                Text(title)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -97,7 +106,7 @@ struct DesignShapeDropdown: View {
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         case .compact:
             HStack(spacing: 4) {
-                Image(systemName: selectedEntry.symbolName)
+                Image(systemName: isCopying ? DesignCopyButton.symbolName : selectedEntry.symbolName)
                     .font(.subheadline.weight(.semibold))
                 Image(systemName: "chevron.down")
                     .font(.caption2.weight(.bold))
