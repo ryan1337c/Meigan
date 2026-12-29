@@ -204,6 +204,34 @@ struct DesignAssemblyHeightPanelTests {
         #expect(room.harness.state.assemblyHeightBlock == nil)
     }
 
+    /// While a copy is previewed there is nothing selected to resize.
+    @Test func aCopiedAssemblysSizeIsReadOnly() async throws {
+        let room = try await heldTable()
+        await type("80", into: room.harness)
+        room.harness.state.copySelection()
+        await room.harness.settle()
+        #expect(room.harness.state.shownAssembly?.heightMeters == 0.8)
+        for parameter in [DesignShapeParameterID.width, .depth, .height] {
+            #expect(!room.harness.state.canEdit(parameter))
+            room.harness.state.beginEditing(parameter)
+            #expect(!room.harness.state.isKeypadOpen)
+        }
+    }
+
+    @Test func aTableStillResizesAfterBeingMoved() async throws {
+        let room = try await heldTable()
+        let design = room.harness.coordinator.designCoordinatorState
+        let body = try #require(design.selectedDragBody())
+        #expect(design.applyChanges(to: body.moved(to: body.basePosition + [0.37, 0.21, 0.4], planeNormal: [0, 1, 0]).parts))
+        room.harness.coordinator.publishDesignSceneStatus(hasValidSurface: true, isValidPlacement: true)
+        await room.harness.settle()
+        room.harness.state.activeDraft.step(.height, by: 1, locale: posix)
+        await room.harness.settle()
+        #expect(abs(try room.legHeight() - 0.705) < 1e-6)
+        #expect(abs(try room.item(room.leg).basePosition.y - 0.21) < 1e-6)
+        #expect(abs(try room.item(room.top).basePosition.y - 0.915) < 1e-6)
+    }
+
     // MARK: - All or nothing
 
     @Test func aRequestForAnEarlierSelectionChangesNothing() async throws {

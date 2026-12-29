@@ -93,7 +93,7 @@ nonisolated struct DesignAssemblyBounds: Equatable, Sendable {
     }
 }
 
-/// What the panel and VoiceOver say about the selected Design Assembly.
+/// What the panel and VoiceOver say about a selected or copied Design Assembly.
 nonisolated struct DesignAssemblySummary: Equatable, Sendable {
     let partCount: Int
     let widthMeters: Double
@@ -105,10 +105,14 @@ nonisolated struct DesignAssemblySummary: Equatable, Sendable {
     var heightBlock: DesignAssemblyResizeBlock?
 
     func announcement(unit: DesignInputUnit) -> String {
+        "Selected \(spokenDescription(unit: unit))"
+    }
+
+    func spokenDescription(unit: DesignInputUnit) -> String {
         let size = [widthMeters, depthMeters, heightMeters]
             .map { unit.formatForMesh3D(meters: $0) }
             .joined(separator: " by ")
-        return "Selected assembly, \(partCount) parts, \(size)"
+        return "assembly, \(partCount) parts, \(size)"
     }
 }
 

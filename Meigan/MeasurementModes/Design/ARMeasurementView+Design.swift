@@ -32,7 +32,7 @@ extension ARMeasurementView {
         let noTrackingGuide = trackingGuideMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return designState.canPlace()
             && designState.sceneStatus.hasValidSurface
-            && !designState.sceneStatus.isAtLimit
+            && designState.hasRoomToPlace
             && noTrackingGuide
             && !isFlattenScanActive
     }
@@ -67,8 +67,8 @@ extension ARMeasurementView {
         if designState.hasSelection {
             return ""
         }
-        if designState.sceneStatus.isAtLimit {
-            return "Maximum of \(DesignSession.defaultMaxCount) items placed — tap Clear All to start over"
+        if let limitMessage = designState.placementLimitMessage {
+            return limitMessage
         }
         if !isDesignViewOnly, designState.canPlace(), hasValidTarget, !designState.sceneStatus.hasValidSurface {
             return "Aim at a flat horizontal surface"

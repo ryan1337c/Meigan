@@ -18,21 +18,27 @@ struct DesignMergedInspector: View {
         let parameter = state.activeParameterDescriptor
 
         VStack(spacing: 4) {
-            if state.selectedAssembly != nil {
+            if state.shownAssembly != nil {
                 Text(state.panelTitle)
                     .font(.subheadline.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
                 HStack(spacing: 8) {
+                    if state.previewedAssembly != nil {
+                        leading
+                    }
                     DesignAssemblyReadout(state: state)
                     DesignCompactUnitMenu(state: $state)
+                    copyButton
                 }
-                DesignAssemblyHeightControl(
-                    state: $state,
-                    showsSlider: true,
-                    valueFontSize: 30,
-                    hapticsEnabled: hapticsEnabled,
-                    isCompact: true
-                )
+                if state.selectedAssembly != nil {
+                    DesignAssemblyHeightControl(
+                        state: $state,
+                        showsSlider: true,
+                        valueFontSize: 30,
+                        hapticsEnabled: hapticsEnabled,
+                        isCompact: true
+                    )
+                }
             } else if state.inspectorTab == .rotation {
                 DesignCompactRotationControls(state: $state, hapticsEnabled: hapticsEnabled, isCompact: true) {
                     leading

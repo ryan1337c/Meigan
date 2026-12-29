@@ -2,8 +2,8 @@
 //  DesignAssemblyReadout.swift
 //  Meigan
 //
-//  Overall Width / Depth / Height of the selected Design Assembly. Height, the one that can be
-//  edited, is marked as the active field; its controls sit below.
+//  Overall Width / Depth / Height of the selected or copied Design Assembly. While one is
+//  selected, height is marked as the active field if it can be edited; its controls sit below.
 //
 
 import SwiftUI

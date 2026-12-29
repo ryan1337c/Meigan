@@ -24,33 +24,35 @@ nonisolated enum DesignPolygonGeometry {
     /// Intersection area divided by the smaller of the two footprints, so a wide item can
     /// rest on a smaller top. `support` is outset by `supportOutset` first. When the support
     /// is at least as large as the moving item, this matches dividing by `moving.area`.
+    /// Several moving outlines count as one footprint with their combined area.
     static func coverage(
-        moving: DesignXZPolygon,
+        moving: some DesignMovingFootprint,
         over support: DesignXZPolygon,
         supportOutset: Float = 0
     ) -> Float {
-        let movingVerts = moving.vertices
+        let outlines = moving.outlines.map(\.vertices).filter { $0.count >= 3 }
         let supportVerts = support.vertices
-        guard movingVerts.count >= 3, supportVerts.count >= 3 else { return 0 }
+        guard supportVerts.count >= 3 else { return 0 }
 
         // Fast 2D AABB broad phase (zero allocations when separated).
-        let movingBounds = aabb(of: movingVerts)
         let supportBounds = aabb(of: supportVerts)
         let pad = max(supportOutset, 0) * 1.1
-        if movingBounds.max.x < supportBounds.min.x - pad
-            || movingBounds.min.x > supportBounds.max.x + pad
-            || movingBounds.max.y < supportBounds.min.y - pad
-            || movingBounds.min.y > supportBounds.max.y + pad {
-            return 0
+        let near = outlines.filter { outline in
+            let bounds = aabb(of: outline)
+            return bounds.max.x >= supportBounds.min.x - pad
+                && bounds.min.x <= supportBounds.max.x + pad
+                && bounds.max.y >= supportBounds.min.y - pad
+                && bounds.min.y <= supportBounds.max.y + pad
         }
+        guard !near.isEmpty else { return 0 }
 
-        let movingArea = area(movingVerts)
+        let movingArea = outlines.reduce(Float(0)) { $0 + area($1) }
         guard movingArea > 1e-8 else { return 0 }
         let supportPoly = supportOutset > 0 ? outset(supportVerts, by: supportOutset) : supportVerts
         let supportArea = area(supportPoly)
         let denom = min(movingArea, supportArea)
         guard denom > 1e-8 else { return 0 }
-        return intersectionArea(convexA: movingVerts, convexB: supportPoly) / denom
+        return near.reduce(Float(0)) { $0 + intersectionArea(convexA: $1, convexB: supportPoly) } / denom
     }
 
     /// Sutherland–Hodgman clip of `polygon` to the interior of convex `clipper`,

@@ -102,18 +102,23 @@ struct DesignDimensionsPanel: View {
     private var sidebarContent: some View {
         VStack(alignment: .leading, spacing: 10) {
             panelHeader
-            if state.selectedAssembly != nil {
+            if state.shownAssembly != nil {
+                if state.previewedAssembly != nil {
+                    shapePicker
+                }
                 unitPicker
-                DesignAssemblyReadout(state: state, showsHeight: false)
-                if state.isEditDimensionsBlocked { blockedLabel }
-                DesignDimensionCard(
-                    draft: $state.activeDraft,
-                    parameter: state.activeParameterDescriptor,
-                    isEditing: state.activeAxis == .height,
-                    hapticsEnabled: hapticsEnabled,
-                    onEditValue: { state.beginEditing(.height) },
-                    unavailableReason: state.assemblyHeightBlock?.message
-                )
+                DesignAssemblyReadout(state: state, showsHeight: state.selectedAssembly == nil)
+                if state.selectedAssembly != nil {
+                    if state.isEditDimensionsBlocked { blockedLabel }
+                    DesignDimensionCard(
+                        draft: $state.activeDraft,
+                        parameter: state.activeParameterDescriptor,
+                        isEditing: state.activeAxis == .height,
+                        hapticsEnabled: hapticsEnabled,
+                        onEditValue: { state.beginEditing(.height) },
+                        unavailableReason: state.assemblyHeightBlock?.message
+                    )
+                }
             } else {
                 itemControls
             }
@@ -129,11 +134,7 @@ struct DesignDimensionsPanel: View {
         if state.isEditingSelectedItem {
             DesignPanelTabBar(state: $state)
         } else {
-            DesignShapePickerSection(
-                selectedKind: state.previewedShapeKind,
-                isCopying: state.isCopying,
-                onSelect: { state.selectShapeKind($0) }
-            )
+            shapePicker
         }
 
         if state.isEditDimensionsBlocked { blockedLabel }
@@ -160,6 +161,14 @@ struct DesignDimensionsPanel: View {
             .foregroundStyle(Color(red: 1.0, green: 0.55, blue: 0.55))
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityLabel("Doesn't fit here")
+    }
+
+    private var shapePicker: some View {
+        DesignShapePickerSection(
+            selectedKind: state.previewedShapeKind,
+            isCopying: state.isCopying,
+            onSelect: { state.selectShapeKind($0) }
+        )
     }
 
     /// Title and minimize chevron live inside the glass container; the chevron hugs the

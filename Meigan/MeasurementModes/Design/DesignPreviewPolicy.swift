@@ -9,24 +9,20 @@
 import Foundation
 import simd
 
-/// Pose at which the ghost preview is temporarily suppressed after a successful place.
+/// What was just placed, over which the ghost preview is temporarily suppressed.
 nonisolated struct DesignPreviewSuppression: Equatable, Sendable {
+    /// Where the reticle was when the parts were placed.
     var basePosition: SIMD3<Float>
-    var orientation: simd_quatf
-    var shape: DesignShape
+    var volumes: [DesignPlacementVolume]
 
-    init(item: DesignItem) {
-        self.init(basePosition: item.basePosition, orientation: item.orientation, shape: item.shape)
-    }
-
-    init(basePosition: SIMD3<Float>, orientation: simd_quatf, shape: DesignShape) {
+    init(items: [DesignItem], basePosition: SIMD3<Float>) {
         self.basePosition = basePosition
-        self.orientation = orientation
-        self.shape = shape
+        self.volumes = items.map(DesignPlacementVolume.init(item:))
     }
 
     init(basePosition: SIMD3<Float>, yaw: Float, dimensions: DesignDimensions) {
-        self.init(basePosition: basePosition, orientation: DesignOrientation.upright(yaw: yaw), shape: .box(dimensions))
+        self.basePosition = basePosition
+        self.volumes = [DesignPlacementVolume(basePosition: basePosition, yaw: yaw, dimensions: dimensions)]
     }
 }
 
@@ -36,7 +32,7 @@ nonisolated enum DesignPreviewPolicy {
     /// Extra outset around the placed footprint so the ghost stays hidden until clearly off the item.
     static let reshowFootprintOutsetMeters: Float = 0.02
 
-    /// `true` when the reticle has moved off the suppressed item (outside its outset footprint
+    /// `true` when the reticle has moved off everything suppressed (outside every outset footprint
     /// and at least `reshowMinDistanceMeters` from the base centre).
     /// While suppressed, the Place button must not show "Doesn't fit here": the hidden
     /// ghost still occupies the new item's pose and would otherwise look blocked.
@@ -45,11 +41,10 @@ nonisolated enum DesignPreviewPolicy {
         suppression: DesignPreviewSuppression
     ) -> Bool {
         let xz = SIMD2<Float>(reticleWorld.x, reticleWorld.z)
-        let pose = DesignItemPose(basePosition: suppression.basePosition, orientation: suppression.orientation)
-        let footprint = suppression.shape.footprint(at: pose)
-        if contains(footprint, outsetBy: reshowFootprintOutsetMeters, point: xz) {
-            return false
+        let isOverPlacedPart = suppression.volumes.contains { volume in
+            contains(volume.shape.footprint(at: volume.pose), outsetBy: reshowFootprintOutsetMeters, point: xz)
         }
+        guard !isOverPlacedPart else { return false }
         let dx = xz.x - suppression.basePosition.x
         let dz = xz.y - suppression.basePosition.z
         return hypotf(dx, dz) > reshowMinDistanceMeters

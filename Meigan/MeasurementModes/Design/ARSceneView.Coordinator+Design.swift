@@ -31,7 +31,7 @@ final class DesignCoordinatorState {
     var lastProcessedDeleteToken = 0
     var lastProcessedCopyToken = 0
     var lastProcessedAssemblyResizeToken = 0
-    var copiedItem: DesignCopiedItem?
+    var copiedSelection: DesignCopiedSelection?
     var dismissKeypadToken = 0
     var collapsePanelToken = 0
     var editDimensionsBlocked = false
@@ -42,9 +42,9 @@ final class DesignCoordinatorState {
     var sceneResizeSerial = 0
     var lastPreviewYaw: Float = 0
     var fitHysteresis = DesignFitHysteresis()
-    var lastEvaluatedVolume: DesignPlacementVolume?
+    var lastEvaluatedVolumes: [DesignPlacementVolume]?
     var lastPublishedStatus = DesignSceneStatus()
-    /// After a place, the ghost stays hidden until the reticle moves off this item.
+    /// After a place, the ghost stays hidden until the reticle moves off what was placed.
     var previewSuppression: DesignPreviewSuppression?
     private var assemblyBoundsMemo = DesignAssemblyBoundsMemo()
     private var assemblyHeightBlockMemo = DesignAssemblyHeightBlockMemo()
@@ -59,7 +59,7 @@ final class DesignCoordinatorState {
 
     func resetFitState() {
         fitHysteresis.reset()
-        lastEvaluatedVolume = nil
+        lastEvaluatedVolumes = nil
     }
 
     /// Overall bounds of the selected Design Assembly; `nil` for one item or no selection.
@@ -123,7 +123,7 @@ extension ARSceneView.Coordinator {
 
         if input.copySelectedToken != state.lastProcessedCopyToken {
             state.lastProcessedCopyToken = input.copySelectedToken
-            copySelectedDesignItem()
+            copyDesignSelection()
             return
         }
 
@@ -145,7 +145,7 @@ extension ARSceneView.Coordinator {
             guard !isOutdated, state.pinchController?.isPinching != true else { return }
             applyEditedShapeToSelectedItem(input.shape, itemID: editingID)
         } else {
-            syncPlacementTemplate(input.shape.map { DesignPlacementTemplate(shape: $0, tilt: input.placementTilt) })
+            syncPlacementTemplate(input.placementTemplate)
         }
     }
 
@@ -351,7 +351,7 @@ extension ARSceneView.Coordinator {
         state.selectionController.clearSelection()
         state.editDimensionsBlocked = false
         state.session.clear()
-        state.copiedItem = nil
+        state.copiedSelection = nil
         state.renderer?.clearAll()
         state.previewSuppression = nil
         state.resetFitState()
@@ -378,7 +378,7 @@ extension ARSceneView.Coordinator {
             editDimensionsBlocked: state.editDimensionsBlocked,
             handledResize: state.handledResize,
             handledAssemblyResizeToken: state.lastProcessedAssemblyResizeToken,
-            copiedItem: state.copiedItem,
+            copiedSelection: state.copiedSelection,
             sceneResizeSerial: state.sceneResizeSerial,
             rotationBlocked: state.rotationController?.isShowingBlocked ?? false,
             dismissKeypadToken: state.dismissKeypadToken,

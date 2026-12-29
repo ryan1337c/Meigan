@@ -54,9 +54,11 @@ nonisolated extension DesignModeState {
     /// Why the selected assembly's height can't be changed; `nil` if it can.
     var assemblyHeightBlock: DesignAssemblyResizeBlock? { selectedAssembly?.heightBlock }
 
-    /// Only an assembly's height can be edited, and only when the parts allow it.
+    /// Only a selected assembly's height can be edited, and only when the parts allow it. A copied
+    /// assembly being previewed is placed exactly as it was.
     func canEdit(_ parameter: DesignShapeParameterID) -> Bool {
-        selectedAssembly == nil || (parameter == .height && assemblyHeightBlock == nil)
+        guard shownAssembly != nil else { return true }
+        return selectedAssembly != nil && parameter == .height && assemblyHeightBlock == nil
     }
 
     /// True while the height being typed is one the assembly couldn't reach.

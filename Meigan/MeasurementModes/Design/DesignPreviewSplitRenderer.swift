@@ -34,6 +34,13 @@ final class DesignPreviewSplitRenderer {
     private var dashedEdgePool: [ModelEntity] = []
 
     private var lastSplitSignature: SplitSignature?
+    /// Dashes sit in the part's local space, so moving the preview doesn't lay them out again.
+    private var lastWholeBlocked: WholeBlockedLayout?
+
+    private struct WholeBlockedLayout: Equatable {
+        let shape: DesignShape
+        let totalEdgeLength: Float
+    }
 
     private struct SplitSignature: Equatable {
         let shape: DesignShape
@@ -76,10 +83,15 @@ final class DesignPreviewSplitRenderer {
         disablePool(solidEdgePool, startingAt: 0)
         disablePool(dashedEdgePool, startingAt: 0)
         lastSplitSignature = nil
+        lastWholeBlocked = nil
     }
 
     /// Shows coral-red dashed edges around the full preview shape (fill is handled by the main fill entity).
-    func showWholeBlockedEdges(shape: DesignShape) {
+    /// `totalEdgeLength` covers every part of the preview, so they share one dash budget and spacing.
+    func showWholeBlockedEdges(shape: DesignShape, totalEdgeLength: Float) {
+        let layout = WholeBlockedLayout(shape: shape, totalEdgeLength: totalEdgeLength)
+        guard layout != lastWholeBlocked else { return }
+        lastWholeBlocked = layout
         root.isEnabled = true
         clearPrismFill.isEnabled = false
         blockedPrismFill.isEnabled = false
@@ -87,7 +99,7 @@ final class DesignPreviewSplitRenderer {
         disablePool(solidEdgePool, startingAt: 0)
 
         let thickness = DesignEdgeStyle.thickness(for: shape)
-        appendDashedEdges(shape.localEdgeSegments, thickness: thickness)
+        appendDashedEdges(shape.localEdgeSegments, thickness: thickness, totalLength: totalEdgeLength)
     }
 
     /// Renders the preview split along one or more `walls`: sky-blue solid clear prism +
@@ -103,6 +115,7 @@ final class DesignPreviewSplitRenderer {
         }
 
         root.isEnabled = true
+        lastWholeBlocked = nil
         let shape = volume.shape
         let h = shape.localBounds.extents.y
         let thickness = DesignEdgeStyle.thickness(for: shape)
@@ -155,7 +168,8 @@ final class DesignPreviewSplitRenderer {
                 omitOriginalVerticals: shape.hasCurvedWall ? originalLocalFootprint : nil
             ))
         }
-        appendDashedEdges(blockedEdges, thickness: thickness)
+        let blockedLength = blockedEdges.reduce(Float(0)) { $0 + simd_distance($1.start, $1.end) }
+        appendDashedEdges(blockedEdges, thickness: thickness, totalLength: blockedLength)
 
         return true
     }
@@ -175,10 +189,9 @@ final class DesignPreviewSplitRenderer {
         entity.isEnabled = true
     }
 
-    /// Distributes dashes across all `segments`, scaling dash/gap stride up on large items so
-    /// trailing edges never truncate at `maxDashSegments`.
-    private func appendDashedEdges(_ segments: [DesignEdgeSegment], thickness: Float) {
-        let totalLength = segments.reduce(Float(0)) { $0 + simd_distance($1.start, $1.end) }
+    /// Distributes dashes across all `segments`, scaling dash/gap stride up when `totalLength` is
+    /// large so trailing edges never truncate at `maxDashSegments`.
+    private func appendDashedEdges(_ segments: [DesignEdgeSegment], thickness: Float, totalLength: Float) {
         let baseStride = Style.dashLengthMeters + Style.gapLengthMeters
         let scale = max(1.0, (totalLength / Float(Style.maxDashSegments)) / baseStride)
         let dashLen = Style.dashLengthMeters * scale

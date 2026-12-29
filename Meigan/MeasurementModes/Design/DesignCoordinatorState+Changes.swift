@@ -2,13 +2,27 @@
 //  DesignCoordinatorState+Changes.swift
 //  Meigan
 //
-//  Applies a change to several placed Design Items at once: every item changes, in the session
-//  and on screen, or none does.
+//  Reads the selection as one draggable body, and applies a change to several placed Design
+//  Items at once: every item changes, in the session and on screen, or none does.
 //
 
 import Foundation
 
 extension DesignCoordinatorState {
+    /// Everything selected, led by the touched item. `nil` when nothing is selected or a
+    /// selected item is no longer placed.
+    func selectedDragBody() -> DesignDragBody? {
+        guard let selection = selectionController.selection else { return nil }
+        let parts = session.items.filter { selection.itemIDs.contains($0.id) }
+        guard parts.count == selection.itemIDs.count else { return nil }
+        return DesignDragBody(parts: parts, leadID: selection.touchedItemID)
+    }
+
+    /// Placed items that can be obstacles or supports for the selection.
+    var unselectedItems: [DesignItem] {
+        session.items.filter { !selectionController.selectedItemIDs.contains($0.id) }
+    }
+
     /// Stores and redraws every item in `changed`, or leaves all of them as they were if any is
     /// no longer placed.
     @discardableResult

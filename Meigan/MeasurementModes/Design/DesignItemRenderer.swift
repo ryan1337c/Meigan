@@ -59,23 +59,21 @@ final class DesignItemRenderer {
 
     let unitBoxMesh: MeshResource
     let mergedEdgeMeshes = DesignMergedEdgeMeshCache()
-    private let prohibitionMesh: MeshResource?
+    let prohibitionMesh: MeshResource?
     let normalFillMaterial: UnlitMaterial
     let normalEdgeMaterial: UnlitMaterial
     let selectedFillMaterial: UnlitMaterial
     let selectedEdgeMaterial: UnlitMaterial
     let coralFillMaterial: UnlitMaterial
     let coralEdgeMaterial: UnlitMaterial
-    private let prohibitionMaterial: UnlitMaterial
+    let prohibitionMaterial: UnlitMaterial
 
-    private let rootAnchor: AnchorEntity
+    let rootAnchor: AnchorEntity
     private let placedContainer: Entity
     let labelsContainer: Entity
 
-    let previewItem: RenderedItem
-    private let previewSplitRenderer: DesignPreviewSplitRenderer
-    private var lastPreviewShape: DesignShape?
-    private var lastPreviewUsingCoralFill = false
+    /// Reused for every preview: one per part, growing as needed and never shrinking.
+    var previewParts: [DesignPreviewPart] = []
     var placedEntries: [PlacedEntry] = []
     var entityItemIDMap: [ObjectIdentifier: UUID] = [:]
     var selectedItemIDs: Set<UUID> = []
@@ -106,24 +104,6 @@ final class DesignItemRenderer {
         anchor.addChild(placed)
         anchor.addChild(labels)
 
-        let preview = Self.makeItemVisual(
-            unitBoxMesh: unitBox,
-            prohibitionMesh: iconMesh,
-            fillMaterial: skyFill,
-            edgeMaterial: skyEdge,
-            prohibitionMaterial: iconMat
-        )
-        let splitRenderer = DesignPreviewSplitRenderer(
-            unitBoxMesh: unitBox,
-            skyBlueFillMaterial: skyFill,
-            skyBlueEdgeMaterial: skyEdge,
-            coralFillMaterial: redFill,
-            coralEdgeMaterial: redEdge
-        )
-        preview.root.addChild(splitRenderer.root)
-        preview.root.isEnabled = false
-        anchor.addChild(preview.root)
-
         arView.scene.addAnchor(anchor)
 
         self.unitBoxMesh = unitBox
@@ -138,103 +118,20 @@ final class DesignItemRenderer {
         self.rootAnchor = anchor
         self.placedContainer = placed
         self.labelsContainer = labels
-        self.previewItem = preview
-        self.previewSplitRenderer = splitRenderer
+        previewParts = [makePreviewPart()]
     }
 
     // MARK: - Live preview
-
-    func updatePreview(
-        volume: DesignPlacementVolume,
-        fitResult: DesignFitResult,
-        cameraWorld: SIMD3<Float>,
-        cameraUp: SIMD3<Float>
-    ) {
-        let shape = volume.shape
-        if lastPreviewShape != shape {
-            applyShape(shape, to: previewItem, edgeMaterial: normalEdgeMaterial)
-            lastPreviewShape = shape
-        }
-
-        previewItem.root.position = volume.renderOrigin
-        previewItem.root.orientation = volume.orientation
-        previewItem.root.isEnabled = !isPreviewHidden
-        applyOverlayEdgeClearance(to: previewItem, cameraWorld: cameraWorld)
-
-        switch fitResult {
-        case .valid:
-            setPreviewFillMaterial(coral: false)
-            previewItem.fill.isEnabled = true
-            setEdgesEnabled(true, on: previewItem)
-            previewSplitRenderer.hide()
-            previewItem.prohibitionIcon.isEnabled = false
-
-        case .blockedWhole:
-            applyWholeBlockedPreview(shape: shape, volume: volume, cameraWorld: cameraWorld, cameraUp: cameraUp)
-
-        case .blockedByWalls(let walls):
-            if previewSplitRenderer.showWallSplit(volume: volume, walls: walls) {
-                previewItem.fill.isEnabled = false
-                setEdgesEnabled(false, on: previewItem)
-                showProhibitionIcon(volume: volume, cameraWorld: cameraWorld, cameraUp: cameraUp)
-            } else {
-                applyWholeBlockedPreview(shape: shape, volume: volume, cameraWorld: cameraWorld, cameraUp: cameraUp)
-            }
-        }
-    }
 
     /// Toggles preview visibility without rebuilding; `updatePreview` keeps state current while hidden.
     func setPreviewHidden(_ hidden: Bool) {
         guard hidden != isPreviewHidden else { return }
         isPreviewHidden = hidden
         if hidden {
-            previewItem.root.isEnabled = false
+            for part in previewParts {
+                part.visual.root.isEnabled = false
+            }
         }
-    }
-
-    func hidePreview() {
-        previewItem.root.isEnabled = false
-        previewSplitRenderer.hide()
-    }
-
-    private func applyWholeBlockedPreview(
-        shape: DesignShape,
-        volume: DesignPlacementVolume,
-        cameraWorld: SIMD3<Float>,
-        cameraUp: SIMD3<Float>
-    ) {
-        setPreviewFillMaterial(coral: true)
-        previewItem.fill.isEnabled = true
-        setEdgesEnabled(false, on: previewItem)
-        previewSplitRenderer.showWholeBlockedEdges(shape: shape)
-        showProhibitionIcon(volume: volume, cameraWorld: cameraWorld, cameraUp: cameraUp)
-    }
-
-    private func setPreviewFillMaterial(coral: Bool) {
-        guard coral != lastPreviewUsingCoralFill else { return }
-        lastPreviewUsingCoralFill = coral
-        previewItem.fill.model?.materials = [coral ? coralFillMaterial : normalFillMaterial]
-    }
-
-    private func setEdgesEnabled(_ enabled: Bool, on visual: RenderedItem) {
-        for (index, edge) in visual.edges.enumerated() {
-            edge.isEnabled = enabled && index < visual.activeEdgeCount
-        }
-    }
-
-    private func showProhibitionIcon(
-        volume: DesignPlacementVolume,
-        cameraWorld: SIMD3<Float>,
-        cameraUp: SIMD3<Float>
-    ) {
-        previewItem.prohibitionIcon.isEnabled = true
-        Self.billboardProhibitionIcon(
-            previewItem.prohibitionIcon,
-            atWorldPosition: volume.center,
-            parentOrientation: volume.orientation,
-            cameraWorld: cameraWorld,
-            cameraUp: cameraUp
-        )
     }
 
     // MARK: - Placed items
@@ -420,7 +317,7 @@ final class DesignItemRenderer {
         }
     }
 
-    private static func billboardProhibitionIcon(
+    static func billboardProhibitionIcon(
         _ icon: Entity,
         atWorldPosition centerWorld: SIMD3<Float>,
         parentOrientation: simd_quatf,

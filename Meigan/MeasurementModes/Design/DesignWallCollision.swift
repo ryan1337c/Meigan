@@ -176,26 +176,23 @@ nonisolated enum DesignWallCollision {
         return false
     }
 
-    /// Pushes `volume` out of overlapping wall slabs along each wall's nearest exit normal.
-    static func depenetrate(
-        _ volume: DesignPlacementVolume,
+    /// Offset that pushes `volumes`, moving together, out of the wall slabs they overlap.
+    /// The body leaves each wall on the side most of it is on.
+    static func depenetrationOffset(
+        of volumes: [DesignPlacementVolume],
         walls: [DesignWallPlane]
-    ) -> DesignPlacementVolume {
-        var current = volume
+    ) -> SIMD3<Float> {
+        var offset = SIMD3<Float>.zero
         for _ in 0..<depenetrationIterations {
+            let current = volumes.map {
+                DesignPlacementVolume(basePosition: $0.basePosition + offset, orientation: $0.orientation, shape: $0.shape)
+            }
             guard let (wall, depth) = deepestWall(current, walls: walls), depth > 0 else { break }
-            let expandedWall = expanded(wall, for: current)
-            var side = simd_dot(current.center - expandedWall.center, wall.normal)
+            var side = current.reduce(Float(0)) { $0 + centreSignedDistance($1, wall: wall) } / Float(current.count)
             if abs(side) < 1e-5 { side = 1 }
-            let direction = wall.normal * (side > 0 ? 1 : -1)
-            let travel = depth + depenetrationClearanceMeters
-            current = DesignPlacementVolume(
-                basePosition: current.basePosition + direction * travel,
-                orientation: current.orientation,
-                shape: current.shape
-            )
+            offset += wall.normal * ((side > 0 ? 1 : -1) * (depth + depenetrationClearanceMeters))
         }
-        return current
+        return offset
     }
 
     // MARK: - Private
@@ -351,12 +348,12 @@ nonisolated enum DesignWallCollision {
     }
 
     private static func deepestWall(
-        _ volume: DesignPlacementVolume,
+        _ volumes: [DesignPlacementVolume],
         walls: [DesignWallPlane]
     ) -> (DesignWallPlane, Float)? {
         var best: (DesignWallPlane, Float)?
         for wall in walls {
-            let depth = penetrationDepth(volume, wall: wall)
+            let depth = volumes.reduce(Float(0)) { max($0, penetrationDepth($1, wall: wall)) }
             if depth > 0, depth > (best?.1 ?? 0) {
                 best = (wall, depth)
             }
