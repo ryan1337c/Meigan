@@ -82,6 +82,25 @@ struct DesignSessionTests {
         #expect(session.count == 2)
     }
 
+    @Test func updatingSeveralItemsChangesAllOfThemOrNone() throws {
+        let session = DesignSession()
+        let dims = try sampleDimensions()
+        let up = SIMD3<Float>(0, 1, 0)
+        let first = try #require(session.place(dimensions: dims, basePosition: .zero, yaw: 0, planeNormal: up))
+        let second = try #require(session.place(dimensions: dims, basePosition: [2, 0, 0], yaw: 0, planeNormal: up))
+        let before = session.items
+
+        let movedFirst = first.with(basePosition: [0, 0, 1])
+        let movedSecond = second.with(basePosition: [2, 0, 1])
+        let missing = DesignItem(dimensions: dims, basePosition: .zero, yaw: 0, planeNormal: up)
+
+        #expect(!session.updateAll([movedFirst, missing]))
+        #expect(session.items == before)
+
+        #expect(session.updateAll([movedSecond, movedFirst]))
+        #expect(session.items == [movedFirst, movedSecond])
+    }
+
     @Test func updateMutatesItemInPlacePreservingID() throws {
         let session = DesignSession()
         let dims = try sampleDimensions()

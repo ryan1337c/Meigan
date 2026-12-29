@@ -16,7 +16,7 @@ import simd
 nonisolated enum DesignPointedTop {
     /// An item flush against the top is entered at almost the same distance; it does not hide it.
     private static let occlusionToleranceMeters: Float = 0.001
-    /// How close the item must sit to its drag target to count as following the finger.
+    /// How close the body must sit to its drag target to count as following the finger.
     private static let followToleranceMeters: Float = 0.001
 
     /// The top the finger ray hits with no other placed item in front of it.
@@ -36,20 +36,19 @@ nonisolated enum DesignPointedTop {
         return isHidden ? nil : hit
     }
 
-    /// True when the finger is on `dragged` rather than on the top behind it.
-    /// `dragged` is the item where it would sit if it stayed on its current support.
-    static func isFingerOnDraggedItem(
-        _ dragged: DesignItem,
+    /// True when the finger is on any part of `dragged` rather than on the top behind it.
+    /// `dragged` is the body where it would sit if it stayed on its current support.
+    static func isFingerOnDraggedBody(
+        _ dragged: DesignDragBody,
         ratherThan hit: DesignItemTopFaceHit,
         target: DesignDragTarget,
         grabPlaneY: Float
     ) -> Bool {
-        // While the item follows the finger, the ray passes through the grabbed point. The ray
+        // While the body follows the finger, the ray passes through the grabbed point. The ray
         // descends, so a grabbed point above the top is reached first.
         let followed = target.xz(atY: grabPlaneY)
-        let position = SIMD2<Float>(dragged.basePosition.x, dragged.basePosition.z)
-        if grabPlaneY > hit.point.y, simd_distance(followed, position) <= followToleranceMeters { return true }
-        return isInFront(dragged, of: hit, target: target)
+        if grabPlaneY > hit.point.y, simd_distance(followed, dragged.baseXZ) <= followToleranceMeters { return true }
+        return dragged.parts.contains { isInFront($0, of: hit, target: target) }
     }
 
     private static func isInFront(_ item: DesignItem, of hit: DesignItemTopFaceHit, target: DesignDragTarget) -> Bool {

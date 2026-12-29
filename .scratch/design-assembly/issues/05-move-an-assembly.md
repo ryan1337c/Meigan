@@ -6,12 +6,12 @@
 
 **Status:** ready-for-agent
 
-- [ ] Sliding after the hold moves the assembly without lifting the finger
-- [ ] An assembly that is already selected can be dragged by any part
-- [ ] Parts keep their exact positions relative to each other
-- [ ] The assembly stops or slides when any part meets an obstacle
-- [ ] Parts are never obstacles for each other
-- [ ] Every part moves or none does
-- [ ] Pushing against another item doesn't add it to the assembly until the next hold
-- [ ] Support changes follow the single-item rules, applied to the whole assembly
-- [ ] Blocked moves use the existing red tint and haptic on the whole assembly
+- [x] Sliding after the hold moves the assembly without lifting the finger
+- [x] An assembly that is already selected can be dragged by any part
+- [x] Parts keep their exact positions relative to each other
+- [x] The assembly stops or slides when any part meets an obstacle
+- [x] Parts are never obstacles for each other
+- [x] Every part moves or none does
+- [x] Pushing against another item doesn't add it to the assembly until the next hold
+- [x] Support changes follow the single-item rules, applied to the whole assembly
+- [x] Blocked moves use the existing red tint and haptic on the whole assembly

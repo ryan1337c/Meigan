@@ -107,7 +107,7 @@ enum DesignManipulationRaycaster {
 
     /// Maximum perimeter vertices sampled for LiDAR downward mesh support probing, so
     /// every shape (box, cylinder, or arbitrary future polygon) executes O(1) raycasts per frame.
-    static let maxMeshSupportPerimeterSamples: Int = 8
+    nonisolated static let maxMeshSupportPerimeterSamples: Int = 8
 
     /// Returns the centroid plus up to `maxPerimeterSamples` evenly spaced perimeter vertices.
     nonisolated static func meshSupportSamplePoints(
@@ -133,12 +133,20 @@ enum DesignManipulationRaycaster {
         return samples
     }
 
+    /// Samples under every outline, sharing the perimeter samples between them.
+    nonisolated static func meshSupportSamplePoints(for footprint: some DesignMovingFootprint) -> [SIMD2<Float>] {
+        let outlines = footprint.outlines
+        let perimeterSamples = maxMeshSupportPerimeterSamples / max(outlines.count, 1)
+        guard perimeterSamples > 0 else { return outlines.map(\.centroid) }
+        return outlines.flatMap { meshSupportSamplePoints(for: $0, maxPerimeterSamples: perimeterSamples) }
+    }
+
     /// LiDAR downward samples (centre + bounded perimeter vertices of `footprint`) grouped
     /// into height bands. Hits (and finished bands) in the same-surface band of a tracked
     /// plane are omitted so the resolver cannot climb onto inflated floor mesh.
     static func meshSupports(
         in arView: ARView,
-        under footprint: DesignXZPolygon,
+        under footprint: some DesignMovingFootprint,
         probeY: Float,
         ignoring planes: [DesignSurfaceSnapper.PlaneCandidate]
     ) -> [DesignSupportSurface] {

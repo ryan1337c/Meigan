@@ -92,6 +92,8 @@ nonisolated struct DesignAssemblySummary: Equatable, Sendable {
     let widthMeters: Double
     let depthMeters: Double
     let heightMeters: Double
+    /// The selected parts, so an action can check it still applies to the same assembly.
+    var itemIDs: Set<UUID> = []
 
     func announcement(unit: DesignInputUnit) -> String {
         "Selected \(spokenDescription(unit: unit))"
@@ -106,12 +108,13 @@ nonisolated struct DesignAssemblySummary: Equatable, Sendable {
 }
 
 nonisolated extension DesignAssemblySummary {
-    init(partCount: Int, bounds: DesignAssemblyBounds) {
+    init(itemIDs: Set<UUID>, bounds: DesignAssemblyBounds) {
         self.init(
-            partCount: partCount,
+            partCount: itemIDs.count,
             widthMeters: Double(bounds.extents.x),
             depthMeters: Double(bounds.extents.z),
-            heightMeters: Double(bounds.extents.y)
+            heightMeters: Double(bounds.extents.y),
+            itemIDs: itemIDs
         )
     }
 }

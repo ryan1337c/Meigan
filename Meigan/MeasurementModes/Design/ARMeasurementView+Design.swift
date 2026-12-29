@@ -45,9 +45,9 @@ extension ARMeasurementView {
             || designState.hasSelection
     }
 
-    /// One item only, so Delete stays hidden for an assembly.
+    /// True for one item or a whole assembly, so both get Delete.
     var isDesignItemSelected: Bool {
-        designState.isEditingSelectedItem
+        designState.canDeleteSelection
     }
 
     /// Target flag for the HUD; false in Design view mode or while editing a selected item.
@@ -85,8 +85,27 @@ extension ARMeasurementView {
     }
 
     func handleDesignDeleteTap() {
-        guard designState.isEditingSelectedItem else { return }
-        designState.deleteSelectedToken += 1
+        guard designState.requestDeletion() else { return }
+        playDesignDeletionHaptic()
+    }
+
+    /// Asks before an assembly is deleted; single items never show this.
+    @ViewBuilder
+    var designDeletionDialog: some View {
+        if let prompt = designState.deletionPrompt {
+            DeleteAssemblyDialog(
+                title: prompt,
+                onDelete: {
+                    guard designState.confirmAssemblyDeletion() else { return }
+                    playDesignDeletionHaptic()
+                },
+                onCancel: { designState.cancelAssemblyDeletion() }
+            )
+            .transition(.opacity)
+        }
+    }
+
+    private func playDesignDeletionHaptic() {
         if settings.hapticFeedbackEnabled {
             MeasurementHaptics.medium()
         }
