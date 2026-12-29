@@ -2,7 +2,7 @@
 //  DesignSelectionController.swift
 //  Meigan
 //
-//  MainActor controller for single-item selection state and tap routing in Design Mode.
+//  MainActor controller for the selected set of Design Items and tap routing in Design Mode.
 //
 
 import Foundation
@@ -17,17 +17,49 @@ nonisolated enum DesignTapAction: Equatable, Sendable {
     case none
 }
 
-/// Manages single-item selection invariants for placed Design Items.
+/// The selected Design Items plus the one that was touched. One ID means single-item behaviour.
+nonisolated struct DesignSelection: Equatable, Sendable {
+    let touchedItemID: UUID
+    /// Always contains `touchedItemID`.
+    let itemIDs: Set<UUID>
+
+    init(itemID: UUID) {
+        self.init(touchedItemID: itemID, itemIDs: [itemID])
+    }
+
+    init(touchedItemID: UUID, itemIDs: Set<UUID>) {
+        self.touchedItemID = touchedItemID
+        self.itemIDs = itemIDs.union([touchedItemID])
+    }
+
+    /// The selected item when exactly one is selected, otherwise `nil`.
+    var singleItemID: UUID? {
+        itemIDs.count == 1 ? touchedItemID : nil
+    }
+}
+
+/// Owns which placed Design Items are selected.
 @MainActor
 final class DesignSelectionController {
-    private(set) var selectedItemID: UUID?
+    private(set) var selection: DesignSelection?
+
+    /// Every selected item; empty when nothing is selected.
+    var selectedItemIDs: Set<UUID> {
+        selection?.itemIDs ?? []
+    }
+
+    /// The selected item when exactly one is selected. `nil` for several items, so an action
+    /// that only handles one item can never apply to just part of the selection.
+    var selectedItemID: UUID? {
+        selection?.singleItemID
+    }
 
     var isSelected: Bool {
-        selectedItemID != nil
+        selection != nil
     }
 
     func select(_ id: UUID) {
-        selectedItemID = id
+        selection = DesignSelection(itemID: id)
     }
 
     /// Resolves a tap on a placed item (`hitItemID != nil`) or empty space (`hitItemID == nil`).
@@ -41,7 +73,7 @@ final class DesignSelectionController {
     ) -> DesignTapAction {
         if let hitItemID {
             guard hitItemID != selectedItemID else { return .none }
-            selectedItemID = hitItemID
+            select(hitItemID)
             return .select(hitItemID)
         }
 
@@ -49,8 +81,8 @@ final class DesignSelectionController {
             return .dismissKeypad
         }
 
-        if selectedItemID != nil {
-            selectedItemID = nil
+        if isSelected {
+            selection = nil
             return .deselect
         }
 
@@ -59,15 +91,15 @@ final class DesignSelectionController {
 
     @discardableResult
     func clearSelection() -> Bool {
-        guard selectedItemID != nil else { return false }
-        selectedItemID = nil
+        guard isSelected else { return false }
+        selection = nil
         return true
     }
 
     @discardableResult
     func clearIfSelected(_ id: UUID) -> Bool {
-        guard selectedItemID == id else { return false }
-        selectedItemID = nil
+        guard selectedItemIDs.contains(id) else { return false }
+        selection = nil
         return true
     }
 }

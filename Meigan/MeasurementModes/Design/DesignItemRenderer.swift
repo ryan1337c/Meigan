@@ -78,7 +78,7 @@ final class DesignItemRenderer {
     private var lastPreviewUsingCoralFill = false
     var placedEntries: [PlacedEntry] = []
     var entityItemIDMap: [ObjectIdentifier: UUID] = [:]
-    var selectedItemID: UUID?
+    var selectedItemIDs: Set<UUID> = []
     var isSelectedBlockedTint = false
     /// Last camera used to billboard labels, so a freshly selected item can be oriented immediately.
     var lastLabelCameraWorld: SIMD3<Float>?
@@ -255,7 +255,7 @@ final class DesignItemRenderer {
 
         let labels = makeEdgeLabelEntities(for: item)
         Self.attachEdgeLabels(labels, to: visual, of: item)
-        Self.setLabelsEnabled(labels, item.id == selectedItemID)
+        Self.setLabelsEnabled(labels, showsOwnLabels(item.id))
         placedEntries.append(PlacedEntry(item: item, visual: visual, labelEntities: labels))
     }
 
@@ -275,12 +275,12 @@ final class DesignItemRenderer {
             let item = placedEntries[idx].item
             let rebuilt = makeEdgeLabelEntities(for: item)
             Self.attachEdgeLabels(rebuilt, to: placedEntries[idx].visual, of: item)
-            Self.setLabelsEnabled(rebuilt, item.id == selectedItemID)
+            Self.setLabelsEnabled(rebuilt, showsOwnLabels(item.id))
             placedEntries[idx].labelEntities = rebuilt
             applyAccessibilityComponent(
                 to: placedEntries[idx].visual.fill,
                 item: item,
-                isSelected: item.id == selectedItemID
+                isSelected: selectedItemIDs.contains(item.id)
             )
         }
     }
@@ -292,10 +292,9 @@ final class DesignItemRenderer {
         lastLabelCameraWorld = cameraWorld
         lastLabelCameraUp = cameraUp
         guard !placedEntries.isEmpty else { return }
-        let selectedID = selectedItemID
         for entry in placedEntries {
             applyOverlayEdgeClearance(to: entry.visual, cameraWorld: cameraWorld)
-            guard entry.item.id == selectedID else { continue }
+            guard showsOwnLabels(entry.item.id) else { continue }
             Self.updateLabelBillboards(entry, cameraWorld: cameraWorld, cameraUp: cameraUp)
         }
     }
@@ -329,7 +328,7 @@ final class DesignItemRenderer {
         }
         placedEntries.removeAll()
         entityItemIDMap.removeAll()
-        selectedItemID = nil
+        selectedItemIDs = []
         isSelectedBlockedTint = false
     }
 

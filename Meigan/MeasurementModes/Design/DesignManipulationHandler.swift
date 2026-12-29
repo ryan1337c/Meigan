@@ -393,7 +393,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
 
     private func triggerBlockedFeedback(for itemID: UUID) {
         blockedTintRevertWorkItem?.cancel()
-        coordinator?.designCoordinatorState.renderer?.setSelectedItem(id: itemID, isBlockedTint: true)
+        coordinator?.designCoordinatorState.renderer?.setSelectedItems([itemID], isBlockedTint: true)
 
         let now = CACurrentMediaTime()
         if (now - lastBlockedHapticTime) >= Self.blockedHapticCooldown {
@@ -412,7 +412,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
             guard let self,
                   let state = self.coordinator?.designCoordinatorState
             else { return }
-            state.renderer?.setSelectedItem(id: state.selectionController.selectedItemID, isBlockedTint: false)
+            state.renderer?.setSelectedItems(state.selectionController.selectedItemIDs, isBlockedTint: false)
         }
         blockedTintRevertWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.blockedTintDuration, execute: work)
@@ -422,7 +422,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
         blockedTintRevertWorkItem?.cancel()
         blockedTintRevertWorkItem = nil
         if let state = coordinator?.designCoordinatorState {
-            state.renderer?.setSelectedItem(id: state.selectionController.selectedItemID, isBlockedTint: false)
+            state.renderer?.setSelectedItems(state.selectionController.selectedItemIDs, isBlockedTint: false)
         }
     }
 }

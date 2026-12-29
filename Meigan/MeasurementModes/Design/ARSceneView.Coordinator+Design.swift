@@ -124,7 +124,7 @@ extension ARSceneView.Coordinator {
             state.manipulationHandler?.cancelActiveManipulation()
             state.renderer?.hidePreview()
             hideReticleVisuals()
-            state.renderer?.setSelectedItem(id: id, isBlockedTint: false)
+            state.renderer?.setSelectedItems([id], isBlockedTint: false)
             if hapticFeedbackEnabled {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
             }
@@ -138,7 +138,7 @@ extension ARSceneView.Coordinator {
         case .deselect:
             state.editDimensionsBlocked = false
             state.manipulationHandler?.cancelActiveManipulation()
-            state.renderer?.setSelectedItem(id: nil, isBlockedTint: false)
+            state.renderer?.setSelectedItems([], isBlockedTint: false)
             state.resetFitState()
             state.collapsePanelToken += 1
             UIAccessibility.post(notification: .announcement, argument: "Selection cleared")
