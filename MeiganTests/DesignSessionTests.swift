@@ -17,11 +17,11 @@ struct DesignSessionTests {
         #expect(!session.isAtLimit)
     }
 
-    @Test func placesItemsUpToMaxCountAndRejectsEleventh() throws {
-        let session = DesignSession(maxCount: 10)
+    @Test func placesItemsUpToTheLimitAndRejectsOneMore() throws {
+        let session = DesignSession()
         let dims = try sampleDimensions()
 
-        for i in 0..<10 {
+        for i in 0..<session.maxCount {
             let placed = session.place(
                 dimensions: dims,
                 basePosition: SIMD3<Float>(Float(i), 0, 0),
@@ -31,18 +31,18 @@ struct DesignSessionTests {
             #expect(placed != nil)
         }
 
-        #expect(session.count == 10)
+        #expect(session.count == session.maxCount)
         #expect(session.isAtLimit)
         #expect(!session.canPlace)
 
-        let eleventh = session.place(
+        let oneMore = session.place(
             dimensions: dims,
-            basePosition: SIMD3<Float>(10, 0, 0),
+            basePosition: SIMD3<Float>(Float(session.maxCount), 0, 0),
             yaw: 0,
             planeNormal: SIMD3<Float>(0, 1, 0)
         )
-        #expect(eleventh == nil)
-        #expect(session.count == 10)
+        #expect(oneMore == nil)
+        #expect(session.count == session.maxCount)
     }
 
     @Test func clearRemovesAllItemsAndReEnablesPlacement() throws {

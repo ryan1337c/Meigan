@@ -54,6 +54,7 @@ final class DesignItemRenderer {
     struct PlacedEntry {
         var item: DesignItem
         let visual: RenderedItem
+        /// Empty unless the item is the whole selection (see `updateOwnLabels`).
         var labelEntities: [Entity]
     }
 
@@ -151,10 +152,8 @@ final class DesignItemRenderer {
         placedContainer.addChild(visual.root)
         attachPlacedItemMetadata(to: visual, for: item)
 
-        let labels = makeEdgeLabelEntities(for: item)
-        Self.attachEdgeLabels(labels, to: visual, of: item)
-        Self.setLabelsEnabled(labels, showsOwnLabels(item.id))
-        placedEntries.append(PlacedEntry(item: item, visual: visual, labelEntities: labels))
+        placedEntries.append(PlacedEntry(item: item, visual: visual, labelEntities: []))
+        updateOwnLabels(at: placedEntries.count - 1)
     }
 
     /// Updates dimension-label text when the Design side-panel unit changes. No-op if unchanged.
@@ -165,17 +164,11 @@ final class DesignItemRenderer {
         rebuildAssemblyLabels()
     }
 
-    /// Rebuilds placed edge label meshes for the current `labelUnit`.
+    /// Rebuilds the shown edge labels, and every accessibility label, for the current `labelUnit`.
     func rebuildLabels() {
         for idx in placedEntries.indices {
-            for oldLabel in placedEntries[idx].labelEntities {
-                oldLabel.removeFromParent()
-            }
             let item = placedEntries[idx].item
-            let rebuilt = makeEdgeLabelEntities(for: item)
-            Self.attachEdgeLabels(rebuilt, to: placedEntries[idx].visual, of: item)
-            Self.setLabelsEnabled(rebuilt, showsOwnLabels(item.id))
-            placedEntries[idx].labelEntities = rebuilt
+            updateOwnLabels(at: idx)
             applyAccessibilityComponent(
                 to: placedEntries[idx].visual.fill,
                 item: item,
@@ -184,9 +177,9 @@ final class DesignItemRenderer {
         }
     }
 
-    /// Billboards the selected item's edge labels to face the camera. Unselected
-    /// labels stay disabled and are not updated. Positions use the live visual pose
-    /// so a drag, twist, or level change is picked up even if `entry.item` were briefly stale.
+    /// Billboards the selected item's edge labels to face the camera. Other items have none.
+    /// Positions use the live visual pose so a drag, twist, or level change is picked up even if
+    /// `entry.item` were briefly stale.
     func updatePlacedBillboards(cameraWorld: SIMD3<Float>, cameraUp: SIMD3<Float>) {
         lastLabelCameraWorld = cameraWorld
         lastLabelCameraUp = cameraUp
@@ -210,12 +203,6 @@ final class DesignItemRenderer {
             cameraWorld: cameraWorld,
             cameraUp: cameraUp
         )
-    }
-
-    static func setLabelsEnabled(_ labels: [Entity], _ enabled: Bool) {
-        for label in labels where label.isEnabled != enabled {
-            label.isEnabled = enabled
-        }
     }
 
     func clearAll() {

@@ -11,7 +11,9 @@ import simd
 /// Holds the active collection of placed Design Items for Design Mode.
 @MainActor
 final class DesignSession {
-    nonisolated static let defaultMaxCount = 10
+    /// Counts individual parts, so a five-part table uses five. Provisional until frame rate has been
+    /// checked on the oldest supported device.
+    nonisolated static let defaultMaxCount = 30
 
     let maxCount: Int
     private(set) var items: [DesignItem] = []

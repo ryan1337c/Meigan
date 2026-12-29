@@ -73,13 +73,7 @@ extension DesignItemRenderer {
                 edgeMultiplier: isSelected ? Style.selectedEdgeMultiplier : 1.0
             )
             updateHitCollisionShape(for: item.shape, on: visual)
-            for oldLabel in placedEntries[index].labelEntities {
-                oldLabel.removeFromParent()
-            }
-            let rebuilt = makeEdgeLabelEntities(for: item)
-            Self.attachEdgeLabels(rebuilt, to: visual, of: item)
-            Self.setLabelsEnabled(rebuilt, showsOwnLabels(item.id))
-            placedEntries[index].labelEntities = rebuilt
+            updateOwnLabels(at: index)
             applyAccessibilityComponent(to: visual.fill, item: item, isSelected: isSelected)
         }
     }
@@ -104,6 +98,23 @@ extension DesignItemRenderer {
         selectedItemIDs == [id]
     }
 
+    /// Rebuilds an item's edge labels if it shows any, or removes them. Text meshes are slow to
+    /// build, so hidden labels are never made: a pinch resizes every part on each step.
+    func updateOwnLabels(at index: Int) {
+        let entry = placedEntries[index]
+        entry.labelEntities.forEach { $0.removeFromParent() }
+        guard showsOwnLabels(entry.item.id) else {
+            placedEntries[index].labelEntities = []
+            return
+        }
+        let labels = makeEdgeLabelEntities(for: entry.item)
+        Self.attachEdgeLabels(labels, to: entry.visual, of: entry.item)
+        placedEntries[index].labelEntities = labels
+        if let camera = lastLabelCameraWorld, let cameraUp = lastLabelCameraUp {
+            Self.updateLabelBillboards(placedEntries[index], cameraWorld: camera, cameraUp: cameraUp)
+        }
+    }
+
     /// Applies selection highlight (thicker bright white-cyan edges) or temporary coral-red
     /// contact tint to every selected item, restoring normal sky-blue on all other items.
     func setSelectedItems(_ ids: Set<UUID>, isBlockedTint: Bool = false) {
@@ -116,7 +127,7 @@ extension DesignItemRenderer {
         selectedItemIDs = ids
         isSelectedBlockedTint = !ids.isEmpty && isBlockedTint
 
-        for entry in placedEntries {
+        for (index, entry) in placedEntries.enumerated() {
             let itemID = entry.item.id
             guard ids.contains(itemID) || previousIDs.contains(itemID) else { continue }
             let isSelected = ids.contains(itemID)
@@ -141,11 +152,7 @@ extension DesignItemRenderer {
             guard !isTintOnlyChange else { continue }
             applyShape(entry.item.shape, to: entry.visual, edgeMaterial: edgeMat, edgeMultiplier: edgeMult)
             updateAccessibilitySelection(on: entry.visual.fill, isSelected: isSelected)
-            let showsLabels = showsOwnLabels(itemID)
-            Self.setLabelsEnabled(entry.labelEntities, showsLabels)
-            if showsLabels, let camera = lastLabelCameraWorld, let cameraUp = lastLabelCameraUp {
-                Self.updateLabelBillboards(entry, cameraWorld: camera, cameraUp: cameraUp)
-            }
+            updateOwnLabels(at: index)
         }
     }
 
