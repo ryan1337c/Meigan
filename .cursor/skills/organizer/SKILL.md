@@ -1,6 +1,6 @@
 ---
 name: organizer
-description: Clean code structure and enforce 300 to 500 line limits per file
+description: Clean code structure and enforce a 500 line maximum per file
 disable-model-invocation: true
 ---
 
@@ -78,5 +78,5 @@ Adapt detection to the language (e.g. import syntax in Python vs JS/TS vs Go).
 - Short vibe report (scope, language, list of changes, one-line summary).
 
 ## Structure Guidelines
-- Target file size: **300 to 500 lines of code**.
+- Keep each file at **500 lines of code or fewer**.
 - If any file exceeds 500 lines, automatically extract helper functions, custom hooks, or sub-components into separate adjacent files to keep file length within range.
