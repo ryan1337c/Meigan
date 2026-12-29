@@ -2,20 +2,24 @@
 //  ARSceneView.Coordinator+DesignCopy.swift
 //  Meigan
 //
-//  Takes a copy of the selected Design Item and hands it to the panel, which previews it.
+//  Takes a copy of the selected Design Item or Design Assembly and hands it to the panel,
+//  which previews it.
 //
 
 import Foundation
 import UIKit
 
 extension ARSceneView.Coordinator {
-    func copySelectedDesignItem() {
+    func copyDesignSelection() {
         let state = designCoordinatorState
-        // First, so a rotation that doesn't fit is undone before the pose is read.
+        // First, so a rotation that doesn't fit is undone before the poses are read.
         state.manipulationHandler?.cancelActiveManipulation()
-        guard let item = state.selectionController.selectedItemID.flatMap(state.session.item(withID:)) else { return }
+        guard let selection = state.selectionController.selection else { return }
+        let items = state.session.items.filter { selection.itemIDs.contains($0.id) }
+        guard let template = DesignPlacementTemplate(copying: items, touchedItemID: selection.touchedItemID) else { return }
 
-        state.copiedItem = DesignCopiedItem(id: UUID(), template: DesignPlacementTemplate(copying: item))
+        let copied = DesignCopiedSelection(id: UUID(), template: template, assembly: state.selectedAssemblySummary())
+        state.copiedSelection = copied
         state.selectionController.clearSelection()
         state.editDimensionsBlocked = false
         state.renderer?.setSelectedItems([], isBlockedTint: false)
@@ -23,8 +27,17 @@ extension ARSceneView.Coordinator {
         state.previewSuppression = nil
         state.resetFitState()
 
-        let label = DesignItemRenderer.accessibilityLabel(for: item.shape, unit: state.renderer?.labelUnit ?? .centimeters)
-        UIAccessibility.post(notification: .announcement, argument: "Copied \(label)")
+        UIAccessibility.post(notification: .announcement, argument: announcement(for: copied))
         publishDesignSceneStatus(hasValidSurface: hasHorizontalDesignSurface, isValidPlacement: true)
+    }
+
+    private func announcement(for copied: DesignCopiedSelection) -> String {
+        let state = designCoordinatorState
+        let unit = state.renderer?.labelUnit ?? .centimeters
+        let parts = copied.template.parts
+        let name = copied.assembly?.spokenDescription(unit: unit)
+            ?? DesignItemRenderer.accessibilityLabel(for: parts[0].shape, unit: unit)
+        let shortage = DesignSlotShortage(needed: parts.count, left: state.session.slotsLeft)
+        return ["Copied \(name)", shortage?.message].compactMap { $0 }.joined(separator: ". ")
     }
 }

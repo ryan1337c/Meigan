@@ -169,7 +169,9 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
             }
         }
 
-        for item in candidates.compactMap({ state.session.place($0) }) {
+        guard state.session.place(candidates) else { return }
+
+        for item in candidates {
             state.renderer?.addPlacedItem(item)
         }
         state.resetFitState()

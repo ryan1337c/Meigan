@@ -102,7 +102,10 @@ struct DesignDimensionsPanel: View {
     private var sidebarContent: some View {
         VStack(alignment: .leading, spacing: 10) {
             panelHeader
-            if state.selectedAssembly != nil {
+            if state.shownAssembly != nil {
+                if state.previewedAssembly != nil {
+                    shapePicker
+                }
                 unitPicker
                 DesignAssemblyReadout(state: state)
             } else {
@@ -120,11 +123,7 @@ struct DesignDimensionsPanel: View {
         if state.isEditingSelectedItem {
             DesignPanelTabBar(state: $state)
         } else {
-            DesignShapePickerSection(
-                selectedKind: state.previewedShapeKind,
-                isCopying: state.isCopying,
-                onSelect: { state.selectShapeKind($0) }
-            )
+            shapePicker
         }
 
         if state.isEditDimensionsBlocked {
@@ -149,6 +148,14 @@ struct DesignDimensionsPanel: View {
                 )
             }
         }
+    }
+
+    private var shapePicker: some View {
+        DesignShapePickerSection(
+            selectedKind: state.previewedShapeKind,
+            isCopying: state.isCopying,
+            onSelect: { state.selectShapeKind($0) }
+        )
     }
 
     /// Title and minimize chevron live inside the glass container; the chevron hugs the

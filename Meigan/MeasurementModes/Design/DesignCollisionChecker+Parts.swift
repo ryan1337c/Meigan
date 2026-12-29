@@ -10,6 +10,7 @@ import ARKit
 import simd
 
 extension DesignCollisionChecker {
+    /// One blocked part blocks everything. Only a single item reports the walls that split it.
     func checkFit(
         volumes: [DesignPlacementVolume],
         in frame: ARFrame,
@@ -40,7 +41,7 @@ extension DesignCollisionChecker {
                 meshFrame: meshFrame,
                 cameraPosition: cameraPosition
             )
-            guard result.isValid else { return result }
+            guard result.isValid else { return volumes.count == 1 ? result : .blockedWhole }
         }
         return .valid
     }

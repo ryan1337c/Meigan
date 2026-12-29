@@ -30,7 +30,7 @@ final class DesignCoordinatorState {
     var isPanelExpanded = true
     var lastProcessedDeleteToken = 0
     var lastProcessedCopyToken = 0
-    var copiedItem: DesignCopiedItem?
+    var copiedSelection: DesignCopiedSelection?
     var dismissKeypadToken = 0
     var collapsePanelToken = 0
     var editDimensionsBlocked = false
@@ -114,7 +114,7 @@ extension ARSceneView.Coordinator {
 
         if input.copySelectedToken != state.lastProcessedCopyToken {
             state.lastProcessedCopyToken = input.copySelectedToken
-            copySelectedDesignItem()
+            copyDesignSelection()
             return
         }
 
@@ -323,7 +323,7 @@ extension ARSceneView.Coordinator {
         state.selectionController.clearSelection()
         state.editDimensionsBlocked = false
         state.session.clear()
-        state.copiedItem = nil
+        state.copiedSelection = nil
         state.renderer?.clearAll()
         state.previewSuppression = nil
         state.resetFitState()
@@ -349,7 +349,7 @@ extension ARSceneView.Coordinator {
             selectedAssembly: state.selectedAssemblySummary(),
             editDimensionsBlocked: state.editDimensionsBlocked,
             handledResize: state.handledResize,
-            copiedItem: state.copiedItem,
+            copiedSelection: state.copiedSelection,
             sceneResizeSerial: state.sceneResizeSerial,
             rotationBlocked: state.rotationController?.isShowingBlocked ?? false,
             dismissKeypadToken: state.dismissKeypadToken,

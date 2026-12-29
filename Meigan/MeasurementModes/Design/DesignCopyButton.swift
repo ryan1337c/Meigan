@@ -2,7 +2,7 @@
 //  DesignCopyButton.swift
 //  Meigan
 //
-//  Copies the selected Design Item so the preview becomes the copy. Takes no space unless
+//  Copies the selected Design Item or Design Assembly so the preview becomes the copy. Takes no space unless
 //  there is something to copy. Shared by every panel layout.
 //
 
@@ -31,7 +31,7 @@ struct DesignCopyButton: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Copy item")
+            .accessibilityLabel(state.selectedAssembly == nil ? "Copy item" : "Copy assembly")
             .accessibilityHint("Previews a copy to place with the plus button")
         }
     }

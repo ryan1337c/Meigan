@@ -23,19 +23,44 @@ nonisolated struct DesignPlacementTemplate: Equatable, Sendable {
     /// Never empty.
     let parts: [DesignPlacementPart]
 
+    private init(parts: [DesignPlacementPart]) {
+        self.parts = parts
+    }
+
     /// One item with its lowest point level with the base point.
     init(shape: DesignShape, tilt: simd_quatf = uprightTilt) {
         let center = shape.localBounds.center
         let centerHeight = shape.verticalHalfExtent(rotatedBy: DesignOrientation.sanitized(tilt))
-        parts = [DesignPlacementPart(
+        self.init(parts: [DesignPlacementPart(
             shape: shape,
             tilt: tilt,
             centerOffset: SIMD3<Float>(center.x, centerHeight, center.z)
-        )]
+        )])
     }
 
     init(copying item: DesignItem) {
         self.init(shape: item.shape, tilt: DesignOrientation.upright(yaw: -item.yaw) * item.orientation)
+    }
+
+    /// A Design Assembly turning about the middle of its base, level with its lowest part. Its
+    /// heading is the touched item's. `nil` if `touchedItemID` isn't one of `items`.
+    init?(copying items: [DesignItem], touchedItemID: UUID) {
+        if items.count == 1, let item = items.first, item.id == touchedItemID {
+            self.init(copying: item)
+            return
+        }
+        guard let bounds = DesignAssemblyBounds(items: items, touchedItemID: touchedItemID),
+              let lowestY = items.map(\.lowestY).min()
+        else { return nil }
+        let basePoint = SIMD3<Float>(bounds.baseCenter.x, lowestY, bounds.baseCenter.z)
+        let turnBack = DesignOrientation.upright(yaw: -bounds.yaw)
+        self.init(parts: items.map { item in
+            DesignPlacementPart(
+                shape: item.shape,
+                tilt: turnBack * item.orientation,
+                centerOffset: simd_act(turnBack, item.centerPosition - basePoint)
+            )
+        })
     }
 
     /// New items with the base point on `surfacePoint`, all turned about it to `heading`

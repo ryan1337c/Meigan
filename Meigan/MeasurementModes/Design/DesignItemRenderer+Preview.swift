@@ -15,6 +15,8 @@ final class DesignPreviewPart {
     let visual: DesignItemRenderer.RenderedItem
     let splitRenderer: DesignPreviewSplitRenderer
     var shape: DesignShape?
+    /// Combined length of the shape's edges, for spacing dashes evenly across all parts.
+    var edgeLength: Float = 0
     var usesCoralFill = false
 
     init(visual: DesignItemRenderer.RenderedItem, splitRenderer: DesignPreviewSplitRenderer) {
@@ -25,6 +27,7 @@ final class DesignPreviewPart {
     }
 
     func hide() {
+        guard visual.root.isEnabled || splitRenderer.root.isEnabled else { return }
         visual.root.isEnabled = false
         splitRenderer.hide()
     }
@@ -41,7 +44,14 @@ extension DesignItemRenderer {
             previewParts.append(makePreviewPart())
         }
         for (part, volume) in zip(previewParts, volumes) {
-            update(part, volume: volume, fitResult: fitResult, cameraWorld: cameraWorld, cameraUp: cameraUp)
+            show(volume, on: part, cameraWorld: cameraWorld)
+        }
+        let edgeLength = previewParts.prefix(volumes.count).reduce(0) { $0 + $1.edgeLength }
+        for (part, volume) in zip(previewParts, volumes) {
+            showFit(fitResult, volume: volume, on: part, totalEdgeLength: edgeLength)
+        }
+        if !fitResult.isValid {
+            showProhibitionIcon(volumes: volumes, cameraWorld: cameraWorld, cameraUp: cameraUp)
         }
         for unused in previewParts.dropFirst(volumes.count) {
             unused.hide()
@@ -77,23 +87,29 @@ extension DesignItemRenderer {
 
     // MARK: - Private
 
-    private func update(
-        _ part: DesignPreviewPart,
-        volume: DesignPlacementVolume,
-        fitResult: DesignFitResult,
-        cameraWorld: SIMD3<Float>,
-        cameraUp: SIMD3<Float>
-    ) {
+    private func show(_ volume: DesignPlacementVolume, on part: DesignPreviewPart, cameraWorld: SIMD3<Float>) {
         let visual = part.visual
         if part.shape != volume.shape {
             applyShape(volume.shape, to: visual, edgeMaterial: normalEdgeMaterial)
             part.shape = volume.shape
+            part.edgeLength = volume.shape.localEdgeSegments.reduce(0) { $0 + simd_distance($1.start, $1.end) }
         }
 
         visual.root.position = volume.renderOrigin
         visual.root.orientation = volume.orientation
         visual.root.isEnabled = !isPreviewHidden
         applyOverlayEdgeClearance(to: visual, cameraWorld: cameraWorld)
+    }
+
+    /// Everything but the prohibition icon, which is shared by all parts.
+    private func showFit(
+        _ fitResult: DesignFitResult,
+        volume: DesignPlacementVolume,
+        on part: DesignPreviewPart,
+        totalEdgeLength: Float
+    ) {
+        let visual = part.visual
+        visual.prohibitionIcon.isEnabled = false
 
         switch fitResult {
         case .valid:
@@ -101,33 +117,25 @@ extension DesignItemRenderer {
             visual.fill.isEnabled = true
             setEdgesEnabled(true, on: visual)
             part.splitRenderer.hide()
-            visual.prohibitionIcon.isEnabled = false
 
         case .blockedWhole:
-            showWholeBlocked(part, volume: volume, cameraWorld: cameraWorld, cameraUp: cameraUp)
+            showWholeBlocked(part, shape: volume.shape, totalEdgeLength: totalEdgeLength)
 
         case .blockedByWalls(let walls):
             if part.splitRenderer.showWallSplit(volume: volume, walls: walls) {
                 visual.fill.isEnabled = false
                 setEdgesEnabled(false, on: visual)
-                showProhibitionIcon(on: visual, volume: volume, cameraWorld: cameraWorld, cameraUp: cameraUp)
             } else {
-                showWholeBlocked(part, volume: volume, cameraWorld: cameraWorld, cameraUp: cameraUp)
+                showWholeBlocked(part, shape: volume.shape, totalEdgeLength: totalEdgeLength)
             }
         }
     }
 
-    private func showWholeBlocked(
-        _ part: DesignPreviewPart,
-        volume: DesignPlacementVolume,
-        cameraWorld: SIMD3<Float>,
-        cameraUp: SIMD3<Float>
-    ) {
+    private func showWholeBlocked(_ part: DesignPreviewPart, shape: DesignShape, totalEdgeLength: Float) {
         setFillMaterial(coral: true, on: part)
         part.visual.fill.isEnabled = true
         setEdgesEnabled(false, on: part.visual)
-        part.splitRenderer.showWholeBlockedEdges(shape: volume.shape)
-        showProhibitionIcon(on: part.visual, volume: volume, cameraWorld: cameraWorld, cameraUp: cameraUp)
+        part.splitRenderer.showWholeBlockedEdges(shape: shape, totalEdgeLength: totalEdgeLength)
     }
 
     private func setFillMaterial(coral: Bool, on part: DesignPreviewPart) {
@@ -142,15 +150,19 @@ extension DesignItemRenderer {
         }
     }
 
+    /// One icon for the whole preview, on its largest part.
     private func showProhibitionIcon(
-        on visual: RenderedItem,
-        volume: DesignPlacementVolume,
+        volumes: [DesignPlacementVolume],
         cameraWorld: SIMD3<Float>,
         cameraUp: SIMD3<Float>
     ) {
-        visual.prohibitionIcon.isEnabled = true
+        func size(_ volume: DesignPlacementVolume) -> Float {
+            volume.halfWidth * volume.halfHeight * volume.halfDepth
+        }
+        guard let (part, volume) = zip(previewParts, volumes).max(by: { size($0.1) < size($1.1) }) else { return }
+        part.visual.prohibitionIcon.isEnabled = true
         Self.billboardProhibitionIcon(
-            visual.prohibitionIcon,
+            part.visual.prohibitionIcon,
             atWorldPosition: volume.center,
             parentOrientation: volume.orientation,
             cameraWorld: cameraWorld,

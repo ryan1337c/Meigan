@@ -6,7 +6,6 @@
 //  as it does in the app, and + places the previewed copy (no AR frame, so no scene checks).
 //
 
-import CoreGraphics
 import Foundation
 import RealityKit
 import Testing
@@ -16,7 +15,6 @@ import simd
 @MainActor
 struct DesignCopyTests {
     private let posix = Locale(identifier: "en_US_POSIX")
-    private let up = SIMD3<Float>(0, 1, 0)
 
     /// Sizes that no unit can show exactly, so rounding through the panel text would be noticed.
     private func unroundedBox() throws -> DesignShape {
@@ -57,7 +55,7 @@ struct DesignCopyTests {
 
     // MARK: - Starting a copy
 
-    @Test func copyIsOfferedOnlyWhileOneItemIsSelected() async throws {
+    @Test func copyIsOfferedOnlyWhileSomethingIsSelected() async throws {
         let (harness, _) = try await harness(selecting: try unroundedBox())
         #expect(harness.state.canCopySelection)
 
@@ -69,7 +67,7 @@ struct DesignCopyTests {
         let table = DesignAssemblySummary(partCount: 5, widthMeters: 1.2, depthMeters: 0.6, heightMeters: 0.74)
         assembly.sceneStatus = DesignSceneStatus(placedItemCount: 5, selectedAssembly: table)
         assembly.syncFromSceneStatus(assembly.sceneStatus, locale: posix)
-        #expect(!assembly.canCopySelection)
+        #expect(assembly.canCopySelection)
     }
 
     @Test(arguments: DesignInputUnit.allCases)
@@ -100,27 +98,6 @@ struct DesignCopyTests {
 
     // MARK: - Aiming and placing
 
-    /// Aims the preview at `target` from `camera`, as one frame of the AR update loop does.
-    private func aim(_ harness: DesignPanelHarness, at target: SIMD3<Float>, from camera: SIMD3<Float>) {
-        let design = harness.coordinator.designCoordinatorState
-        if design.renderer == nil {
-            design.renderer = DesignItemRenderer(in: ARView(frame: .zero))
-        }
-        harness.coordinator.latestReticleSurfaceNormal = up
-        DesignMeasurementMode(host: harness.coordinator)
-            .updateAfterReticle(reticleWorld: target, camWorld: camera, camUp: up)
-    }
-
-    /// Taps + with the reticle at `target`; returns the item it added.
-    @discardableResult
-    private func tapPlus(_ harness: DesignPanelHarness, at target: SIMD3<Float>) -> DesignItem? {
-        let session = harness.coordinator.designCoordinatorState.session
-        let countBefore = session.count
-        harness.coordinator.latestReticleSurfaceNormal = up
-        DesignMeasurementMode(host: harness.coordinator).placeMark(at: target)
-        return session.count > countBefore ? session.items.last : nil
-    }
-
     @Test func tiltedCopyRestsOnItsLowestPointAndFacesTheCamera() async throws {
         let shape = try unroundedBox()
         let (harness, original) = try await harness(selecting: shape, orientation: tilt(pitch: 20, yaw: 50, roll: 30))
@@ -128,12 +105,12 @@ struct DesignCopyTests {
 
         // The camera is on the target's +X side, which is a heading of 90 degrees.
         let target = SIMD3<Float>(2, 0.4, -3)
-        aim(harness, at: target, from: target + SIMD3<Float>(1.5, 1, 0))
+        harness.aim(at: target, from: target + SIMD3<Float>(1.5, 1, 0))
         let preview = try #require(harness.coordinator.designCoordinatorState.renderer).previewParts[0].visual.root
         #expect(preview.isEnabled)
         #expect(angle(preview.orientation, tilt(pitch: 20, yaw: 90, roll: 30)) < 1e-2)
 
-        let copy = try #require(tapPlus(harness, at: target))
+        let copy = try #require(harness.tapPlus(at: target))
         #expect(copy.shape == shape)
         #expect(copy.id != original.id)
         #expect(angle(copy.orientation, tilt(pitch: 20, yaw: 90, roll: 30)) < 1e-2)
@@ -149,14 +126,14 @@ struct DesignCopyTests {
         let session = harness.coordinator.designCoordinatorState.session
 
         for index in 1..<session.maxCount {
-            let copy = try #require(tapPlus(harness, at: SIMD3<Float>(Float(index) * 2, 0, 0)))
+            let copy = try #require(harness.tapPlus(at: SIMD3<Float>(Float(index) * 2, 0, 0)))
             await harness.settle()
             #expect(copy.shape == original.shape)
             #expect(angle(copy.orientation, original.orientation) < 1e-2)
             #expect(harness.state.isCopying)
         }
         #expect(session.isAtLimit)
-        #expect(tapPlus(harness, at: SIMD3<Float>(50, 0, 0)) == nil)
+        #expect(harness.tapPlus(at: SIMD3<Float>(50, 0, 0)) == nil)
         #expect(session.items.first == original)
     }
 
@@ -164,7 +141,7 @@ struct DesignCopyTests {
         let (harness, _) = try await harness(selecting: try unroundedBox())
         await copySelection(harness)
         harness.coordinator.designCoordinatorState.fitHysteresis.record(.blockedWhole, at: 0)
-        #expect(tapPlus(harness, at: SIMD3<Float>(3, 0, 0)) == nil)
+        #expect(harness.tapPlus(at: SIMD3<Float>(3, 0, 0)) == nil)
     }
 
     @Test func previewStaysHiddenUntilTheReticleLeavesATiltedCopy() async throws {
@@ -178,12 +155,12 @@ struct DesignCopyTests {
 
         let target = SIMD3<Float>(3, 0, 0)
         let camera = target + SIMD3<Float>(0, 1, 2) // heading 0: the post lies along X
-        aim(harness, at: target, from: camera)
-        try #require(tapPlus(harness, at: target) != nil)
+        harness.aim(at: target, from: camera)
+        try #require(harness.tapPlus(at: target) != nil)
 
-        aim(harness, at: target + SIMD3<Float>(0.4, 0, 0), from: camera)
+        harness.aim(at: target + SIMD3<Float>(0.4, 0, 0), from: camera)
         #expect(design.previewSuppression != nil)
-        aim(harness, at: target + SIMD3<Float>(0.6, 0, 0), from: camera)
+        harness.aim(at: target + SIMD3<Float>(0.6, 0, 0), from: camera)
         #expect(design.previewSuppression == nil)
     }
 
@@ -195,7 +172,7 @@ struct DesignCopyTests {
 
         harness.state.draft.setValue(120, for: .height, locale: posix)
         await harness.settle()
-        let copy = try #require(tapPlus(harness, at: SIMD3<Float>(3, 0, 0)))
+        let copy = try #require(harness.tapPlus(at: SIMD3<Float>(3, 0, 0)))
 
         #expect(copy.shape.parameterValue(for: .height) == 1.2)
         #expect(copy.shape.parameterValue(for: .width) == 0.1234567)
@@ -217,7 +194,7 @@ struct DesignCopyTests {
         harness.coordinator.handleDesignSceneTap(hitItemID: nil)
         await harness.settle()
 
-        let copy = try #require(tapPlus(harness, at: SIMD3<Float>(3, 0, 0)))
+        let copy = try #require(harness.tapPlus(at: SIMD3<Float>(3, 0, 0)))
         #expect(copy.shape == shape)
         #expect(angle(copy.orientation, original.orientation) < 1e-2)
     }
@@ -233,7 +210,7 @@ struct DesignCopyTests {
         await harness.settle()
         await copySelection(harness)
 
-        let copy = try #require(tapPlus(harness, at: SIMD3<Float>(3, 0, 0)))
+        let copy = try #require(harness.tapPlus(at: SIMD3<Float>(3, 0, 0)))
         #expect(copy.shape == cylinder)
         #expect(copy.isUpright)
 
@@ -264,7 +241,7 @@ struct DesignCopyTests {
         await harness.settle()
         #expect(!harness.state.isCopying)
         #expect(harness.state.selectedShapeKind == kind)
-        let placed = try #require(tapPlus(harness, at: SIMD3<Float>(3, 0, 0)))
+        let placed = try #require(harness.tapPlus(at: SIMD3<Float>(3, 0, 0)))
         #expect(placed.shape.kind == kind)
         #expect(placed.isUpright)
 
