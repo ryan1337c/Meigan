@@ -93,14 +93,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
         }
 
         if gestureRecognizer === panRecognizer {
-            guard !isRotating,
-                  let selectedID = state.selectionController.selectedItemID
-            else { return false }
-            return DesignManipulationRaycaster.placedItemID(
-                at: gestureRecognizer.location(in: arView),
-                in: arView,
-                renderer: renderer
-            ) == selectedID
+            return !isRotating && grabbedPartHit(in: arView, state: state) != nil
         }
 
         return false
@@ -157,32 +150,26 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
         switch recognizer.state {
         case .began:
             guard !isRotating,
-                  let selectedID = state.selectionController.selectedItemID,
-                  let item = state.session.item(withID: selectedID)
+                  let body = state.selectedDragBody()
             else { return }
             isDragging = true
-            let others = state.session.items.filter { $0.id != item.id }
+            let others = state.unselectedItems
             let frame = arView.session.currentFrame
             let supports = worldSupports(
-                for: item,
                 others: others,
-                footprint: item.shape.footprint(at: item.pose),
+                footprint: body.supportFootprint,
+                probeY: body.lowestY,
                 in: arView,
                 frame: frame
             )
             let inferred = DesignSupportResolver.inferredSupportID(
-                movingFootprint: item.shape.footprint(at: item.pose),
-                baseY: item.lowestY,
+                movingFootprint: body.supportFootprint,
+                baseY: body.lowestY,
                 supports: supports
             )
-            let planeY = DesignDragEngine.supportHeight(for: item, supportID: inferred, supports: supports)
+            let planeY = DesignDragEngine.supportHeight(for: body, supportID: inferred, supports: supports)
             let location = recognizer.location(in: arView)
-            let itemHit = DesignManipulationRaycaster.placedItemHit(
-                at: location,
-                in: arView,
-                renderer: state.renderer
-            )
-            let grabPoint = itemHit?.id == item.id ? itemHit?.position : nil
+            let grabPoint = grabbedPartHit(in: arView, state: state)?.position
             let hit = grabPoint == nil
                 ? DesignManipulationRaycaster.intersection(
                     at: location,
@@ -199,7 +186,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
             DesignWallDiagnostics.logDragStart(anchors: frame?.anchors ?? [], cameraPosition: camPos)
             #endif
             let started = dragEngine.begin(
-                item: item,
+                body: body,
                 grabPoint: grabPoint,
                 planeHit: hit,
                 worldSupports: supports,
@@ -215,14 +202,14 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
                     ).isValid
                 }
             )
-            if started.basePosition != item.basePosition || started.planeNormal != item.planeNormal {
+            if started != body {
                 let result = DesignManipulationSolver.acceptedCommit(
                     proposed: DesignDragStepResult(
                         basePosition: started.basePosition,
                         planeNormal: started.planeNormal,
                         wasBlocked: true
                     ),
-                    current: item,
+                    current: body,
                     walls: walls,
                     otherItems: others,
                     isFullyValid: { volume in
@@ -235,14 +222,10 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
                         ).isValid
                     }
                 )
-                commit(result, for: item, state: state)
+                commit(result, for: body, state: state)
                 #if DEBUG
                 DesignWallDiagnostics.logPenetrationIfNeeded(
-                    volume: DesignPlacementVolume(
-                        basePosition: result.basePosition,
-                        orientation: item.orientation,
-                        shape: item.shape
-                    ),
+                    volume: Self.deepestInWall(body, movedTo: result, walls: walls),
                     walls: walls
                 )
                 #endif
@@ -250,11 +233,10 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
 
         case .changed:
             guard isDragging, !isRotating,
-                  let selectedID = state.selectionController.selectedItemID,
-                  let item = state.session.item(withID: selectedID),
+                  let body = state.selectedDragBody(),
                   let frame = arView.session.currentFrame
             else { return }
-            continueDrag(item: item, at: recognizer.location(in: arView), in: arView, frame: frame, state: state)
+            continueDrag(body: body, at: recognizer.location(in: arView), in: arView, frame: frame, state: state)
 
         case .ended, .cancelled, .failed:
             isDragging = false
@@ -269,13 +251,13 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
     }
 
     private func continueDrag(
-        item: DesignItem,
+        body: DesignDragBody,
         at point: CGPoint,
         in arView: ARView,
         frame: ARFrame,
         state: DesignCoordinatorState
     ) {
-        let dragPlaneY = dragEngine.activeGrabPlaneY(fallback: item.lowestY)
+        let dragPlaneY = dragEngine.activeGrabPlaneY(fallback: body.lowestY)
         guard let coordinator,
               let planeHit = DesignManipulationRaycaster.intersection(
                 at: point,
@@ -284,7 +266,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
               ) ?? DesignManipulationRaycaster.intersection(
                 at: point,
                 in: arView,
-                planeY: item.lowestY
+                planeY: body.lowestY
               )
         else { return }
 
@@ -293,12 +275,11 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
             planeHit.z + dragEngine.grabOffsetXZ.y
         )
         let target = dragTarget(through: point, in: arView, fallbackXZ: targetXZ)
-        let others = state.session.items.filter { $0.id != item.id }
-        let movingFootprint = item.shape.footprint(at: item.pose).movedToCenter(targetXZ)
+        let others = state.unselectedItems
         let supports = worldSupports(
-            for: item,
             others: others,
-            footprint: movingFootprint,
+            footprint: body.supportFootprint(at: targetXZ),
+            probeY: body.lowestY,
             in: arView,
             frame: frame
         )
@@ -319,7 +300,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
         }
         let supportBefore = dragEngine.supportID
         let result = dragEngine.step(
-            item: item,
+            body: body,
             target: target,
             worldSupports: supports,
             walls: walls,
@@ -338,26 +319,57 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
         if dragEngine.supportID != supportBefore { memo.invalidate() }
         let guarded = DesignManipulationSolver.acceptedCommit(
             proposed: result,
-            current: item,
+            current: body,
             walls: walls,
             otherItems: others,
             isFullyValid: { isFullyValid($0, others) }
         )
-        commit(guarded, for: item, state: state)
+        commit(guarded, for: body, state: state)
         #if DEBUG
-        let proposed = DesignPlacementVolume(
-            basePosition: result.basePosition,
-            orientation: item.orientation,
-            shape: item.shape
-        )
-        let committed = DesignPlacementVolume(
-            basePosition: guarded.basePosition,
-            orientation: item.orientation,
-            shape: item.shape
-        )
+        let proposed = Self.deepestInWall(body, movedTo: result, walls: walls)
+        let committed = Self.deepestInWall(body, movedTo: guarded, walls: walls)
         DesignWallDiagnostics.logDragStep(candidate: proposed, walls: walls, wasBlocked: result.wasBlocked || guarded.wasBlocked)
         DesignWallDiagnostics.logPenetrationIfNeeded(volume: committed, walls: walls)
         #endif
+    }
+
+    #if DEBUG
+    /// The part worth logging: the one deepest inside a wall, or the lead when all are clear.
+    private static func deepestInWall(
+        _ body: DesignDragBody,
+        movedTo result: DesignDragStepResult,
+        walls: [DesignWallPlane]
+    ) -> DesignPlacementVolume {
+        let moved = body.moved(to: result.basePosition, planeNormal: result.planeNormal)
+        var deepest = (volume: DesignPlacementVolume(item: moved.lead), depth: Float(0))
+        for volume in moved.volumes {
+            let depth = DesignWallCollision.penetrationDepth(volume: volume, walls: walls, placedItems: [])
+            if depth > deepest.depth { deepest = (volume, depth) }
+        }
+        return deepest.volume
+    }
+    #endif
+
+    /// The selected part under the panning finger. While the finger is still down from a hold,
+    /// where it was held also counts: it may have slid off a thin leg before the pan begins.
+    private func grabbedPartHit(
+        in arView: ARView,
+        state: DesignCoordinatorState
+    ) -> (id: UUID, position: SIMD3<Float>)? {
+        guard let panRecognizer else { return nil }
+        let location = panRecognizer.location(in: arView)
+        var points = [location]
+        if holdRecognizer?.state == .began || holdRecognizer?.state == .changed {
+            let slid = panRecognizer.translation(in: arView)
+            points.append(CGPoint(x: location.x - slid.x, y: location.y - slid.y))
+        }
+        for point in points {
+            if let hit = DesignManipulationRaycaster.placedItemHit(at: point, in: arView, renderer: state.renderer),
+               state.selectionController.selectedItemIDs.contains(hit.id) {
+                return hit
+            }
+        }
+        return nil
     }
 
     /// Finger ray + grab offset, so each support height gets its own under-the-finger target.
@@ -378,9 +390,9 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
     }
 
     private func worldSupports(
-        for item: DesignItem,
         others: [DesignItem],
-        footprint: DesignXZPolygon,
+        footprint: DesignContactFootprint,
+        probeY: Float,
         in arView: ARView,
         frame: ARFrame?
     ) -> [DesignSupportSurface] {
@@ -390,7 +402,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
         let mesh = DesignManipulationRaycaster.meshSupports(
             in: arView,
             under: footprint,
-            probeY: item.lowestY,
+            probeY: probeY,
             ignoring: planeCandidates
         )
         let items = others.flatMap(DesignSupportSurface.itemSupports)
@@ -401,30 +413,22 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
 
     private func commit(
         _ result: DesignDragStepResult,
-        for item: DesignItem,
+        for body: DesignDragBody,
         state: DesignCoordinatorState
     ) {
-        if result.basePosition != item.basePosition || result.planeNormal != item.planeNormal {
-            if let updated = state.session.update(
-                id: item.id,
-                shape: item.shape,
-                basePosition: result.basePosition,
-                orientation: item.orientation,
-                planeNormal: result.planeNormal
-            ) {
-                state.renderer?.updatePlacedItem(updated)
-            }
+        if result.basePosition != body.basePosition || result.planeNormal != body.planeNormal {
+            state.applyChanges(to: body.moved(to: result.basePosition, planeNormal: result.planeNormal).parts)
         }
         if result.wasBlocked {
-            triggerBlockedFeedback(for: item.id)
+            triggerBlockedFeedback(for: Set(body.parts.map(\.id)))
         } else {
             clearBlockedTintImmediately()
         }
     }
 
-    private func triggerBlockedFeedback(for itemID: UUID) {
+    private func triggerBlockedFeedback(for itemIDs: Set<UUID>) {
         blockedTintRevertWorkItem?.cancel()
-        coordinator?.designCoordinatorState.renderer?.setSelectedItems([itemID], isBlockedTint: true)
+        coordinator?.designCoordinatorState.renderer?.setSelectedItems(itemIDs, isBlockedTint: true)
 
         let now = CACurrentMediaTime()
         if (now - lastBlockedHapticTime) >= Self.blockedHapticCooldown {
