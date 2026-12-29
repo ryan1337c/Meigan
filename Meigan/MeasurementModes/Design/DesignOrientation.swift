@@ -3,7 +3,7 @@
 //  Meigan
 //
 //  Pure orientation math for Design Items: pitch / yaw / roll ↔ quaternion,
-//  upright tests, and the soft 15° snap used by the tilt gesture.
+//  upright tests, and the soft 15° snap that tilt settles on after a joystick push.
 //  The quaternion is the source of truth; Euler angles exist for display and typing.
 //
 
@@ -62,7 +62,7 @@ nonisolated enum DesignRotationAxis: String, CaseIterable, Identifiable, Sendabl
 nonisolated enum DesignOrientation {
     /// An item counts as upright when its local `+Y` is within this angle of world `+Y` (~0.5°).
     static let uprightToleranceRadians: Float = 0.01
-    /// Snap step and capture band for the tilt gesture's soft snap.
+    /// Snap step and capture band for the soft snap.
     static let softSnapStepDegrees: Float = 15
     static let softSnapToleranceDegrees: Float = 3
 
@@ -118,6 +118,14 @@ nonisolated enum DesignOrientation {
     static func softSnapped(degrees: Float) -> Float {
         let nearest = (degrees / softSnapStepDegrees).rounded() * softSnapStepDegrees
         return abs(degrees - nearest) <= softSnapToleranceDegrees ? nearest : degrees
+    }
+
+    /// `orientation` with pitch and roll pulled onto nearby 15° steps, keeping the heading.
+    static func settledTilt(_ orientation: simd_quatf) -> simd_quatf {
+        let current = euler(of: orientation)
+        let pitch = softSnapped(degrees: current.degrees(.pitch))
+        let roll = softSnapped(degrees: current.degrees(.roll))
+        return quaternion(from: DesignEulerAngles(degrees: pitch, current.degrees(.yaw), roll))
     }
 }
 

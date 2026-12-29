@@ -177,22 +177,6 @@ struct DesignManipulationTests {
         #expect(selfIgnored == nil)
     }
 
-    @Test func twistMayBeginFromAnywhereWhenSelectedButNotMidDragOrWithoutSelection() {
-        // Replaces the pass-3 on-item hit-test: location is irrelevant; selection is not.
-        #expect(DesignTwistPolicy.canBegin(hasSelection: true, isDragging: false))
-        #expect(!DesignTwistPolicy.canBegin(hasSelection: false, isDragging: false))
-        #expect(!DesignTwistPolicy.canBegin(hasSelection: false, isDragging: true))
-        #expect(!DesignTwistPolicy.canBegin(hasSelection: true, isDragging: true))
-    }
-
-    @Test func twistTargetYawAppliesRotationGain() {
-        #expect(abs(DesignTwistPolicy.rotationGain - 1.5) < 1e-6)
-        let start: Float = 0.25
-        let gesture: Float = 0.20
-        let target = DesignTwistPolicy.targetYaw(startYaw: start, gestureRotation: gesture)
-        #expect(abs(target - (start - gesture * 1.5)) < 1e-6)
-    }
-
     @Test func fastSwipeThroughWallDoesNotCommitOverlap() throws {
         let wall = DesignWallPlane(
             center: SIMD3<Float>(0, 1.0, -0.8),

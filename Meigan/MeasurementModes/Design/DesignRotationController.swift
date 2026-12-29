@@ -2,8 +2,8 @@
 //  DesignRotationController.swift
 //  Meigan
 //
-//  Applies free-form rotation to the selected Design Item from any input (two-finger
-//  gestures or the edit panel). While rotating, the item follows the requested pose
+//  Applies free-form rotation to the selected Design Item from any input (the
+//  joystick or the edit panel). While rotating, the item follows the requested pose
 //  even into a collision and is tinted coral; on release it reverts to the last pose
 //  that fit. Rotation pivots about the item's center and keeps its contact height.
 //
@@ -18,7 +18,6 @@ import simd
 final class DesignRotationController {
     private struct Session {
         let itemID: UUID
-        let startItem: DesignItem
         /// Height of the lowest point when the rotation began (the support it rests on).
         let contactY: Float
         var lastValid: DesignItem
@@ -46,17 +45,17 @@ final class DesignRotationController {
         cancel()
         guard let item = coordinator?.designCoordinatorState.session.item(withID: itemID) else { return false }
         flashWorkItem?.cancel()
-        session = Session(itemID: itemID, startItem: item, contactY: item.lowestY, lastValid: item)
+        session = Session(itemID: itemID, contactY: item.lowestY, lastValid: item)
         return true
     }
 
-    /// Orientation the active rotation started from (the gesture's reference pose).
-    var startOrientation: simd_quatf? { session?.startItem.orientation }
+    /// Orientation currently shown, including a blocked one (`nil` when not rotating).
+    var currentOrientation: simd_quatf? { rotatingItem?.orientation }
 
     /// Shows the item at `orientation`; tints it coral if that pose collides.
     func update(to orientation: simd_quatf) {
-        guard var current = session else { return }
-        let candidate = current.startItem.reoriented(to: orientation, contactY: current.contactY)
+        guard var current = session, let item = rotatingItem else { return }
+        let candidate = item.reoriented(to: orientation, contactY: current.contactY)
         let fits = fits(candidate)
         if fits { current.lastValid = candidate }
         current.isBlocked = !fits
@@ -65,11 +64,12 @@ final class DesignRotationController {
     }
 
     /// Ends the rotation; a colliding pose reverts to the last one that fit, with a short coral flash.
-    func finish() {
+    /// - Parameter settlingTilt: also pulls the tilt onto a nearby 15° step, if that pose fits.
+    func finish(settlingTilt: Bool = false) {
         guard let ended = session else { return }
         session = nil
         guard ended.isBlocked else {
-            show(nil, isBlockedTint: false)
+            show(settlingTilt ? settledItem(from: ended) : nil, isBlockedTint: false)
             return
         }
         show(ended.lastValid, isBlockedTint: true)
@@ -97,6 +97,20 @@ final class DesignRotationController {
     }
 
     // MARK: - Private
+
+    /// The stored item being rotated, so a size change made meanwhile is kept.
+    private var rotatingItem: DesignItem? {
+        session.flatMap { coordinator?.designCoordinatorState.session.item(withID: $0.itemID) }
+    }
+
+    private func settledItem(from ended: Session) -> DesignItem? {
+        let item = ended.lastValid
+        let settled = item.reoriented(
+            to: DesignOrientation.settledTilt(item.orientation),
+            contactY: ended.contactY
+        )
+        return fits(settled) ? settled : nil
+    }
 
     private func fits(_ item: DesignItem) -> Bool {
         guard let coordinator else { return true }

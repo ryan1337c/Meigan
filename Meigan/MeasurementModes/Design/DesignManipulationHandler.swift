@@ -3,7 +3,7 @@
 //  Meigan
 //
 //  Manages tap selection and one-finger drag on `ARView` exclusively while Design Mode
-//  is active, and hosts the two-finger rotation gestures (`DesignRotationGestureController`).
+//  is active. Dragging waits while the joystick (`DesignJoystickController`) is rotating.
 //
 
 import ARKit
@@ -19,10 +19,11 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
 
     private var tapRecognizer: UITapGestureRecognizer?
     private var panRecognizer: UIPanGestureRecognizer?
-    private var rotationGestures: DesignRotationGestureController?
 
-    private var isDragging = false
-    private var isRotating: Bool { rotationGestures?.isActive ?? false }
+    private(set) var isDragging = false
+    private var isRotating: Bool {
+        coordinator?.designCoordinatorState.joystickController?.isRotating ?? false
+    }
     private var dragEngine = DesignDragEngine()
 
     private var blockedTintRevertWorkItem: DispatchWorkItem?
@@ -35,16 +36,10 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
         self.arView = arView
         super.init()
         installGestures(on: arView)
-        rotationGestures = DesignRotationGestureController(
-            coordinator: coordinator,
-            view: arView,
-            isDragging: { [weak self] in self?.isDragging ?? false }
-        )
     }
 
     func cancelActiveManipulation() {
         isDragging = false
-        rotationGestures?.cancel()
         coordinator?.designCoordinatorState.rotationController?.cancel()
         clearBlockedTintImmediately()
     }

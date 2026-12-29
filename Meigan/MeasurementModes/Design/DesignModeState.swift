@@ -47,6 +47,8 @@ nonisolated struct DesignSceneInput: Equatable, Sendable {
     var deleteSelectedToken: Int = 0
     /// Latest Pitch / Yaw / Roll change from the panel; applied once per `token`.
     var rotationEdit: DesignRotationEdit? = nil
+    /// Joystick push (`+x` right, `+y` up, inside the unit circle); `nil` when released.
+    var joystickDeflection: SIMD2<Float>? = nil
     /// Current side-panel unit (cm / m / in / ft). Shared for the session; not stored per item.
     var unit: DesignInputUnit = .centimeters
 }
@@ -62,6 +64,8 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     var selectedAxis: DesignShapeParameterID = .width
     /// Pitch / Yaw / Roll controls for the selected item.
     var rotation = DesignRotationEditorState()
+    /// Current joystick push; `nil` when nobody is touching it.
+    var joystickDeflection: SIMD2<Float>?
     /// iPhone card: shows the rotation controls instead of the dimension controls.
     var isShowingRotation: Bool = false
     /// Live scene status published from `ARSceneView.Coordinator`.
@@ -110,6 +114,11 @@ nonisolated struct DesignModeState: Equatable, Sendable {
         activeAxis != nil || rotation.activeAxis != nil
     }
 
+    /// The rotation joystick needs something to rotate, and gives way to the keypad.
+    var showsJoystick: Bool {
+        isEditingSelectedItem && !isKeypadOpen
+    }
+
     /// Parameter descriptors currently shown by the panel (matches the active shape or selected item).
     var activeParameterSchema: [DesignShapeParameterDescriptor] {
         draft.parameterSchema
@@ -147,6 +156,7 @@ nonisolated struct DesignModeState: Equatable, Sendable {
             editingItemID: activeEditItemID,
             deleteSelectedToken: deleteSelectedToken,
             rotationEdit: rotation.lastEdit,
+            joystickDeflection: showsJoystick ? joystickDeflection : nil,
             unit: draft.unit
         )
     }

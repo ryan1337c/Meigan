@@ -41,13 +41,35 @@ struct DesignMergedContainer: View {
     var body: some View {
         // The warning rides just above the container's actual top edge in both states.
         VStack(spacing: DesignFitWarningBanner.spacing) {
-            if state.showsCompactFitWarning {
-                DesignFitWarningBanner()
-                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
+            if state.showsJoystick {
+                joystickRow
+                    .transition(.opacity)
+            } else {
+                fitWarning
             }
             container
         }
         .animation(DesignDimensionsPanel.panelAnimation, value: state.showsCompactFitWarning)
+    }
+
+    @ViewBuilder
+    private var fitWarning: some View {
+        if state.showsCompactFitWarning {
+            DesignFitWarningBanner()
+                .transition(.opacity.combined(with: .scale(scale: 0.98)))
+        }
+    }
+
+    /// The warning shares the joystick's row, so it can appear mid-push without moving the joystick.
+    private var joystickRow: some View {
+        HStack(alignment: .bottom, spacing: DesignFitWarningBanner.spacing) {
+            Spacer(minLength: 0)
+            fitWarning
+                .dynamicTypeSize(...DesignJoystickLayout.largestWarningTextSize)
+            Spacer(minLength: 0)
+            DesignJoystickView(deflection: $state.joystickDeflection)
+        }
+        .padding(.horizontal, DesignJoystickLayout.portraitEdgePadding)
     }
 
     private var container: some View {

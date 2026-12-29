@@ -21,6 +21,7 @@ final class DesignCoordinatorState {
     var renderer: DesignItemRenderer?
     var manipulationHandler: DesignManipulationHandler?
     var rotationController: DesignRotationController?
+    var joystickController: DesignJoystickController?
     var lastProcessedRotationEditToken = 0
     var appliedShape: DesignShape?
     var isKeypadOpen = false
@@ -61,8 +62,13 @@ extension ARSceneView.Coordinator {
 
     func setupDesignRenderer(in arView: ARView) {
         designCoordinatorState.renderer = DesignItemRenderer(in: arView)
-        designCoordinatorState.rotationController = DesignRotationController(coordinator: self)
+        setupDesignRotation()
         designCoordinatorState.manipulationHandler = DesignManipulationHandler(coordinator: self, arView: arView)
+    }
+
+    func setupDesignRotation() {
+        designCoordinatorState.rotationController = DesignRotationController(coordinator: self)
+        designCoordinatorState.joystickController = DesignJoystickController(coordinator: self)
     }
 
     func syncDesignInputFromSwiftUI(_ input: DesignSceneInput) {
@@ -84,6 +90,8 @@ extension ARSceneView.Coordinator {
                 state.rotationController?.apply(edit)
             }
         }
+
+        state.joystickController?.setDeflection(input.joystickDeflection)
 
         if let editingID = input.editingItemID,
            editingID == state.selectionController.selectedItemID {
