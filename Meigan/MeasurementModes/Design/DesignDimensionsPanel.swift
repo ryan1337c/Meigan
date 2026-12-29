@@ -178,6 +178,7 @@ struct DesignDimensionsPanel: View {
                 .font(.headline)
                 .foregroundStyle(.white.opacity(0.95))
                 .lineLimit(1)
+                .minimumScaleFactor(0.75)
                 .accessibilityAddTraits(.isHeader)
 
             Spacer(minLength: 0)

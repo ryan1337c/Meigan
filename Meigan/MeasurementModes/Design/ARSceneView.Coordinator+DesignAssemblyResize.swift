@@ -6,9 +6,14 @@
 //
 
 import Foundation
+import simd
 
-/// Reuses the last answer until a part changes, because the scene status is built every frame.
+/// Reuses the last answer until the parts change relative to each other, because the scene status is
+/// built every frame, also while the assembly is dragged.
 nonisolated struct DesignAssemblyResizeBlocksMemo {
+    /// Parts that moved this equally have only been moved together.
+    private static let sameMoveMeters: Float = 0.00001
+
     private var parts: [DesignItem] = []
     private var contacts: DesignAssemblyContacts?
     private var layout: DesignAssemblyLayout?
@@ -19,13 +24,22 @@ nonisolated struct DesignAssemblyResizeBlocksMemo {
         contacts: DesignAssemblyContacts,
         layout: DesignAssemblyLayout
     ) -> [DesignAssemblyDimension: DesignAssemblyResizeBlock] {
-        if parts != self.parts || contacts != self.contacts || layout != self.layout {
+        if !isSameArrangement(parts) || contacts != self.contacts || layout != self.layout {
             self.parts = parts
             self.contacts = contacts
             self.layout = layout
             blocks = DesignAssemblyGeometry.resizeBlocks(of: parts, contacts: contacts, layout: layout)
         }
         return blocks
+    }
+
+    private func isSameArrangement(_ parts: [DesignItem]) -> Bool {
+        guard parts.count == self.parts.count, let first = parts.first, let firstBefore = self.parts.first else { return false }
+        let move = first.basePosition - firstBefore.basePosition
+        return zip(parts, self.parts).allSatisfy { now, before in
+            now.id == before.id && now.shape == before.shape && now.orientation == before.orientation
+                && simd_distance(now.basePosition - before.basePosition, move) <= Self.sameMoveMeters
+        }
     }
 }
 
