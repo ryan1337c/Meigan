@@ -1,16 +1,17 @@
 //
-//  DesignDragBody.swift
+//  DesignRigidBody.swift
 //  Meigan
 //
-//  What a drag moves: one Design Item, or a whole Design Assembly as a rigid body. Every move
-//  is one translation shared by all parts, so their relative positions never change.
+//  What a drag, a rotation or a pinch works on: one Design Item, or a whole Design Assembly as a
+//  rigid body. Every move is one translation shared by all parts, so their relative positions
+//  never change.
 //  Pure geometry with no RealityKit or ARKit dependency.
 //
 
 import Foundation
 import simd
 
-nonisolated struct DesignDragBody: Equatable, Sendable {
+nonisolated struct DesignRigidBody: Equatable, Sendable {
     /// Parts this close to the lowest point count as resting on the support. A part stacked on
     /// another never does.
     static let restingToleranceMeters = Float(DesignDimensions.halfMinMeters)
@@ -80,26 +81,26 @@ nonisolated struct DesignDragBody: Equatable, Sendable {
     }
 
     /// The body with every part changed, or `nil` if `change` rejects any of them.
-    func replacingParts(_ change: (DesignItem) -> DesignItem?) -> DesignDragBody? {
+    func replacingParts(_ change: (DesignItem) -> DesignItem?) -> DesignRigidBody? {
         let changed = parts.compactMap(change)
-        return changed.count == parts.count ? DesignDragBody(movedParts: changed) : nil
+        return changed.count == parts.count ? DesignRigidBody(movedParts: changed) : nil
     }
 
-    func moved(by offset: SIMD3<Float>) -> DesignDragBody {
-        DesignDragBody(movedParts: parts.map { $0.with(basePosition: $0.basePosition + offset) })
+    func moved(by offset: SIMD3<Float>) -> DesignRigidBody {
+        DesignRigidBody(movedParts: parts.map { $0.with(basePosition: $0.basePosition + offset) })
     }
 
     /// Moves the lead's base to `newBase` and every other part by the same amount.
-    func moved(to newBase: SIMD3<Float>, planeNormal: SIMD3<Float>) -> DesignDragBody {
+    func moved(to newBase: SIMD3<Float>, planeNormal: SIMD3<Float>) -> DesignRigidBody {
         let offset = newBase - basePosition
         let others = parts.dropFirst().map {
             $0.with(basePosition: $0.basePosition + offset, planeNormal: planeNormal)
         }
-        return DesignDragBody(movedParts: [lead.with(basePosition: newBase, planeNormal: planeNormal)] + others)
+        return DesignRigidBody(movedParts: [lead.with(basePosition: newBase, planeNormal: planeNormal)] + others)
     }
 
     /// The body with its base at `xz` and its lowest point on a support at `surfaceY`.
-    func resting(at xz: SIMD2<Float>, onSurfaceY surfaceY: Float, normal: SIMD3<Float>) -> DesignDragBody {
+    func resting(at xz: SIMD2<Float>, onSurfaceY surfaceY: Float, normal: SIMD3<Float>) -> DesignRigidBody {
         let baseY = basePosition.y + (surfaceY - lowestY)
         return moved(to: SIMD3<Float>(xz.x, baseY, xz.y), planeNormal: normal)
     }

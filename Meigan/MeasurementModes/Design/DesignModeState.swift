@@ -37,7 +37,7 @@ nonisolated struct DesignSceneStatus: Equatable, Sendable {
     var handledAssemblyResizeToken: Int = 0
     /// The latest copy taken in this Design Session.
     var copiedSelection: DesignCopiedSelection? = nil
-    /// Bumped whenever the scene, not the panel, sets the selected item's size (a pinch).
+    /// Bumped whenever the scene, not the panel, sets the selection's size (a pinch).
     var sceneResizeSerial: Int = 0
     /// True while the selection's live rotated pose collides (it reverts on release).
     var rotationBlocked: Bool = false
@@ -109,7 +109,7 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     /// The selected assembly's size as shown and typed; `nil` unless an assembly is selected.
     var assemblyEditor: DesignAssemblyEditor?
     var lastAssemblyResize: DesignAssemblyResizeRequest?
-    /// Incremented when the user taps Copy for the selected item.
+    /// Incremented when the user taps Copy for the selection.
     var copySelectedToken: Int = 0
     /// Set while + places copies instead of new items, including while an item is selected meanwhile.
     private(set) var copyMode: DesignCopyMode? = nil

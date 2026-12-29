@@ -12,7 +12,7 @@ import Foundation
 final class DesignPinchController {
     private struct Session {
         let selection: DesignSelection
-        let start: DesignDragBody
+        let start: DesignRigidBody
         let spacing: DesignAssemblySpacing
         /// Factor the selection is shown at, which stays behind the fingers once something is in the way.
         var factor = 1.0
@@ -32,7 +32,7 @@ final class DesignPinchController {
         guard !isPinching, let state = coordinator?.designCoordinatorState else { return false }
         return state.manipulationHandler?.isDragging != true
             && state.joystickController?.isTouched != true
-            && state.selectedDragBody() != nil
+            && state.selectedBody() != nil
     }
 
     /// Holding and dragging wait while a pinch runs, or while a second finger may be about to start one.
@@ -49,7 +49,7 @@ final class DesignPinchController {
         else { return false }
         // A rotation still being typed may be showing a blocked pose; go back to one that fits.
         state.rotationController?.cancel()
-        guard let body = state.selectedDragBody() else { return false }
+        guard let body = state.selectedBody() else { return false }
         session = Session(selection: selection, start: body, spacing: DesignAssemblySpacing(parts: body.parts))
         if state.isKeypadOpen { state.dismissKeypadToken += 1 }
         state.editDimensionsBlocked = false
@@ -63,7 +63,7 @@ final class DesignPinchController {
         guard var current = session, let coordinator else { return }
         let state = coordinator.designCoordinatorState
         guard state.selectionController.selection == current.selection,
-              let shown = state.selectedDragBody()
+              let shown = state.selectedBody()
         else {
             end()
             return

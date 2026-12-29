@@ -12,11 +12,11 @@ import simd
 extension DesignManipulationSolver {
     /// Pushes an overlapping body out of wall slabs, then walks a little further if needed.
     static func repairedPose(
-        body: DesignDragBody,
+        body: DesignRigidBody,
         walls: [DesignWallPlane],
         otherItems: [DesignItem],
         isFullyValid: @escaping (DesignPlacementVolume) -> Bool
-    ) -> DesignDragBody {
+    ) -> DesignRigidBody {
         let push = DesignWallCollision.depenetrationOffset(of: body.volumes, walls: walls)
         var best = body.moved(by: push)
         if best.isClear(isFullyValid) { return best }
@@ -41,7 +41,7 @@ extension DesignManipulationSolver {
     /// if both are overlapping, keep the shallower of the two. One bad part rejects the whole move.
     static func acceptedCommit(
         proposed: DesignDragStepResult,
-        current: DesignDragBody,
+        current: DesignRigidBody,
         walls: [DesignWallPlane],
         otherItems: [DesignItem],
         isFullyValid: @escaping (DesignPlacementVolume) -> Bool
@@ -71,12 +71,12 @@ extension DesignManipulationSolver {
 
     /// First clear pose on the way to `target`, or the shallowest one passed if none is clear.
     static func escapeOverlapping(
-        body: DesignDragBody,
+        body: DesignRigidBody,
         toward target: SIMD3<Float>,
         walls: [DesignWallPlane],
         otherItems: [DesignItem],
-        isClear: (DesignDragBody) -> Bool
-    ) -> DesignDragBody {
+        isClear: (DesignRigidBody) -> Bool
+    ) -> DesignRigidBody {
         let start = body.basePosition
         let travel = SIMD3<Float>(target.x - start.x, 0, target.z - start.z)
         let totalDist = simd_length(travel)
@@ -91,9 +91,10 @@ extension DesignManipulationSolver {
             let reached = Float(step) / Float(steps)
             let candidate = body.moved(by: travel * reached)
             if isClear(candidate) {
-                return firstClear(
-                    body, along: travel, blocked: Float(step - 1) / Float(steps), clear: reached, isClear: isClear
-                )
+                let firstClear = furthestFraction(from: reached, to: Float(step - 1) / Float(steps)) {
+                    isClear(body.moved(by: travel * $0))
+                }
+                return body.moved(by: travel * firstClear)
             }
             let depth = candidate.penetrationDepth(walls: walls, placedItems: otherItems)
             if depth < bestDepth {
@@ -102,22 +103,5 @@ extension DesignManipulationSolver {
             }
         }
         return best
-    }
-
-    /// Narrows down where along `travel` the body becomes clear, between two fractions of it.
-    private static func firstClear(
-        _ body: DesignDragBody,
-        along travel: SIMD3<Float>,
-        blocked: Float,
-        clear: Float,
-        isClear: (DesignDragBody) -> Bool
-    ) -> DesignDragBody {
-        var blocked = blocked
-        var clear = clear
-        for _ in 0..<binarySearchSteps {
-            let middle = (blocked + clear) * 0.5
-            if isClear(body.moved(by: travel * middle)) { clear = middle } else { blocked = middle }
-        }
-        return body.moved(by: travel * clear)
     }
 }

@@ -148,11 +148,11 @@ struct DesignAssemblyPinchSpacingTests {
 
     // MARK: - Helpers
 
-    private func pinched(_ start: DesignDragBody, from reached: Double = 1, to scale: Double) -> DesignScaledBody {
+    private func pinched(_ start: DesignRigidBody, from reached: Double = 1, to scale: Double) -> DesignScaledBody {
         DesignAssemblyGeometry.scale(start, from: reached, to: scale, fit: anywhere)
     }
 
-    private func expectSameAssembly(_ body: DesignDragBody, as start: DesignDragBody, _ name: String = "") {
+    private func expectSameAssembly(_ body: DesignRigidBody, as start: DesignRigidBody, _ name: String = "") {
         for part in body.parts {
             let found = DesignAssemblyConnections.assembly(containing: part.id, in: body.parts)
             #expect(found == Set(start.parts.map(\.id)), "\(name)")
@@ -176,19 +176,19 @@ struct DesignAssemblyPinchSpacingTests {
     }
 
     /// Height between the pedestal's leg and its top.
-    private func gap(_ pedestal: DesignDragBody) -> Float {
+    private func gap(_ pedestal: DesignRigidBody) -> Float {
         let leg = pedestal.parts[0]
         return pedestal.parts[1].lowestY - (leg.lowestY + leg.shape.localBounds.extents.y)
     }
 
-    private func pedestal(gap: Float) throws -> DesignDragBody {
+    private func pedestal(gap: Float) throws -> DesignRigidBody {
         try body([
             box(0.1, 0.1, 0.4, at: .zero),
             box(0.6, 0.4, 0.05, at: SIMD3(0, 0.4 + gap, 0))
         ])
     }
 
-    private func assemblies() throws -> [(String, DesignDragBody)] {
+    private func assemblies() throws -> [(String, DesignRigidBody)] {
         let sphere = DesignShape.sphere(try #require(DesignSphereDimensions(diameterMeters: 0.15)))
         let cylinder = DesignShape.cylinder(try #require(DesignCylinderDimensions(diameterMeters: 0.1, heightMeters: 0.2)))
         let ring = DesignShape.torus(try #require(DesignTorusDimensions(outerDiameterMeters: 0.2, tubeDiameterMeters: 0.05)))
@@ -213,7 +213,7 @@ struct DesignAssemblyPinchSpacingTests {
         ]
     }
 
-    private func tilted(_ start: DesignDragBody) throws -> DesignDragBody {
+    private func tilted(_ start: DesignRigidBody) throws -> DesignRigidBody {
         let turn = DesignOrientation.quaternion(from: DesignEulerAngles(degrees: 20, 40, 10))
         return try body(start.parts.map { part in
             let center = simd_act(turn, part.centerPosition)
@@ -227,11 +227,7 @@ struct DesignAssemblyPinchSpacingTests {
         DesignItem(shape: shape, basePosition: base, yaw: 0, planeNormal: up)
     }
 
-    private func box(_ w: Double, _ d: Double, _ h: Double, at base: SIMD3<Float>) throws -> DesignItem {
-        item(.box(try #require(DesignDimensions(widthMeters: w, depthMeters: d, heightMeters: h))), at: base)
-    }
-
-    private func body(_ parts: [DesignItem]) throws -> DesignDragBody {
-        try #require(DesignDragBody(parts: parts, leadID: parts[0].id))
+    private func body(_ parts: [DesignItem]) throws -> DesignRigidBody {
+        try #require(DesignRigidBody(parts: parts, leadID: parts[0].id))
     }
 }

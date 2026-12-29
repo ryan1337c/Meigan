@@ -39,7 +39,7 @@ nonisolated enum DesignPointedTop {
     /// True when the finger is on any part of `dragged` rather than on the top behind it.
     /// `dragged` is the body where it would sit if it stayed on its current support.
     static func isFingerOnDraggedBody(
-        _ dragged: DesignDragBody,
+        _ dragged: DesignRigidBody,
         ratherThan hit: DesignItemTopFaceHit,
         target: DesignDragTarget,
         grabPlaneY: Float

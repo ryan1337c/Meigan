@@ -3,7 +3,7 @@
 //  Meigan
 //
 //  iPhone inspector header: mode toggles (or the shape menu) on the left, a centred title,
-//  then Copy (item selected) and the single minimize chevron on the right, with no ring or highlight behind it.
+//  then Copy (while something is selected) and the single minimize chevron on the right, with no ring or highlight behind it.
 //
 
 import SwiftUI

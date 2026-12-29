@@ -175,7 +175,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
         case .began:
             guard !isRotating else { return }
             state.rotationController?.handOverToDrag()
-            guard let body = state.selectedDragBody() else { return }
+            guard let body = state.selectedBody() else { return }
             isDragging = true
             let others = state.unselectedItems
             let frame = arView.session.currentFrame
@@ -257,7 +257,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
 
         case .changed:
             guard isDragging, !isRotating,
-                  let body = state.selectedDragBody(),
+                  let body = state.selectedBody(),
                   let frame = arView.session.currentFrame
             else { return }
             continueDrag(body: body, at: recognizer.location(in: arView), in: arView, frame: frame, state: state)
@@ -275,7 +275,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
     }
 
     private func continueDrag(
-        body: DesignDragBody,
+        body: DesignRigidBody,
         at point: CGPoint,
         in arView: ARView,
         frame: ARFrame,
@@ -360,7 +360,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
     #if DEBUG
     /// The part worth logging: the one deepest inside a wall, or the lead when all are clear.
     private static func deepestInWall(
-        _ body: DesignDragBody,
+        _ body: DesignRigidBody,
         movedTo result: DesignDragStepResult,
         walls: [DesignWallPlane]
     ) -> DesignPlacementVolume {
@@ -437,7 +437,7 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
 
     private func commit(
         _ result: DesignDragStepResult,
-        for body: DesignDragBody,
+        for body: DesignRigidBody,
         state: DesignCoordinatorState
     ) {
         if result.basePosition != body.basePosition || result.planeNormal != body.planeNormal {

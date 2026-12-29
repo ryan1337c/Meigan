@@ -18,10 +18,6 @@ struct DesignDragStackingTests {
     private let up = SIMD3<Float>(0, 1, 0)
     private let defaultCamera = SIMD3<Float>(0, 1.4, 1.5)
 
-    private func box(_ w: Double, _ d: Double, _ h: Double) throws -> DesignShape {
-        .box(try #require(DesignDimensions(widthMeters: w, depthMeters: d, heightMeters: h)))
-    }
-
     private func cylinder(_ d: Double, _ h: Double) throws -> DesignShape {
         .cylinder(try #require(DesignCylinderDimensions(diameterMeters: d, heightMeters: h)))
     }

@@ -15,10 +15,6 @@ import simd
 struct DesignAssemblyHeightPanelTests {
     private let posix = Locale(identifier: "en_US_POSIX")
 
-    private func box(_ w: Double, _ d: Double, _ h: Double) throws -> DesignShape {
-        .box(try #require(DesignDimensions(widthMeters: w, depthMeters: d, heightMeters: h)))
-    }
-
     private struct Room {
         let harness: DesignPanelHarness
         let leg: DesignItem
@@ -44,14 +40,6 @@ struct DesignAssemblyHeightPanelTests {
         return Room(harness: harness, leg: leg, top: top)
     }
 
-    private func type(_ text: String, into harness: DesignPanelHarness) async {
-        harness.state.beginEditing(.height)
-        for end in text.indices {
-            harness.state.activeDraft[.height] = String(text[...end])
-            await harness.settle()
-        }
-    }
-
     // MARK: - Controls
 
     @Test(arguments: DesignInputUnit.allCases)
@@ -69,7 +57,7 @@ struct DesignAssemblyHeightPanelTests {
         #expect(abs(try slider.legHeight() - 0.703) <= 0.0005)
 
         let keypad = try await heldTable(unit: unit, ceiling: 0.743)
-        await type(unit.formatForInput(meters: 1.2, locale: posix, maxFractionDigits: unit.inputFractionDigits), into: keypad.harness)
+        await keypad.harness.type(unit.formatForInput(meters: 1.2, locale: posix, maxFractionDigits: unit.inputFractionDigits), for: .height)
         #expect(abs(try keypad.legHeight() - 0.703) <= 0.0005)
     }
 
@@ -118,7 +106,7 @@ struct DesignAssemblyHeightPanelTests {
 
     @Test func aHeightBeyondTheItemMaximumCanBeTyped() async throws {
         let room = try await heldColumns(unit: .meters)
-        await type("12.5", into: room.harness)
+        await room.harness.type("12.5", for: .height)
         #expect(abs(try room.legHeight() - 6.5) < 0.001)
     }
 
@@ -147,7 +135,7 @@ struct DesignAssemblyHeightPanelTests {
 
     @Test func typedTextIsLeftAloneUntilTheKeypadCloses() async throws {
         let room = try await heldTable(ceiling: 0.743)
-        await type("120", into: room.harness)
+        await room.harness.type("120", for: .height)
         #expect(room.harness.state.isKeypadOpen)
         #expect(room.harness.state.activeDraft[.height] == "120")
         #expect(room.harness.state.isEditDimensionsBlocked)
@@ -194,7 +182,7 @@ struct DesignAssemblyHeightPanelTests {
     /// As for a single item, a pinch wins over what was being typed.
     @Test func aPinchReplacesTheHeightBeingTyped() async throws {
         let room = try await heldTable()
-        await type("80", into: room.harness)
+        await room.harness.type("80", for: .height)
 
         let design = room.harness.coordinator.designCoordinatorState
         let leg = try room.item(room.leg).with(shape: try box(0.05, 0.05, 0.9))
@@ -211,7 +199,7 @@ struct DesignAssemblyHeightPanelTests {
     @Test func editingAnAssemblyLeavesTheNextItemsSizeAlone() async throws {
         let room = try await heldTable()
         let newItemDraft = room.harness.state.draft
-        await type("90", into: room.harness)
+        await room.harness.type("90", for: .height)
         room.harness.coordinator.handleDesignSceneTap(hitItemID: nil) // closes the keypad
         await room.harness.settle()
         #expect(!room.harness.state.isKeypadOpen)
@@ -258,7 +246,7 @@ struct DesignAssemblyHeightPanelTests {
     /// While a copy is previewed there is nothing selected to resize.
     @Test func aCopiedAssemblysSizeIsReadOnly() async throws {
         let room = try await heldTable()
-        await type("80", into: room.harness)
+        await room.harness.type("80", for: .height)
         room.harness.state.copySelection()
         await room.harness.settle()
         #expect(room.harness.state.shownAssembly?.heightMeters == 0.8)
@@ -272,7 +260,7 @@ struct DesignAssemblyHeightPanelTests {
     @Test func aTableStillResizesAfterBeingMoved() async throws {
         let room = try await heldTable()
         let design = room.harness.coordinator.designCoordinatorState
-        let body = try #require(design.selectedDragBody())
+        let body = try #require(design.selectedBody())
         #expect(design.applyChanges(to: body.moved(to: body.basePosition + [0.37, 0.21, 0.4], planeNormal: [0, 1, 0]).parts))
         room.harness.coordinator.publishDesignSceneStatus(hasValidSurface: true, isValidPlacement: true)
         await room.harness.settle()

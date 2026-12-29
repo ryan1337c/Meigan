@@ -6,8 +6,9 @@
 //  class (portrait phones: one merged container; landscape and iPad: leading panel), keeping
 //  both clear of the footer, the action buttons, the top bar (Back, guides,
 //  Clear All) and the reticle. Guides live in OverlaysView's top bar in every layout, and
-//  the panel starts below it. The rotation joystick is
-//  above the portrait container, or beside the action buttons elsewhere. The eye stays fixed under Clear All, or beside it in landscape.
+//  the panel starts below it. The rotation joystick is above the portrait container, or
+//  beside the action buttons elsewhere. The eye stays fixed under Clear All, or beside it
+//  in landscape.
 //
 
 import SwiftUI

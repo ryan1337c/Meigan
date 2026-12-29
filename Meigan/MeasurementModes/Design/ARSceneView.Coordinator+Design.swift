@@ -65,14 +65,14 @@ final class DesignCoordinatorState {
     /// Overall bounds of the selected Design Assembly; `nil` for one item or no selection.
     func selectedAssemblyBounds() -> DesignAssemblyBounds? {
         guard let selection = selectionController.selection, selection.singleItemID == nil else { return nil }
-        let parts = session.items.filter { selection.itemIDs.contains($0.id) }
+        let parts = session.items(withIDs: selection.itemIDs)
         return assemblyBoundsMemo.bounds(of: parts, touchedItemID: selection.touchedItemID)
     }
 
     func selectedAssemblySummary() -> DesignAssemblySummary? {
         guard let bounds = selectedAssemblyBounds() else { return nil }
         let itemIDs = selectionController.selectedItemIDs
-        let parts = session.items.filter { itemIDs.contains($0.id) }
+        let parts = session.items(withIDs: itemIDs)
         guard let contacts = selectionController.assemblyContacts, let layout = selectionController.assemblyLayout else {
             return DesignAssemblySummary(itemIDs: itemIDs, bounds: bounds)
         }

@@ -1,5 +1,5 @@
 //
-//  DesignAssemblyGeometry+Resize.swift
+//  DesignAssemblyGeometry+ItemResize.swift
 //  Meigan
 //
 //  Contact-limited resizing: an item grows until it touches what is in the way, then stops.

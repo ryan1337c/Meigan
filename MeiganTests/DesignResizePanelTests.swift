@@ -38,11 +38,7 @@ struct DesignResizePanelTests {
     private func type(_ meters: Double, into harness: DesignPanelHarness) async -> String {
         let unit = harness.state.draft.unit
         let text = unit.formatForInput(meters: meters, locale: posix, maxFractionDigits: unit.inputFractionDigits)
-        harness.state.beginEditing(.height)
-        for end in text.indices {
-            harness.state.draft.heightText = String(text[...end])
-            await harness.settle()
-        }
+        await harness.type(text, for: .height)
         return text
     }
 
@@ -168,33 +164,7 @@ final class DesignPanelHarness {
         self.locale = locale
         state = DesignModeState(initialUnit: unit, isSeeded: true)
         let status = status
-        coordinator = ARSceneView.Coordinator(
-            isCoachingActive: .constant(false),
-            isRelocalizing: .constant(false),
-            hasValidTarget: .constant(false),
-            measurementReadout: .constant(""),
-            markCount: .constant(0),
-            flattenSegmentCount: .constant(0),
-            measurementModeRaw: .constant(ARFooterFeature.design.rawValue),
-            measurementUnitRaw: .constant(""),
-            screenshotPreviewImage: .constant(nil),
-            flattenScanPreviewImage: .constant(nil),
-            flattenScanResultImage: .constant(nil),
-            flattenShapeFindings: .constant([]),
-            flattenDetectionPreviewImage: .constant(nil),
-            isFlattenScanActive: .constant(false),
-            flattenScanCornersReady: .constant(false),
-            hapticFeedbackEnabled: .constant(false),
-            placementWarningMessage: .constant(""),
-            placementWarningToken: .constant(0),
-            placementBannerKind: .constant(.instruction),
-            flattenRelocationActive: .constant(false),
-            activeTrackingReason: .constant(nil),
-            trackingGuideMessage: .constant(""),
-            trackingGuideKind: .constant(.instruction),
-            identifyDetections: .constant([]),
-            designSceneStatus: Binding(get: { status.value }, set: { status.value = $0 })
-        )
+        coordinator = .forTesting(sceneStatus: Binding(get: { status.value }, set: { status.value = $0 }))
         coordinator.appliedMeasurementModeRaw = ARFooterFeature.design.rawValue
     }
 
@@ -213,6 +183,15 @@ final class DesignPanelHarness {
     func placeAndSelect(_ shape: DesignShape, at base: SIMD3<Float>) throws {
         let item = try place(shape, at: base)
         coordinator.handleDesignSceneTap(hitItemID: item.id)
+    }
+
+    /// Types into the docked keypad one key at a time.
+    func type(_ text: String, for parameter: DesignShapeParameterID) async {
+        state.beginEditing(parameter)
+        for end in text.indices {
+            state.activeDraft[parameter] = String(text[...end])
+            await settle()
+        }
     }
 
     /// Runs render → publish → `onChange` rounds until nothing changes.

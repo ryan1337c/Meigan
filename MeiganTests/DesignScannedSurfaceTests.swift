@@ -35,13 +35,13 @@ struct DesignScannedSurfaceTests {
 
     @Test func pinchingReachesTheSurfaceAbove() throws {
         for shape in ScannedRoomShape.allCases {
-            let scaled = DesignAssemblyGeometry.scale(DesignDragBody(shape.item()), to: 5, fit: room().fit)
+            let scaled = DesignAssemblyGeometry.scale(DesignRigidBody(shape.item()), to: 5, fit: room().fit)
             #expect(abs(undersideY - scaled.body.lead.highestY) <= tolerance, "\(shape)")
         }
         // A ball on a round pedestal.
         let pedestal = item(try cylinder(0.1, 0.2), at: .zero)
         let ball = item(try sphere(0.1), at: SIMD3(0, 0.2, 0))
-        let body = try #require(DesignDragBody(parts: [pedestal, ball], leadID: pedestal.id))
+        let body = try #require(DesignRigidBody(parts: [pedestal, ball], leadID: pedestal.id))
         let scaled = DesignAssemblyGeometry.scale(body, to: 5, fit: room().fit)
         #expect(abs(undersideY - scaled.body.parts[1].highestY) <= tolerance)
     }
@@ -101,7 +101,7 @@ struct DesignScannedSurfaceTests {
         #expect(room.isClear(item))
         let target = shape.shape(size: 0.7)
         #expect(DesignAssemblyGeometry.resize(item, to: target, fit: room.fit).shape == target)
-        #expect(DesignAssemblyGeometry.scale(DesignDragBody(item), to: 2.5, fit: room.fit).factor == 2.5)
+        #expect(DesignAssemblyGeometry.scale(DesignRigidBody(item), to: 2.5, fit: room.fit).factor == 2.5)
         #expect(abs(drag(item, toX: -0.3, in: room).basePosition.x + 0.3) < 0.001)
     }
 

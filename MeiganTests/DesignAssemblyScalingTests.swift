@@ -17,17 +17,13 @@ struct DesignAssemblyScalingTests {
         DesignItem(shape: shape, basePosition: base, yaw: 0, planeNormal: up)
     }
 
-    private func box(_ w: Double, _ d: Double, _ h: Double, at base: SIMD3<Float>) throws -> DesignItem {
-        item(.box(try #require(DesignDimensions(widthMeters: w, depthMeters: d, heightMeters: h))), at: base)
-    }
-
-    private func body(_ parts: [DesignItem]) throws -> DesignDragBody {
-        try #require(DesignDragBody(parts: parts, leadID: parts[0].id))
+    private func body(_ parts: [DesignItem]) throws -> DesignRigidBody {
+        try #require(DesignRigidBody(parts: parts, leadID: parts[0].id))
     }
 
     /// Table 1 m wide and 0.6 m deep: a 2 cm top on two 5 cm legs, 70 cm tall, whose sides facing
     /// each other are 85 cm apart. The base is centred on `center`.
-    private func table(at center: SIMD3<Float> = .zero) throws -> DesignDragBody {
+    private func table(at center: SIMD3<Float> = .zero) throws -> DesignRigidBody {
         try body([
             box(0.05, 0.05, 0.7, at: center + SIMD3(-0.45, 0, 0)),
             box(0.05, 0.05, 0.7, at: center + SIMD3(0.45, 0, 0)),
@@ -35,7 +31,7 @@ struct DesignAssemblyScalingTests {
         ])
     }
 
-    private func sphereOnPrism() throws -> DesignDragBody {
+    private func sphereOnPrism() throws -> DesignRigidBody {
         let prism = try #require(DesignTriangularPrismDimensions(widthMeters: 0.2, heightMeters: 0.2, lengthMeters: 0.3))
         let sphere = try #require(DesignSphereDimensions(diameterMeters: 0.1))
         return try body([
@@ -45,7 +41,7 @@ struct DesignAssemblyScalingTests {
     }
 
     /// `body` turned as one rigid piece about its lead's centre.
-    private func turned(_ body: DesignDragBody, by rotation: simd_quatf) throws -> DesignDragBody {
+    private func turned(_ body: DesignRigidBody, by rotation: simd_quatf) throws -> DesignRigidBody {
         let pivot = body.lead.centerPosition
         return try self.body(body.parts.map { part in
             let center = pivot + simd_act(rotation, part.centerPosition - pivot)
@@ -56,22 +52,7 @@ struct DesignAssemblyScalingTests {
         })
     }
 
-    private func fit(items: [DesignItem] = []) -> DesignAssemblyFit {
-        DesignAssemblyFit(
-            isClear: {
-                DesignCollisionGeometry.evaluateWallsAndPlacedItems(
-                    volume: DesignPlacementVolume(item: $0), walls: [], placedItems: items
-                ).isValid
-            },
-            overlapDepths: {
-                DesignWallCollision.overlapDepths(
-                    volume: DesignPlacementVolume(item: $0), walls: [], placedItems: items
-                )
-            }
-        )
-    }
-
-    private func expectSizes(of scaled: DesignDragBody, toBe factor: Double, times start: DesignDragBody) throws {
+    private func expectSizes(of scaled: DesignRigidBody, toBe factor: Double, times start: DesignRigidBody) throws {
         #expect(scaled.parts.map(\.id) == start.parts.map(\.id))
         for (part, original) in zip(scaled.parts, start.parts) {
             for parameter in original.shape.parameterSchema {
@@ -83,7 +64,7 @@ struct DesignAssemblyScalingTests {
         }
     }
 
-    private func isOneAssembly(_ body: DesignDragBody) -> Bool {
+    private func isOneAssembly(_ body: DesignRigidBody) -> Bool {
         DesignAssemblyConnections.assembly(containing: body.lead.id, in: body.parts).count == body.parts.count
     }
 

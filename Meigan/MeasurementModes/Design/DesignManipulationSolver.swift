@@ -35,6 +35,17 @@ nonisolated enum DesignManipulationSolver {
     /// Absolute floor for a substep; always capped at half the smaller side so a thin box cannot skip a wall.
     static let minSubstepMeters: Float = 0.001
 
+    /// The valid fraction found closest to a blocked one, which may be on either side of it.
+    static func furthestFraction(from valid: Float, to blocked: Float, isValid: (Float) -> Bool) -> Float {
+        var valid = valid
+        var blocked = blocked
+        for _ in 0..<binarySearchSteps {
+            let middle = (valid + blocked) * 0.5
+            if isValid(middle) { valid = middle } else { blocked = middle }
+        }
+        return valid
+    }
+
     /// Tilted items also count their height, since any face can end up facing the motion.
     static func maxDragSubstep(for shape: DesignShape, isUpright: Bool = true) -> Float {
         let extents = shape.localBounds.extents
@@ -52,7 +63,7 @@ nonisolated enum DesignManipulationSolver {
     /// with a short backup if that sample fails, so an overlap is never committed
     /// from a clear start. An already-overlapping start is depenetrated first.
     static func resolveDragStep(
-        body: DesignDragBody,
+        body: DesignRigidBody,
         targetPosition: SIMD3<Float>,
         targetNormal: SIMD3<Float>,
         walls: [DesignWallPlane],

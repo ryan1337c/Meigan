@@ -4,10 +4,6 @@ import simd
 @testable import Meigan
 
 struct DesignManipulationTests {
-    private func dims(_ w: Double, _ d: Double, _ h: Double) throws -> DesignDimensions {
-        try #require(DesignDimensions(widthMeters: w, depthMeters: d, heightMeters: h))
-    }
-
     @Test func sameLevelDragMovesDirectlyWhenClear() throws {
         let item = DesignItem(
             dimensions: try dims(0.6, 0.6, 0.5),

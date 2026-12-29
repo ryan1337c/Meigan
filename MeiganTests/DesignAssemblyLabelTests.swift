@@ -56,7 +56,7 @@ struct DesignAssemblyLabelTests {
         let room = try heldTable()
         try #require(room.labels.count == 3)
         let before = room.labels.map { $0.position(relativeTo: nil).x }
-        let body = try #require(room.state.selectedDragBody())
+        let body = try #require(room.state.selectedBody())
         room.state.applyChanges(to: body.moved(by: [1, 0, 0]).parts)
         for (label, x) in zip(room.labels, before) {
             #expect(abs(label.position(relativeTo: nil).x - x - 1) < 0.05)

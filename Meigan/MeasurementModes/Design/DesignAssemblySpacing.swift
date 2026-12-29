@@ -67,7 +67,7 @@ nonisolated struct DesignAssemblySpacing {
 
     /// `scaled` with its parts moved to stay in touch, or `nil` if they can't all do so.
     /// - Parameter scaled: The parts given at the start, evenly scaled by `factor`.
-    func settled(_ scaled: DesignDragBody, factor: Float) -> DesignDragBody? {
+    func settled(_ scaled: DesignRigidBody, factor: Float) -> DesignRigidBody? {
         guard let offsets = offsets(factor: factor, lowestYs: scaled.parts.map(\.lowestY)) else { return nil }
         guard offsets.contains(where: { $0 != .zero }) else { return scaled }
         let settled = scaled.moved(by: offsets)
@@ -181,9 +181,9 @@ nonisolated struct DesignAssemblySpacing {
     private static let smallestMeasurableGapMeters: Float = 0.00001
 }
 
-private nonisolated extension DesignDragBody {
+private nonisolated extension DesignRigidBody {
     /// - Parameter offsets: One for each part, in order.
-    func moved(by offsets: [SIMD3<Float>]) -> DesignDragBody {
+    func moved(by offsets: [SIMD3<Float>]) -> DesignRigidBody {
         var remaining = offsets[...]
         return replacingParts { $0.with(basePosition: $0.basePosition + (remaining.popFirst() ?? .zero)) } ?? self
     }

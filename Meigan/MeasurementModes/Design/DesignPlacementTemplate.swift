@@ -49,11 +49,9 @@ nonisolated struct DesignPlacementTemplate: Equatable, Sendable {
             self.init(copying: item)
             return
         }
-        guard let bounds = DesignAssemblyBounds(items: items, touchedItemID: touchedItemID),
-              let lowestY = items.map(\.lowestY).min()
-        else { return nil }
-        let basePoint = SIMD3<Float>(bounds.baseCenter.x, lowestY, bounds.baseCenter.z)
-        let turnBack = DesignOrientation.upright(yaw: -bounds.yaw)
+        guard let body = DesignRigidBody(parts: items, leadID: touchedItemID) else { return nil }
+        let basePoint = body.baseCenter
+        let turnBack = DesignOrientation.upright(yaw: -body.lead.yaw)
         self.init(parts: items.map { item in
             DesignPlacementPart(
                 shape: item.shape,

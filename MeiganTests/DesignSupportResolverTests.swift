@@ -4,10 +4,6 @@ import simd
 @testable import Meigan
 
 struct DesignSupportResolverTests {
-    private func dims(_ w: Double, _ d: Double, _ h: Double) throws -> DesignDimensions {
-        try #require(DesignDimensions(widthMeters: w, depthMeters: d, heightMeters: h))
-    }
-
     private func rectangle(x: Float, z: Float, width: Float = 1, depth: Float = 1, yaw: Float = 0) -> DesignXZPolygon {
         DesignXZPolygon.rectangle(centerX: x, centerZ: z, width: width, depth: depth, yaw: yaw)
     }

@@ -11,11 +11,11 @@ import Foundation
 extension DesignCoordinatorState {
     /// Everything selected, led by the touched item. `nil` when nothing is selected or a
     /// selected item is no longer placed.
-    func selectedDragBody() -> DesignDragBody? {
+    func selectedBody() -> DesignRigidBody? {
         guard let selection = selectionController.selection else { return nil }
-        let parts = session.items.filter { selection.itemIDs.contains($0.id) }
+        let parts = session.items(withIDs: selection.itemIDs)
         guard parts.count == selection.itemIDs.count else { return nil }
-        return DesignDragBody(parts: parts, leadID: selection.touchedItemID)
+        return DesignRigidBody(parts: parts, leadID: selection.touchedItemID)
     }
 
     /// Placed items that can be obstacles or supports for the selection.

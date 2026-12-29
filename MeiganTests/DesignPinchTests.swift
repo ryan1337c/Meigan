@@ -27,10 +27,6 @@ struct DesignPinchTests {
         return harness
     }
 
-    private func box(_ w: Double, _ d: Double, _ h: Double) throws -> DesignShape {
-        .box(try #require(DesignDimensions(widthMeters: w, depthMeters: d, heightMeters: h)))
-    }
-
     private func pinch(_ harness: DesignPanelHarness) throws -> DesignPinchController {
         try #require(harness.coordinator.designCoordinatorState.pinchController)
     }

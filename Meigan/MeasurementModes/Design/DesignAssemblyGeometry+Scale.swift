@@ -13,7 +13,7 @@ import simd
 /// A selection scaled to `factor` times the size it had when the scaling began.
 nonisolated struct DesignScaledBody: Equatable, Sendable {
     let factor: Double
-    let body: DesignDragBody
+    let body: DesignRigidBody
 }
 
 nonisolated extension DesignAssemblyGeometry {
@@ -27,7 +27,7 @@ nonisolated extension DesignAssemblyGeometry {
     ///   - reached: Factor the body is at now; the change is checked from there on.
     ///   - spacing: Spacing of `start`'s parts. Pass it when scaling the same `start` repeatedly.
     static func scale(
-        _ start: DesignDragBody,
+        _ start: DesignRigidBody,
         from reached: Double = 1,
         to requested: Double,
         spacing: DesignAssemblySpacing? = nil,
@@ -35,7 +35,7 @@ nonisolated extension DesignAssemblyGeometry {
     ) -> DesignScaledBody {
         let center = start.baseCenter
         let spacing = spacing ?? DesignAssemblySpacing(parts: start.parts)
-        func scaled(_ factor: Double) -> DesignDragBody? {
+        func scaled(_ factor: Double) -> DesignRigidBody? {
             start.evenlyScaled(by: factor, about: center).flatMap { spacing.settled($0, factor: Float(factor)) }
         }
 
@@ -67,7 +67,7 @@ nonisolated extension DesignAssemblyGeometry {
     }
 }
 
-private nonisolated extension DesignDragBody {
+private nonisolated extension DesignRigidBody {
     /// Factors every part can be scaled by: the tightest of their own limits. Always includes 1.
     var evenScaleLimits: ClosedRange<Double> {
         parts.map(\.shape.evenScaleLimits).reduce(0...Double.infinity) { $0.clamped(to: $1) }
@@ -83,7 +83,7 @@ private nonisolated extension DesignDragBody {
 
     /// Multiplies every part's size and its offset from `fixedPoint` by `factor`, or returns `nil`
     /// if that is outside any part's limits.
-    func evenlyScaled(by factor: Double, about fixedPoint: SIMD3<Float>) -> DesignDragBody? {
+    func evenlyScaled(by factor: Double, about fixedPoint: SIMD3<Float>) -> DesignRigidBody? {
         // Taking offsets and adding them back would round the positions.
         guard factor != 1 else { return self }
         return replacingParts { part in

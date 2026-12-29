@@ -2,7 +2,7 @@
 //  SingleItemScaleSupport.swift
 //  MeiganTests
 //
-//  Lets tests scale one Design Item without wrapping it in a `DesignDragBody` themselves.
+//  Lets tests scale one Design Item without wrapping it in a `DesignRigidBody` themselves.
 //
 
 import Foundation
@@ -20,7 +20,7 @@ extension DesignAssemblyGeometry {
         to requested: Double,
         fit: DesignAssemblyFit
     ) -> DesignScaledItem {
-        let scaled = scale(DesignDragBody(start), from: reached, to: requested, fit: fit)
+        let scaled = scale(DesignRigidBody(start), from: reached, to: requested, fit: fit)
         return DesignScaledItem(factor: scaled.factor, item: scaled.body.lead)
     }
 }

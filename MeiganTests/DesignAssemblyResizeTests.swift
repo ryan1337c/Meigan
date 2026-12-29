@@ -15,10 +15,6 @@ struct DesignAssemblyResizeTests {
     /// Existing placed-item overlap tolerance.
     private let tolerance = 0.0005
 
-    private func box(_ w: Double, _ d: Double, _ h: Double) throws -> DesignShape {
-        .box(try #require(DesignDimensions(widthMeters: w, depthMeters: d, heightMeters: h)))
-    }
-
     private func cylinder(_ diameter: Double, _ height: Double) throws -> DesignShape {
         .cylinder(try #require(DesignCylinderDimensions(diameterMeters: diameter, heightMeters: height)))
     }
@@ -33,21 +29,6 @@ struct DesignAssemblyResizeTests {
 
     private func item(_ shape: DesignShape, _ x: Float = 0, _ y: Float = 0, _ z: Float = 0, yaw: Float = 0) -> DesignItem {
         DesignItem(shape: shape, basePosition: SIMD3<Float>(x, y, z), yaw: yaw, planeNormal: up)
-    }
-
-    private func fit(walls: [DesignWallPlane] = [], items: [DesignItem] = []) -> DesignAssemblyFit {
-        DesignAssemblyFit(
-            isClear: {
-                DesignCollisionGeometry.evaluateWallsAndPlacedItems(
-                    volume: DesignPlacementVolume(item: $0), walls: walls, placedItems: items
-                ).isValid
-            },
-            overlapDepths: {
-                DesignWallCollision.overlapDepths(
-                    volume: DesignPlacementVolume(item: $0), walls: walls, placedItems: items
-                )
-            }
-        )
     }
 
     private func value(_ item: DesignItem, _ id: DesignShapeParameterID) throws -> Double {

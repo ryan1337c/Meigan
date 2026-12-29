@@ -15,10 +15,6 @@ import simd
 struct DesignAssemblyWidthDepthPanelTests {
     private let posix = Locale(identifier: "en_US_POSIX")
 
-    private func box(_ w: Double, _ d: Double, _ h: Double) throws -> DesignShape {
-        .box(try #require(DesignDimensions(widthMeters: w, depthMeters: d, heightMeters: h)))
-    }
-
     private struct Room {
         let harness: DesignPanelHarness
         let leg: DesignItem
@@ -49,14 +45,6 @@ struct DesignAssemblyWidthDepthPanelTests {
         return Room(harness: harness, leg: leg, top: top)
     }
 
-    private func type(_ text: String, for parameter: DesignShapeParameterID, into harness: DesignPanelHarness) async {
-        harness.state.beginEditing(parameter)
-        for end in text.indices {
-            harness.state.activeDraft[parameter] = String(text[...end])
-            await harness.settle()
-        }
-    }
-
     // MARK: - Controls
 
     @Test(arguments: DesignInputUnit.allCases)
@@ -76,7 +64,7 @@ struct DesignAssemblyWidthDepthPanelTests {
 
         let keypad = try await heldTable(unit: unit, postX: 0.603)
         let text = unit.formatForInput(meters: 2, locale: posix, maxFractionDigits: unit.inputFractionDigits)
-        await type(text, for: .width, into: keypad.harness)
+        await keypad.harness.type(text, for: .width)
         #expect(abs(try keypad.top(.width) - 1.206) <= 0.001)
     }
 
@@ -125,7 +113,7 @@ struct DesignAssemblyWidthDepthPanelTests {
 
     @Test func typedTextIsLeftAloneUntilTheKeypadCloses() async throws {
         let room = try await heldTable(postX: 0.65)
-        await type("200", for: .width, into: room.harness)
+        await room.harness.type("200", for: .width)
         #expect(room.harness.state.isKeypadOpen)
         #expect(room.harness.state.activeDraft[.width] == "200")
         #expect(room.harness.state.isEditDimensionsBlocked)
@@ -137,12 +125,12 @@ struct DesignAssemblyWidthDepthPanelTests {
 
     @Test func movingToAnotherFieldShowsTheRealSizeOfTheOneLeft() async throws {
         let room = try await heldTable(postX: 0.65)
-        await type("200", for: .width, into: room.harness)
+        await room.harness.type("200", for: .width)
         let width = try room.top(.width)
         room.harness.state.focusNext()
         #expect(room.harness.state.activeAxis == .depth)
         #expect(room.harness.state.activeDraft[.width].hasPrefix("130"))
-        await type("80", for: .depth, into: room.harness)
+        await room.harness.type("80", for: .depth)
         #expect(try room.top(.width) == width)
         #expect(try room.top(.depth) == 0.8)
     }

@@ -48,10 +48,6 @@ struct DesignJoystickTests {
         func item(_ id: UUID) throws -> DesignItem { try #require(state.session.item(withID: id)) }
     }
 
-    private func dims(_ w: Double, _ d: Double, _ h: Double) throws -> DesignDimensions {
-        try #require(DesignDimensions(widthMeters: w, depthMeters: d, heightMeters: h))
-    }
-
     private func degrees(_ item: DesignItem) -> DesignRotationDegrees {
         DesignRotationDegrees(DesignOrientation.euler(of: item.orientation))
     }

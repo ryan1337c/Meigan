@@ -27,7 +27,7 @@ struct DesignDragStartTests {
         #expect(design.rotationController?.isActive == true)
 
         design.rotationController?.handOverToDrag()
-        let item = try #require(design.selectedDragBody()?.lead)
+        let item = try #require(design.selectedBody()?.lead)
         let typedYaw = item.yaw
         #expect(typedYaw > 0.01)
         design.applyChanges(to: [item.with(basePosition: [1, 0.5, -2])])
@@ -37,7 +37,7 @@ struct DesignDragStartTests {
         harness.state.rotation.endTyping() // Done, if the keypad were still open
         await harness.settle()
         #expect(design.rotationController?.isActive == false)
-        let moved = try #require(design.selectedDragBody()?.lead)
+        let moved = try #require(design.selectedBody()?.lead)
         #expect(simd_distance(moved.basePosition, [1, 0.5, -2]) < 1e-4)
         #expect(abs(moved.yaw - typedYaw) < 1e-4)
     }

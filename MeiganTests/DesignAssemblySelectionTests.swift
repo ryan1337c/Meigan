@@ -15,15 +15,6 @@ import simd
 struct DesignAssemblySelectionTests {
     private let posix = Locale(identifier: "en_US_POSIX")
 
-    private func box(
-        _ w: Double, _ d: Double, _ h: Double,
-        at base: SIMD3<Float>,
-        yaw: Float = 0
-    ) throws -> DesignItem {
-        let dimensions = try #require(DesignDimensions(widthMeters: w, depthMeters: d, heightMeters: h))
-        return DesignItem(dimensions: dimensions, basePosition: base, yaw: yaw, planeNormal: [0, 1, 0])
-    }
-
     private func isClose(_ a: Float, _ b: Float) -> Bool { abs(a - b) < 1e-4 }
 
     // MARK: - Hold and tap

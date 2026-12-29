@@ -2,7 +2,7 @@
 //  SingleItemDragSupport.swift
 //  MeiganTests
 //
-//  Lets tests drag one Design Item without wrapping it in a `DesignDragBody` themselves.
+//  Lets tests drag one Design Item without wrapping it in a `DesignRigidBody` themselves.
 //
 
 import Foundation
@@ -20,7 +20,7 @@ extension DesignDragEngine {
         isFullyValid: ((DesignPlacementVolume, [DesignItem]) -> Bool)? = nil
     ) -> DesignItem {
         begin(
-            body: DesignDragBody(item), grabPoint: grabPoint, planeHit: planeHit, worldSupports: worldSupports,
+            body: DesignRigidBody(item), grabPoint: grabPoint, planeHit: planeHit, worldSupports: worldSupports,
             walls: walls, otherItems: otherItems, isFullyValid: isFullyValid
         ).lead
     }
@@ -36,7 +36,7 @@ extension DesignDragEngine {
         isFullyValid: @escaping (DesignPlacementVolume, [DesignItem]) -> Bool
     ) -> DesignDragStepResult {
         step(
-            body: DesignDragBody(item), target: target, now: now, worldSupports: worldSupports,
+            body: DesignRigidBody(item), target: target, now: now, worldSupports: worldSupports,
             walls: walls, otherItems: otherItems, isRoughlyValid: isRoughlyValid, isFullyValid: isFullyValid
         )
     }
@@ -54,7 +54,7 @@ extension DesignDragEngine {
         isFullyValid: @escaping (DesignPlacementVolume, [DesignItem]) -> Bool
     ) -> DesignDragStepResult {
         step(
-            body: DesignDragBody(item), target: DesignDragTarget(fixedXZ: targetXZ), worldSupports: worldSupports,
+            body: DesignRigidBody(item), target: DesignDragTarget(fixedXZ: targetXZ), worldSupports: worldSupports,
             walls: walls, otherItems: otherItems, isRoughlyValid: isRoughlyValid, isFullyValid: isFullyValid
         )
     }
@@ -63,7 +63,7 @@ extension DesignDragEngine {
 extension DesignItem {
     /// Same pose with the lowest point moved onto `surfaceY` at the given XZ.
     func resting(atX x: Float, z: Float, onSurfaceY surfaceY: Float, normal: SIMD3<Float>) -> DesignItem {
-        DesignDragBody(self).resting(at: SIMD2(x, z), onSurfaceY: surfaceY, normal: normal).lead
+        DesignRigidBody(self).resting(at: SIMD2(x, z), onSurfaceY: surfaceY, normal: normal).lead
     }
 }
 
@@ -77,7 +77,7 @@ extension DesignManipulationSolver {
         isValidVolume: @escaping (DesignPlacementVolume) -> Bool
     ) -> DesignDragStepResult {
         resolveDragStep(
-            body: DesignDragBody(item), targetPosition: targetPosition, targetNormal: targetNormal, walls: walls,
+            body: DesignRigidBody(item), targetPosition: targetPosition, targetNormal: targetNormal, walls: walls,
             otherItems: otherItems, isRoughlyValid: isValidVolume, isFullyValid: isValidVolume
         )
     }
@@ -90,7 +90,7 @@ extension DesignManipulationSolver {
         isFullyValid: @escaping (DesignPlacementVolume) -> Bool
     ) -> DesignDragStepResult {
         acceptedCommit(
-            proposed: proposed, current: DesignDragBody(current), walls: walls,
+            proposed: proposed, current: DesignRigidBody(current), walls: walls,
             otherItems: otherItems, isFullyValid: isFullyValid
         )
     }

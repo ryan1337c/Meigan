@@ -17,10 +17,6 @@ import simd
 struct DesignDeletionTests {
     private let posix = Locale(identifier: "en_US_POSIX")
 
-    private func box(_ w: Double, _ d: Double, _ h: Double) throws -> DesignShape {
-        .box(try #require(DesignDimensions(widthMeters: w, depthMeters: d, heightMeters: h)))
-    }
-
     /// A leg, a tabletop and a lamp stacked in contact, plus a chair standing apart.
     private struct Room {
         let harness: DesignPanelHarness

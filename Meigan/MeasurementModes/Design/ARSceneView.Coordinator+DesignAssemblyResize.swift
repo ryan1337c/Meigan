@@ -57,7 +57,7 @@ extension ARSceneView.Coordinator {
            state.selectionController.selectedItemIDs == request.itemIDs,
            let contacts = state.selectionController.assemblyContacts,
            let layout = state.selectionController.assemblyLayout {
-            let parts = state.session.items.filter { request.itemIDs.contains($0.id) }
+            let parts = state.session.items(withIDs: request.itemIDs)
             let resized = DesignAssemblyGeometry.resize(
                 request.dimension,
                 of: parts,

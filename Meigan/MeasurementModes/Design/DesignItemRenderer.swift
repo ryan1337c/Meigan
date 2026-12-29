@@ -178,7 +178,7 @@ final class DesignItemRenderer {
     }
 
     /// Billboards the selected item's edge labels to face the camera. Other items have none.
-    /// Positions use the live visual pose so a drag, twist, or level change is picked up even if
+    /// Positions use the live visual pose so a drag, rotation or level change is picked up even if
     /// `entry.item` were briefly stale.
     func updatePlacedBillboards(cameraWorld: SIMD3<Float>, cameraUp: SIMD3<Float>) {
         lastLabelCameraWorld = cameraWorld

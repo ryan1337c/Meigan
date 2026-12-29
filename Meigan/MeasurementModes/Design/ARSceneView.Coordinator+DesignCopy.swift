@@ -15,7 +15,7 @@ extension ARSceneView.Coordinator {
         // First, so a rotation that doesn't fit is undone before the poses are read.
         state.manipulationHandler?.cancelActiveManipulation()
         guard let selection = state.selectionController.selection else { return }
-        let items = state.session.items.filter { selection.itemIDs.contains($0.id) }
+        let items = state.session.items(withIDs: selection.itemIDs)
         guard let template = DesignPlacementTemplate(copying: items, touchedItemID: selection.touchedItemID) else { return }
 
         let copied = DesignCopiedSelection(id: UUID(), template: template, assembly: state.selectedAssemblySummary())

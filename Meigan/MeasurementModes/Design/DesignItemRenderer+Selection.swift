@@ -191,7 +191,7 @@ extension DesignItemRenderer {
     }
 
     /// Parents each label to the item visual at the local edge midpoint, so the
-    /// labels inherit drag, twist, and level changes from `visual.root`.
+    /// labels inherit drag, rotation and level changes from `visual.root`.
     static func attachEdgeLabels(_ labels: [Entity], to visual: RenderedItem, of item: DesignItem) {
         for (label, segment) in zip(labels, item.shape.localLabelSegments) {
             label.removeFromParent()

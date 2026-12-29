@@ -14,31 +14,12 @@ struct DesignEvenScalingTests {
     private let up = SIMD3<Float>(0, 1, 0)
     private let tilt = DesignOrientation.quaternion(from: DesignEulerAngles(degrees: 25, 40, 10))
 
-    private func box(_ w: Double, _ d: Double, _ h: Double) throws -> DesignShape {
-        .box(try #require(DesignDimensions(widthMeters: w, depthMeters: d, heightMeters: h)))
-    }
-
     private func torus(_ outer: Double, _ tube: Double) throws -> DesignShape {
         .torus(try #require(DesignTorusDimensions(outerDiameterMeters: outer, tubeDiameterMeters: tube)))
     }
 
     private func item(_ shape: DesignShape, at base: SIMD3<Float> = .zero) -> DesignItem {
         DesignItem(shape: shape, basePosition: base, yaw: 0, planeNormal: up)
-    }
-
-    private func fit(items: [DesignItem] = []) -> DesignAssemblyFit {
-        DesignAssemblyFit(
-            isClear: {
-                DesignCollisionGeometry.evaluateWallsAndPlacedItems(
-                    volume: DesignPlacementVolume(item: $0), walls: [], placedItems: items
-                ).isValid
-            },
-            overlapDepths: {
-                DesignWallCollision.overlapDepths(
-                    volume: DesignPlacementVolume(item: $0), walls: [], placedItems: items
-                )
-            }
-        )
     }
 
     private func value(_ item: DesignItem, _ id: DesignShapeParameterID) throws -> Double {

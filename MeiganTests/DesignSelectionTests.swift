@@ -6,10 +6,6 @@ import Testing
 struct DesignSelectionTests {
     private let posix = Locale(identifier: "en_US_POSIX")
 
-    private func dims(_ w: Double, _ d: Double, _ h: Double) throws -> DesignDimensions {
-        try #require(DesignDimensions(widthMeters: w, depthMeters: d, heightMeters: h))
-    }
-
     @Test func tapControllerSelectsSwitchesDismissesKeypadAndDeselects() {
         let controller = DesignSelectionController()
         let firstID = UUID()

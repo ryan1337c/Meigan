@@ -28,16 +28,16 @@ struct DesignAssemblyChangeTests {
         let leg = try place(0.05, 0.05, 0.7, at: [0, 0, 0], in: state)
         let top = try place(1, 1, 0.04, at: [0, 0.7, 0], in: state)
         let chair = try place(0.4, 0.4, 0.5, at: [2, 0, 0], in: state)
-        #expect(state.selectedDragBody() == nil)
+        #expect(state.selectedBody() == nil)
 
         state.selectionController.selectAssembly(touching: top.id, in: state.session.items)
-        let body = try #require(state.selectedDragBody())
+        let body = try #require(state.selectedBody())
         #expect(body.lead == top)
         #expect(Set(body.parts.map(\.id)) == [leg.id, top.id])
         #expect(state.unselectedItems == [chair])
 
         state.selectionController.select(chair.id)
-        #expect(state.selectedDragBody() == DesignDragBody(chair))
+        #expect(state.selectedBody() == DesignRigidBody(chair))
         #expect(state.unselectedItems == [leg, top])
     }
 
@@ -48,7 +48,7 @@ struct DesignAssemblyChangeTests {
         let cabinet = try place(0.5, 0.5, 1, at: [2, 0, 0], in: state)
         state.selectionController.selectAssembly(touching: top.id, in: state.session.items)
 
-        let body = try #require(state.selectedDragBody())
+        let body = try #require(state.selectedBody())
         // Top edge flush against the cabinet's side at x = 1.75.
         #expect(state.applyChanges(to: body.moved(by: [1.25, 0, 0]).parts))
         #expect(state.selectionController.selectedItemIDs == [leg.id, top.id])
@@ -63,7 +63,7 @@ struct DesignAssemblyChangeTests {
         let leg = try place(0.05, 0.05, 0.7, at: [0, 0, 0], in: state)
         let top = try place(1, 1, 0.04, at: [0, 0.7, 0], in: state)
         state.selectionController.selectAssembly(touching: top.id, in: state.session.items)
-        let moved = try #require(state.selectedDragBody()).moved(by: [0, 0, 1])
+        let moved = try #require(state.selectedBody()).moved(by: [0, 0, 1])
 
         #expect(state.applyChanges(to: moved.parts))
         #expect(state.session.item(withID: leg.id)?.basePosition == [0, 0, 1])
@@ -74,6 +74,6 @@ struct DesignAssemblyChangeTests {
         let remaining = state.session.items
         #expect(!state.applyChanges(to: moved.moved(by: [0, 0, 1]).parts))
         #expect(state.session.items == remaining)
-        #expect(state.selectedDragBody() == nil)
+        #expect(state.selectedBody() == nil)
     }
 }

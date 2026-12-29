@@ -15,25 +15,8 @@ struct DesignAssemblyWidthDepthTests {
     /// Existing placed-item overlap tolerance.
     private let tolerance = 0.0005
 
-    private func box(_ w: Double, _ d: Double, _ h: Double, at base: SIMD3<Float>, yaw: Float = 0) throws -> DesignItem {
-        item(.box(try #require(DesignDimensions(widthMeters: w, depthMeters: d, heightMeters: h))), at: base, yaw: yaw)
-    }
-
     private func item(_ shape: DesignShape, at base: SIMD3<Float>, yaw: Float = 0) -> DesignItem {
         DesignItem(shape: shape, basePosition: base, yaw: yaw, planeNormal: [0, 1, 0])
-    }
-
-    private func fit(items: [DesignItem] = []) -> DesignAssemblyFit {
-        DesignAssemblyFit(
-            isClear: {
-                DesignCollisionGeometry.evaluateWallsAndPlacedItems(
-                    volume: DesignPlacementVolume(item: $0), walls: [], placedItems: items
-                ).isValid
-            },
-            overlapDepths: {
-                DesignWallCollision.overlapDepths(volume: DesignPlacementVolume(item: $0), walls: [], placedItems: items)
-            }
-        )
     }
 
     /// An assembly as it was held. The last part is the one touched, unless given.

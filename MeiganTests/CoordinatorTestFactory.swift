@@ -9,7 +9,9 @@ import SwiftUI
 @testable import Meigan
 
 extension ARSceneView.Coordinator {
-    static func forTesting() -> ARSceneView.Coordinator {
+    static func forTesting(
+        sceneStatus: Binding<DesignSceneStatus> = .constant(DesignSceneStatus())
+    ) -> ARSceneView.Coordinator {
         ARSceneView.Coordinator(
             isCoachingActive: .constant(false),
             isRelocalizing: .constant(false),
@@ -35,7 +37,7 @@ extension ARSceneView.Coordinator {
             trackingGuideMessage: .constant(""),
             trackingGuideKind: .constant(.instruction),
             identifyDetections: .constant([]),
-            designSceneStatus: .constant(DesignSceneStatus())
+            designSceneStatus: sceneStatus
         )
     }
 }

@@ -10,7 +10,7 @@ import simd
 
 nonisolated extension DesignAssemblyGeometry {
     /// Point `body` rotates about: an item's own centre, or the centre of an assembly's overall box.
-    static func rotationPivot(of body: DesignDragBody) -> SIMD3<Float> {
+    static func rotationPivot(of body: DesignRigidBody) -> SIMD3<Float> {
         guard body.parts.count > 1,
               let bounds = DesignAssemblyBounds(items: body.parts, touchedItemID: body.lead.id)
         else { return body.lead.centerPosition }
@@ -23,7 +23,7 @@ nonisolated extension DesignAssemblyGeometry {
     /// Call it with the pose from before the whole rotation rather than the previous step's result,
     /// so rounding can't build up and pull the parts of an assembly apart.
     static func rotate(
-        _ start: DesignDragBody,
+        _ start: DesignRigidBody,
         toLeadOrientation leadOrientation: simd_quatf,
         about pivot: SIMD3<Float>,
         contactY: Float

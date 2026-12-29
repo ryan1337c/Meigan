@@ -72,7 +72,7 @@ final class DesignJoystickController {
         if hasRotatedThisPush { return rotation.isActive }
         guard state.manipulationHandler?.isDragging != true,
               state.pinchController?.isPinching != true,
-              let body = state.selectedDragBody(),
+              let body = state.selectedBody(),
               rotation.begin(body)
         else { return false }
         hasRotatedThisPush = true

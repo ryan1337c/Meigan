@@ -23,7 +23,7 @@ nonisolated extension DesignAssemblyResizePlan {
               let bounds = parts.first.flatMap({ DesignAssemblyBounds(items: parts, touchedItemID: $0.id) })
         else { throw .partsWouldSeparate }
 
-        let floorIDs = Set(zip(parts, extents).filter { $1.lowerBound <= floorY + DesignDragBody.restingToleranceMeters }.map(\.0.id))
+        let floorIDs = Set(zip(parts, extents).filter { $1.lowerBound <= floorY + DesignRigidBody.restingToleranceMeters }.map(\.0.id))
         let ridingIDs = contacts.parts(restingOn: floorIDs)
         let roles: [Role] = try parts.map { part throws(DesignAssemblyResizeBlock) in
             if floorIDs.contains(part.id) { return try growingRole(for: part) }

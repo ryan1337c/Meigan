@@ -15,7 +15,7 @@ nonisolated struct DesignBodySweep {
     /// Rounds allowed for parts to agree on one stopping point before giving up on the move.
     private static let maxSettleRounds = 8
 
-    let body: DesignDragBody
+    let body: DesignRigidBody
     private let origins: [DesignPlacementVolume]
     private let walls: [DesignWallPlane]
     private let isRoughlyValidVolume: (DesignPlacementVolume) -> Bool
@@ -23,7 +23,7 @@ nonisolated struct DesignBodySweep {
 
     /// `isRoughlyValid` is the cheap walls-and-items test; `isFullyValid` adds the scene mesh.
     init(
-        body: DesignDragBody,
+        body: DesignRigidBody,
         walls: [DesignWallPlane],
         isRoughlyValid: @escaping (DesignPlacementVolume) -> Bool,
         isFullyValid: @escaping (DesignPlacementVolume) -> Bool
@@ -37,7 +37,7 @@ nonisolated struct DesignBodySweep {
 
     /// True when `moved` (the same parts, in the same order) is clear and no part has crossed a
     /// wall it started in front of.
-    func isFullyValid(_ moved: DesignDragBody) -> Bool {
+    func isFullyValid(_ moved: DesignRigidBody) -> Bool {
         zip(origins, moved.volumes).allSatisfy { origin, volume in
             !DesignWallCollision.crossesStartSide(from: origin, to: volume, walls: walls)
                 && isFullyValidVolume(volume)
@@ -98,28 +98,17 @@ nonisolated struct DesignBodySweep {
                 reached = next
                 continue
             }
-            let roughContact = isRough ? next : furthestFraction(from: reached, to: next) {
+            let roughContact = isRough ? next : DesignManipulationSolver.furthestFraction(from: reached, to: next) {
                 isRoughlyValid(part: part, at: start + travel * $0)
             }
             if isFullyValid(part: part, at: start + travel * roughContact) {
                 return travel * roughContact
             }
-            return travel * furthestFraction(from: reached, to: roughContact) {
+            return travel * DesignManipulationSolver.furthestFraction(from: reached, to: roughContact) {
                 isFullyValid(part: part, at: start + travel * $0)
             }
         }
         return nil
-    }
-
-    /// Largest fraction found valid between a valid one and a blocked one.
-    private func furthestFraction(from valid: Float, to blocked: Float, isValid: (Float) -> Bool) -> Float {
-        var valid = valid
-        var blocked = blocked
-        for _ in 0..<DesignManipulationSolver.binarySearchSteps {
-            let middle = (valid + blocked) * 0.5
-            if isValid(middle) { valid = middle } else { blocked = middle }
-        }
-        return valid
     }
 
     private func isRoughlyValid(part: Int, at offset: SIMD3<Float>) -> Bool {

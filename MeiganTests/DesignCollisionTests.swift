@@ -4,10 +4,6 @@ import simd
 @testable import Meigan
 
 struct DesignCollisionTests {
-    private func dims(_ w: Double, _ d: Double, _ h: Double) throws -> DesignDimensions {
-        try #require(DesignDimensions(widthMeters: w, depthMeters: d, heightMeters: h))
-    }
-
     // MARK: - Placed Design Item OBB–OBB overlap
 
     @Test func placedItemOverlapDetectsIntersectionAndAllowsFlushOrStackedItems() throws {

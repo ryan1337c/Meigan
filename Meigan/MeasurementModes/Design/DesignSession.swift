@@ -35,6 +35,11 @@ final class DesignSession {
         items.first { $0.id == id }
     }
 
+    /// Placed items with these IDs, in the order they were placed.
+    func items(withIDs ids: Set<UUID>) -> [DesignItem] {
+        items.filter { ids.contains($0.id) }
+    }
+
     /// Commits every one of `newItems` as they are, or none if they don't all fit under `maxCount`.
     @discardableResult
     func place(_ newItems: [DesignItem]) -> Bool {

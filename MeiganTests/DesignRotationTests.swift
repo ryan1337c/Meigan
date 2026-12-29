@@ -4,10 +4,6 @@ import simd
 @testable import Meigan
 
 struct DesignRotationTests {
-    private func dims(_ w: Double, _ d: Double, _ h: Double) throws -> DesignDimensions {
-        try #require(DesignDimensions(widthMeters: w, depthMeters: d, heightMeters: h))
-    }
-
     private func degrees(_ q: simd_quatf) -> DesignRotationDegrees {
         DesignRotationDegrees(DesignOrientation.euler(of: q))
     }

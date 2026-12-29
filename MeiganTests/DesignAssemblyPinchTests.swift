@@ -29,10 +29,6 @@ struct DesignAssemblyPinchTests {
         }
     }
 
-    private func box(_ w: Double, _ d: Double, _ h: Double) throws -> DesignShape {
-        .box(try #require(DesignDimensions(widthMeters: w, depthMeters: d, heightMeters: h)))
-    }
-
     /// A held pedestal table, 60 × 40 × 45 cm overall, below a shelf that isn't part of it.
     private func heldTable(unit: DesignInputUnit = .centimeters) async throws -> Scene {
         let harness = DesignPanelHarness(unit: unit, locale: posix)

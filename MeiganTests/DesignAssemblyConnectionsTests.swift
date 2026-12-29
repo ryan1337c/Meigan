@@ -11,15 +11,6 @@ import simd
 @testable import Meigan
 
 struct DesignAssemblyConnectionsTests {
-    private func box(
-        _ w: Double, _ d: Double, _ h: Double,
-        at base: SIMD3<Float>,
-        yaw: Float = 0
-    ) throws -> DesignItem {
-        let dimensions = try #require(DesignDimensions(widthMeters: w, depthMeters: d, heightMeters: h))
-        return item(.box(dimensions), at: base, yaw: yaw)
-    }
-
     private func item(_ shape: DesignShape, at base: SIMD3<Float>, yaw: Float = 0) -> DesignItem {
         DesignItem(shape: shape, basePosition: base, yaw: yaw, planeNormal: SIMD3<Float>(0, 1, 0))
     }

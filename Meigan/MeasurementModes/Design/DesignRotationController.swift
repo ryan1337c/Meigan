@@ -19,7 +19,7 @@ import simd
 final class DesignRotationController {
     private struct Session {
         /// Pose every step is measured from.
-        private(set) var start: DesignDragBody
+        private(set) var start: DesignRigidBody
         private(set) var pivot: SIMD3<Float>
         /// Height of the lowest point when the rotation began (the support it rests on).
         let contactY: Float
@@ -31,7 +31,7 @@ final class DesignRotationController {
         private(set) var hasTilted = false
         private var untiltedLeadOrientation: simd_quatf
 
-        init(_ body: DesignDragBody) {
+        init(_ body: DesignRigidBody) {
             start = body
             pivot = DesignAssemblyGeometry.rotationPivot(of: body)
             contactY = body.lowestY
@@ -55,7 +55,7 @@ final class DesignRotationController {
         var partIDs: [UUID] { start.parts.map(\.id) }
 
         /// Measures later steps from `body`, after something else changed the parts.
-        mutating func restart(from body: DesignDragBody) {
+        mutating func restart(from body: DesignRigidBody) {
             start = body
             pivot = DesignAssemblyGeometry.rotationPivot(of: body)
         }
@@ -83,7 +83,7 @@ final class DesignRotationController {
     var isShowingBlocked: Bool { session?.isBlocked ?? false }
 
     @discardableResult
-    func begin(_ body: DesignDragBody) -> Bool {
+    func begin(_ body: DesignRigidBody) -> Bool {
         if session?.partIDs == body.parts.map(\.id) {
             session?.restartTiltTracking()
             return true
@@ -153,7 +153,7 @@ final class DesignRotationController {
     /// One panel change: live edits behave like a gesture in progress; a final edit releases it.
     func apply(_ edit: DesignRotationEdit) {
         guard let item = coordinator?.designCoordinatorState.session.item(withID: edit.itemID),
-              begin(DesignDragBody(item))
+              begin(DesignRigidBody(item))
         else { return }
         update(to: DesignOrientation.quaternion(from: edit.degrees.euler))
         if edit.isFinal { finish() }
@@ -162,11 +162,11 @@ final class DesignRotationController {
     // MARK: - Private
 
     /// The stored parts being rotated, so a size change made meanwhile is kept.
-    private var rotatingBody: DesignDragBody? {
+    private var rotatingBody: DesignRigidBody? {
         guard let session, let store = coordinator?.designCoordinatorState.session else { return nil }
         let parts = session.partIDs.compactMap(store.item(withID:))
         guard parts.count == session.partIDs.count else { return nil }
-        return DesignDragBody(parts: parts, leadID: session.start.lead.id)
+        return DesignRigidBody(parts: parts, leadID: session.start.lead.id)
     }
 
     /// Measures from the parts as they are now if a size changed since the last step, and carries
@@ -198,22 +198,8 @@ final class DesignRotationController {
     /// True when every part is clear of everything outside the selection.
     private func fits(_ parts: [DesignItem]) -> Bool {
         guard let coordinator else { return true }
-        let state = coordinator.designCoordinatorState
-        let partIDs = Set(parts.map(\.id))
-        let others = state.session.items.filter { !partIDs.contains($0.id) }
-        let volumes = parts.map(DesignPlacementVolume.init(item:))
-        guard let frame = coordinator.arView?.session.currentFrame else {
-            return volumes.allSatisfy {
-                DesignCollisionGeometry.evaluateWallsAndPlacedItems(volume: $0, walls: [], placedItems: others).isValid
-            }
-        }
-        let column = frame.camera.transform.columns.3
-        return state.collisionChecker.checkFit(
-            volumes: volumes,
-            in: frame,
-            cameraPosition: SIMD3<Float>(column.x, column.y, column.z),
-            placedItems: others
-        ).isValid
+        let fit = coordinator.currentDesignFit(excluding: Set(parts.map(\.id)))
+        return parts.allSatisfy(fit.isClear)
     }
 
     /// Commits `parts` (if given), sets the selection tint, and republishes the panel status.

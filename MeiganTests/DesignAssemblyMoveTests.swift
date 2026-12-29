@@ -17,11 +17,6 @@ struct DesignAssemblyMoveTests {
 
     // MARK: - Scene
 
-    private func box(_ w: Double, _ d: Double, _ h: Double, at base: SIMD3<Float>) throws -> DesignItem {
-        let dimensions = try #require(DesignDimensions(widthMeters: w, depthMeters: d, heightMeters: h))
-        return DesignItem(dimensions: dimensions, basePosition: base, yaw: 0, planeNormal: up)
-    }
-
     /// 1.2 × 0.8 m top, 4 cm thick, on four 5 cm legs centred 0.5 m and 0.3 m from the middle.
     /// The top is first, so it is the part that was touched.
     private func table(at center: SIMD3<Float> = .zero, legHeight: Double = 0.7) throws -> [DesignItem] {
@@ -61,7 +56,7 @@ struct DesignAssemblyMoveTests {
     // MARK: - Dragging
 
     private struct Drag {
-        var body: DesignDragBody
+        var body: DesignRigidBody
         var engine: DesignDragEngine
         var wasBlocked = false
     }
@@ -81,7 +76,7 @@ struct DesignAssemblyMoveTests {
             ).isValid
         }
         var drag = Drag(
-            body: try #require(DesignDragBody(parts: parts, leadID: parts[0].id)), engine: DesignDragEngine()
+            body: try #require(DesignRigidBody(parts: parts, leadID: parts[0].id)), engine: DesignDragEngine()
         )
         drag.body = drag.engine.begin(
             body: drag.body, planeHit: nil, worldSupports: supports,
@@ -242,14 +237,14 @@ struct DesignAssemblyMoveTests {
         grab: SIMD3<Float>,
         to end: SIMD3<Float>,
         others: [DesignItem]
-    ) throws -> (body: DesignDragBody, heldHeights: [Float]) {
+    ) throws -> (body: DesignRigidBody, heldHeights: [Float]) {
         let supports = [surface()] + others.flatMap(DesignSupportSurface.itemSupports)
         let fits: (DesignPlacementVolume, [DesignItem]) -> Bool = { volume, placed in
             DesignCollisionGeometry.evaluateWallsAndPlacedItems(volume: volume, walls: [], placedItems: placed).isValid
         }
         var engine = DesignDragEngine()
         var body = engine.begin(
-            body: try #require(DesignDragBody(parts: parts, leadID: parts[0].id)),
+            body: try #require(DesignRigidBody(parts: parts, leadID: parts[0].id)),
             grabPoint: grab, planeHit: nil, worldSupports: supports, otherItems: others, isFullyValid: fits
         )
         var heldHeights: [Float] = []

@@ -3,8 +3,8 @@
 //  Meigan
 //
 //  One-finger drag support + collision stepping for one Design Item or a whole Design Assembly:
-//  overlap hysteresis chooses real supports
-//  (plane or mesh band), pointing chooses item tops to climb, then the solver slides on that plane.
+//  overlap hysteresis chooses real supports (plane or mesh band), pointing chooses item tops to
+//  climb, then the solver slides on that plane.
 //
 
 import Foundation
@@ -37,18 +37,18 @@ struct DesignDragEngine {
     }
 
     /// Starts a drag. If `body` already overlaps, it is depenetrated first and the
-    /// repaired pose is returned so the grab offset stays attached to the clear box.
+    /// repaired pose is returned so the grab offset stays attached to the clear body.
     /// Prefer passing `grabPoint` (the 3D world hit on the grabbed part's mesh) so `grabOffsetXZ`
     /// captures only the local horizontal offset on the body without camera-angle parallax.
     mutating func begin(
-        body: DesignDragBody,
+        body: DesignRigidBody,
         grabPoint: SIMD3<Float>? = nil,
         planeHit: SIMD3<Float>?,
         worldSupports: [DesignSupportSurface],
         walls: [DesignWallPlane] = [],
         otherItems: [DesignItem] = [],
         isFullyValid: ((DesignPlacementVolume, [DesignItem]) -> Bool)? = nil
-    ) -> DesignDragBody {
+    ) -> DesignRigidBody {
         var current = body
         if let isFullyValid, !current.isClear({ isFullyValid($0, otherItems) }) {
             current = DesignManipulationSolver.repairedPose(
@@ -85,7 +85,7 @@ struct DesignDragEngine {
     }
 
     static func supportHeight(
-        for body: DesignDragBody,
+        for body: DesignRigidBody,
         supportID: DesignSupportID?,
         supports: [DesignSupportSurface]
     ) -> Float {
@@ -98,7 +98,7 @@ struct DesignDragEngine {
     /// One drag update. The support is decided once, from footprints placed under the finger
     /// at each candidate's anchor, then the body is resolved on that support.
     mutating func step(
-        body: DesignDragBody,
+        body: DesignRigidBody,
         target: DesignDragTarget,
         now: TimeInterval = ProcessInfo.processInfo.systemUptime,
         worldSupports: [DesignSupportSurface],
@@ -107,6 +107,9 @@ struct DesignDragEngine {
         isRoughlyValid: @escaping (DesignPlacementVolume, [DesignItem]) -> Bool,
         isFullyValid: @escaping (DesignPlacementVolume, [DesignItem]) -> Bool
     ) -> DesignDragStepResult {
+        let scene = DesignDragScene(
+            walls: walls, otherItems: otherItems, isRoughlyValid: isRoughlyValid, isFullyValid: isFullyValid
+        )
         var worldSupports = worldSupports
         if supportID == .floorFallback, let fallbackFloorY {
             worldSupports.append(DesignFloorFallback.surface(atY: fallbackFloorY))
@@ -122,10 +125,7 @@ struct DesignDragEngine {
             currentSurface: currentSurface,
             activePlaneY: activePlaneY,
             worldSupports: worldSupports,
-            walls: walls,
-            otherItems: otherItems,
-            isRoughlyValid: isRoughlyValid,
-            isFullyValid: isFullyValid
+            scene: scene
         )
 
         let anchorFor: (DesignSupportSurface) -> CandidateAnchor = { surface in
@@ -168,11 +168,8 @@ struct DesignDragEngine {
             footprintOn: footprintOn,
             pointedTop: pointedTop,
             worldSupports: worldSupports,
-            walls: walls,
-            otherItems: otherItems,
-            allowsFallbackDrop: !locked(.floorFallback),
-            isRoughlyValid: isRoughlyValid,
-            isFullyValid: isFullyValid
+            scene: scene,
+            allowsFallbackDrop: !locked(.floorFallback)
         )
         if let before, supportID != before {
             let lockY = grabPlaneY ?? body.lowestY
@@ -193,17 +190,14 @@ struct DesignDragEngine {
     /// The dragged body is judged where it would sit if it stayed on its current support, so a fast
     /// swipe that outruns its last pose is not mistaken for pointing past it.
     private func pointedTop(
-        body: DesignDragBody,
+        body: DesignRigidBody,
         target: DesignDragTarget,
         currentSurface: DesignSupportSurface?,
         activePlaneY: Float,
         worldSupports: [DesignSupportSurface],
-        walls: [DesignWallPlane],
-        otherItems: [DesignItem],
-        isRoughlyValid: @escaping (DesignPlacementVolume, [DesignItem]) -> Bool,
-        isFullyValid: @escaping (DesignPlacementVolume, [DesignItem]) -> Bool
+        scene: DesignDragScene
     ) -> DesignSupportID? {
-        guard let hit = DesignPointedTop.hit(target: target, draggedID: body.lead.id, otherItems: otherItems),
+        guard let hit = DesignPointedTop.hit(target: target, draggedID: body.lead.id, otherItems: scene.otherItems),
               hit.supportID != supportID
         else { return nil }
 
@@ -213,10 +207,7 @@ struct DesignDragEngine {
                 body: body,
                 support: currentSurface,
                 targetXZ: target.xz(atY: activePlaneY),
-                walls: walls,
-                otherItems: items(otherItems, excludingSupport: currentSurface.id),
-                isRoughlyValid: isRoughlyValid,
-                isFullyValid: isFullyValid
+                scene: scene.excluding(currentSurface.id)
             )
             staying = body.moved(to: stayed.basePosition, planeNormal: stayed.planeNormal)
         }
@@ -250,7 +241,7 @@ struct DesignDragEngine {
     /// - All other surfaces: evaluated at `surface.heightY` with the zero-parallax `grabOffsetXZ`.
     private static func candidateAnchor(
         for surface: DesignSupportSurface,
-        body: DesignDragBody,
+        body: DesignRigidBody,
         currentID: DesignSupportID?,
         pointedTop: DesignSupportID?,
         activePlaneY: Float,
@@ -297,17 +288,14 @@ struct DesignDragEngine {
 
     private mutating func resolve(
         _ decision: DesignSupportDecision,
-        body: DesignDragBody,
+        body: DesignRigidBody,
         target: DesignDragTarget,
         anchorFor: (DesignSupportSurface) -> CandidateAnchor,
         footprintOn: (DesignSupportSurface) -> DesignContactFootprint,
         pointedTop: DesignSupportID?,
         worldSupports: [DesignSupportSurface],
-        walls: [DesignWallPlane],
-        otherItems: [DesignItem],
-        allowsFallbackDrop: Bool,
-        isRoughlyValid: @escaping (DesignPlacementVolume, [DesignItem]) -> Bool,
-        isFullyValid: @escaping (DesignPlacementVolume, [DesignItem]) -> Bool
+        scene: DesignDragScene,
+        allowsFallbackDrop: Bool
     ) -> DesignDragStepResult {
         switch decision {
         case .remain(let support):
@@ -316,10 +304,7 @@ struct DesignDragEngine {
                 body: body,
                 support: support,
                 targetXZ: anchorFor(support).xz,
-                walls: walls,
-                otherItems: items(otherItems, excludingSupport: support.id),
-                isRoughlyValid: isRoughlyValid,
-                isFullyValid: isFullyValid
+                scene: scene.excluding(support.id)
             )
 
         case .moveTo(let support):
@@ -331,10 +316,7 @@ struct DesignDragEngine {
                     footprintOn: footprintOn,
                     pointedTop: pointedTop,
                     worldSupports: worldSupports,
-                    walls: walls,
-                    otherItems: otherItems,
-                    isRoughlyValid: isRoughlyValid,
-                    isFullyValid: isFullyValid
+                    scene: scene
                 )
             }
             if support.heightY < body.lowestY - DesignSupportResolver.heightMatchToleranceMeters {
@@ -343,10 +325,7 @@ struct DesignDragEngine {
                     destination: support,
                     anchorFor: anchorFor,
                     worldSupports: worldSupports,
-                    walls: walls,
-                    otherItems: otherItems,
-                    isRoughlyValid: isRoughlyValid,
-                    isFullyValid: isFullyValid
+                    scene: scene
                 )
             }
             supportID = support.id
@@ -354,27 +333,21 @@ struct DesignDragEngine {
                 body: body,
                 support: support,
                 targetXZ: anchorFor(support).xz,
-                walls: walls,
-                otherItems: items(otherItems, excludingSupport: support.id),
-                isRoughlyValid: isRoughlyValid,
-                isFullyValid: isFullyValid
+                scene: scene.excluding(support.id)
             )
 
         case .holdAtExit(let support):
             if allowsFallbackDrop, let floor = DesignFloorFallback.surface(
                 below: support.heightY,
                 supports: worldSupports,
-                otherItems: otherItems
+                otherItems: scene.otherItems
             ) {
                 return resolveDrop(
                     body: body,
                     destination: floor,
                     anchorFor: anchorFor,
                     worldSupports: worldSupports,
-                    walls: walls,
-                    otherItems: otherItems,
-                    isRoughlyValid: isRoughlyValid,
-                    isFullyValid: isFullyValid
+                    scene: scene
                 )
             }
             return holdAtExit(body: body, support: support, targetXZ: anchorFor(support).xz, blocked: false)
@@ -382,16 +355,13 @@ struct DesignDragEngine {
     }
 
     private mutating func resolveClimb(
-        body: DesignDragBody,
+        body: DesignRigidBody,
         support: DesignSupportSurface,
         anchorFor: (DesignSupportSurface) -> CandidateAnchor,
         footprintOn: (DesignSupportSurface) -> DesignContactFootprint,
         pointedTop: DesignSupportID?,
         worldSupports: [DesignSupportSurface],
-        walls: [DesignWallPlane],
-        otherItems: [DesignItem],
-        isRoughlyValid: @escaping (DesignPlacementVolume, [DesignItem]) -> Bool,
-        isFullyValid: @escaping (DesignPlacementVolume, [DesignItem]) -> Bool
+        scene: DesignDragScene
     ) -> DesignDragStepResult {
         // Try the preferred climb target first; if occupied (e.g., another item is already
         // stacked on it), fall through to any higher qualifying support before staying put.
@@ -412,13 +382,12 @@ struct DesignDragEngine {
 
         for candidate in candidates {
             let anchor = anchorFor(candidate)
-            let climbObstacles = items(otherItems, excludingSupport: candidate.id)
-            let fits: (DesignDragBody) -> Bool = { $0.isClear { isFullyValid($0, climbObstacles) } }
+            let climbScene = scene.excluding(candidate.id)
             let climbed = body.resting(at: anchor.xz, onSurfaceY: candidate.heightY, normal: candidate.normal)
-            guard fits(climbed) else { continue }
+            guard climbScene.isClear(climbed) else { continue }
 
             let lifted = body.resting(at: body.baseXZ, onSurfaceY: candidate.heightY, normal: candidate.normal)
-            let start = fits(lifted) ? lifted : climbed
+            let start = climbScene.isClear(lifted) ? lifted : climbed
             supportID = candidate.id
             grabPlaneY = anchor.planeY
             grabOffsetXZ = anchor.offsetXZ
@@ -426,10 +395,7 @@ struct DesignDragEngine {
                 body: start,
                 support: candidate,
                 targetXZ: anchor.xz,
-                walls: walls,
-                otherItems: climbObstacles,
-                isRoughlyValid: isRoughlyValid,
-                isFullyValid: isFullyValid
+                scene: climbScene
             )
         }
 
@@ -438,10 +404,7 @@ struct DesignDragEngine {
                 body: body,
                 support: current,
                 targetXZ: anchorFor(current).xz,
-                walls: walls,
-                otherItems: items(otherItems, excludingSupport: current.id),
-                isRoughlyValid: isRoughlyValid,
-                isFullyValid: isFullyValid
+                scene: scene.excluding(current.id)
             )
         }
         return DesignDragStepResult(
@@ -452,14 +415,11 @@ struct DesignDragEngine {
     }
 
     private mutating func resolveDrop(
-        body: DesignDragBody,
+        body: DesignRigidBody,
         destination: DesignSupportSurface,
         anchorFor: (DesignSupportSurface) -> CandidateAnchor,
         worldSupports: [DesignSupportSurface],
-        walls: [DesignWallPlane],
-        otherItems: [DesignItem],
-        isRoughlyValid: @escaping (DesignPlacementVolume, [DesignItem]) -> Bool,
-        isFullyValid: @escaping (DesignPlacementVolume, [DesignItem]) -> Bool
+        scene: DesignDragScene
     ) -> DesignDragStepResult {
         let destAnchor = anchorFor(destination)
         let targetXZ = destAnchor.xz
@@ -471,12 +431,11 @@ struct DesignDragEngine {
             exitDirection = targetXZ - body.baseXZ
         }
 
-        let dropObstacles = items(otherItems, excludingSupport: destination.id)
-        let fits: (DesignDragBody) -> Bool = { $0.isClear { isFullyValid($0, dropObstacles) } }
+        let dropScene = scene.excluding(destination.id)
 
         // Land where the finger is when that spot is clear.
         let atTarget = body.resting(at: targetXZ, onSurfaceY: destination.heightY, normal: destination.normal)
-        if fits(atTarget) {
+        if dropScene.isClear(atTarget) {
             land(on: destination, planeY: destAnchor.planeY)
             return DesignDragStepResult(basePosition: atTarget.basePosition, planeNormal: destination.normal, wasBlocked: false)
         }
@@ -501,16 +460,13 @@ struct DesignDragEngine {
         let landings = starts.flatMap { start in (0...attempts).map { start + nudge * Float($0) } }
         for xz in landings {
             let start = body.resting(at: xz, onSurfaceY: destination.heightY, normal: destination.normal)
-            guard fits(start) else { continue }
+            guard dropScene.isClear(start) else { continue }
             land(on: destination, planeY: destAnchor.planeY)
             let slid = resolveOnSupport(
                 body: start,
                 support: destination,
                 targetXZ: targetXZ,
-                walls: walls,
-                otherItems: dropObstacles,
-                isRoughlyValid: isRoughlyValid,
-                isFullyValid: isFullyValid
+                scene: dropScene
             )
             return DesignDragStepResult(basePosition: slid.basePosition, planeNormal: slid.planeNormal, wasBlocked: false)
         }
@@ -534,7 +490,7 @@ struct DesignDragEngine {
     /// Parks the body at the exit edge. A clean edge hold is not a block (no red);
     /// `blocked` is true only when a drop was attempted and something real stopped it.
     private mutating func holdAtExit(
-        body: DesignDragBody,
+        body: DesignRigidBody,
         support: DesignSupportSurface,
         targetXZ: SIMD2<Float>,
         blocked: Bool
@@ -566,13 +522,10 @@ struct DesignDragEngine {
     }
 
     private func resolveOnSupport(
-        body: DesignDragBody,
+        body: DesignRigidBody,
         support: DesignSupportSurface,
         targetXZ: SIMD2<Float>,
-        walls: [DesignWallPlane],
-        otherItems: [DesignItem],
-        isRoughlyValid: @escaping (DesignPlacementVolume, [DesignItem]) -> Bool,
-        isFullyValid: @escaping (DesignPlacementVolume, [DesignItem]) -> Bool
+        scene: DesignDragScene
     ) -> DesignDragStepResult {
         let start = abs(body.lowestY - support.heightY) < 1e-4
             ? body
@@ -581,10 +534,10 @@ struct DesignDragEngine {
             body: start,
             targetPosition: SIMD3<Float>(targetXZ.x, start.basePosition.y, targetXZ.y),
             targetNormal: support.normal,
-            walls: walls,
-            otherItems: otherItems,
-            isRoughlyValid: { isRoughlyValid($0, otherItems) },
-            isFullyValid: { isFullyValid($0, otherItems) }
+            walls: scene.walls,
+            otherItems: scene.otherItems,
+            isRoughlyValid: { scene.isRoughlyValid($0, scene.otherItems) },
+            isFullyValid: { scene.isFullyValid($0, scene.otherItems) }
         )
     }
 
@@ -596,10 +549,5 @@ struct DesignDragEngine {
             return match
         }
         return nil
-    }
-
-    private func items(_ others: [DesignItem], excludingSupport id: DesignSupportID) -> [DesignItem] {
-        guard case .item(let supportID, _) = id else { return others }
-        return others.filter { $0.id != supportID }
     }
 }
