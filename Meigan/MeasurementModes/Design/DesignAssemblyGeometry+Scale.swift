@@ -3,7 +3,8 @@
 //  Meigan
 //
 //  Even scaling: every parameter grows or shrinks by one factor about a fixed point on the
-//  support, stopping at contact or at the first parameter to reach its limit.
+//  support, stopping at contact or at the first parameter to reach its limit. Touching parts of an
+//  assembly are kept in touch, which can take a move of a millimetre or so.
 //
 
 import Foundation
@@ -22,15 +23,21 @@ nonisolated extension DesignAssemblyGeometry {
     ///
     /// The result is always worked out from `start`, so repeated calls during one gesture don't
     /// build up rounding.
-    /// - Parameter reached: Factor the body is at now; the change is checked from there on.
+    /// - Parameters:
+    ///   - reached: Factor the body is at now; the change is checked from there on.
+    ///   - spacing: Spacing of `start`'s parts. Pass it when scaling the same `start` repeatedly.
     static func scale(
         _ start: DesignDragBody,
         from reached: Double = 1,
         to requested: Double,
+        spacing: DesignAssemblySpacing? = nil,
         fit: DesignAssemblyFit
     ) -> DesignScaledBody {
         let center = start.baseCenter
-        func scaled(_ factor: Double) -> DesignDragBody? { start.evenlyScaled(by: factor, about: center) }
+        let spacing = spacing ?? DesignAssemblySpacing(parts: start.parts)
+        func scaled(_ factor: Double) -> DesignDragBody? {
+            start.evenlyScaled(by: factor, about: center).flatMap { spacing.settled($0, factor: Float(factor)) }
+        }
 
         guard let current = scaled(reached) else { return DesignScaledBody(factor: 1, body: start) }
         guard requested.isFinite else { return DesignScaledBody(factor: reached, body: current) }

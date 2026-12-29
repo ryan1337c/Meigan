@@ -50,8 +50,9 @@ struct DesignScannedSurfaceTests {
         let leg = item(try cylinder(0.1, 0.3), at: .zero)
         let top = item(try cylinder(0.4, 0.03), at: SIMD3(0, 0.3, 0))
         let parts = [leg, top]
-        let resized = DesignAssemblyGeometry.resizeHeight(
-            of: parts, contacts: DesignAssemblyContacts(parts: parts), to: 2, fit: room().fit
+        let resized = DesignAssemblyGeometry.resize(
+            .height, of: parts, contacts: DesignAssemblyContacts(parts: parts),
+            layout: DesignAssemblyLayout(parts: parts, touchedItemID: leg.id), to: 2, fit: room().fit
         )
         #expect(abs(undersideY - resized[1].highestY) <= tolerance)
         #expect(resized[1].shape == top.shape)

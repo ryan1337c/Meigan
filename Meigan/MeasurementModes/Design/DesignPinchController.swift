@@ -13,6 +13,7 @@ final class DesignPinchController {
     private struct Session {
         let selection: DesignSelection
         let start: DesignDragBody
+        let spacing: DesignAssemblySpacing
         /// Factor the selection is shown at, which stays behind the fingers once something is in the way.
         var factor = 1.0
     }
@@ -49,7 +50,7 @@ final class DesignPinchController {
         // A rotation still being typed may be showing a blocked pose; go back to one that fits.
         state.rotationController?.cancel()
         guard let body = state.selectedDragBody() else { return false }
-        session = Session(selection: selection, start: body)
+        session = Session(selection: selection, start: body, spacing: DesignAssemblySpacing(parts: body.parts))
         if state.isKeypadOpen { state.dismissKeypadToken += 1 }
         state.editDimensionsBlocked = false
         state.handledResize = nil
@@ -71,6 +72,7 @@ final class DesignPinchController {
             current.start,
             from: current.factor,
             to: scale,
+            spacing: current.spacing,
             fit: coordinator.currentDesignFit(excluding: current.selection.itemIDs)
         )
         current.factor = scaled.factor

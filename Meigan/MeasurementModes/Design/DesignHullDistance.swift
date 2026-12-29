@@ -2,7 +2,7 @@
 //  DesignHullDistance.swift
 //  Meigan
 //
-//  Decides whether two convex hulls are within a given distance (GJK). SAT is not enough here:
+//  Distance between two convex hulls, and whether it is within a limit (GJK). SAT is not enough here:
 //  its axis gaps underestimate the distance between two corners or two edges.
 //
 
@@ -20,32 +20,46 @@ nonisolated enum DesignHullDistance {
 
     /// True if the hulls overlap, touch, or their nearest points are at most `distance` apart.
     static func isWithin(_ distance: Float, _ a: DesignConvexHull, _ b: DesignConvexHull) -> Bool {
+        search(a, b, stoppingWithin: Double(distance)).isWithin
+    }
+
+    /// Vector between the hulls' nearest points, or zero if they overlap or touch.
+    static func nearestOffset(from a: DesignConvexHull, to b: DesignConvexHull) -> SIMD3<Float> {
+        SIMD3<Float>(-search(a, b, stoppingWithin: nil).closest)
+    }
+
+    /// Finds the point of the difference shape `a - b` closest to zero. With a limit, stops as soon
+    /// as the answer to "is it within the limit?" is known.
+    private static func search(
+        _ a: DesignConvexHull,
+        _ b: DesignConvexHull,
+        stoppingWithin limit: Double?
+    ) -> (isWithin: Bool, closest: Point) {
         // Double precision, measured from one hull, keeps sub-millimetre gaps exact far from the world origin.
         let origin = Point(a.centroid)
         let verticesA = a.vertices.map { Point($0) - origin }
         let verticesB = b.vertices.map { Point($0) - origin }
-        guard let firstA = verticesA.first, let firstB = verticesB.first else { return false }
+        guard let firstA = verticesA.first, let firstB = verticesB.first else { return (false, .zero) }
 
-        let limit = Double(distance)
-        // Search the difference shape `a - b` for its closest point to zero.
+        let limitSquared = limit.map { $0 * $0 } ?? 0
         var closest = firstA - firstB
         var simplex = [closest]
 
         for _ in 0..<maxIterations {
             let lengthSquared = simd_length_squared(closest)
-            if lengthSquared <= limit * limit { return true }
+            if lengthSquared <= limitSquared { return (true, closest) }
 
             let next = farthest(verticesA, along: -closest) - farthest(verticesB, along: closest)
             let progress = simd_dot(closest, next)
             // `progress / length` is a lower bound on the true distance.
-            if progress > limit * lengthSquared.squareRoot() { return false }
+            if let limit, progress > limit * lengthSquared.squareRoot() { return (false, closest) }
             let hasConverged = lengthSquared - progress <= convergenceTolerance * lengthSquared
-            if hasConverged || simplex.contains(next) { return false }
+            if hasConverged || simplex.contains(next) { return (false, closest) }
 
             simplex.append(next)
             (closest, simplex) = nearestToZero(simplex)
         }
-        return false
+        return (false, closest)
     }
 
     private static func farthest(_ vertices: [Point], along direction: Point) -> Point {
