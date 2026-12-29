@@ -8,6 +8,14 @@
 
 import Foundation
 
+/// A size the panel asked for that the coordinator has finished applying, in full or up to contact.
+nonisolated struct DesignHandledResize: Equatable, Sendable {
+    let itemID: UUID
+    let requestedShape: DesignShape
+    /// Distinguishes a repeat of the same request, so its result is published again.
+    let serial: Int
+}
+
 /// Coordinator-reported placement and selection status for Design Mode, consumed by SwiftUI chrome.
 nonisolated struct DesignSceneStatus: Equatable, Sendable {
     var placedItemCount: Int = 0
@@ -19,7 +27,9 @@ nonisolated struct DesignSceneStatus: Equatable, Sendable {
     var selectedItemShape: DesignShape? = nil
     var selectedItemDimensions: DesignDimensions? = nil
     var selectedItemRotation: DesignRotationDegrees? = nil
+    /// True while the size being typed is larger than what fits.
     var editDimensionsBlocked: Bool = false
+    var handledResize: DesignHandledResize? = nil
     /// True while the selected item's live rotated pose collides (it reverts on release).
     var rotationBlocked: Bool = false
     var dismissKeypadToken: Int = 0
@@ -184,7 +194,7 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     mutating func syncFromSceneStatus(_ status: DesignSceneStatus, locale: Locale = .current) {
         if status.dismissKeypadToken != lastHandledDismissKeypadToken {
             lastHandledDismissKeypadToken = status.dismissKeypadToken
-            endEditing()
+            endEditing(locale: locale)
         }
 
         if status.collapsePanelToken != lastHandledCollapsePanelToken {
@@ -195,7 +205,10 @@ nonisolated struct DesignModeState: Equatable, Sendable {
         }
 
         rotation.sync(itemID: status.selectedItemID, degrees: status.selectedItemRotation)
-        guard status.selectedItemID != activeEditItemID else { return }
+        guard status.selectedItemID != activeEditItemID else {
+            showRealSizeOfSelectedItem(from: status, locale: locale)
+            return
+        }
 
         if let newID = status.selectedItemID, let shape = status.resolvedSelectedShape {
             if activeEditItemID == nil {
@@ -233,10 +246,27 @@ nonisolated struct DesignModeState: Equatable, Sendable {
         rotation.beginTyping(axis)
     }
 
-    /// Closes whichever keypad is open; a typed rotation is released (it may revert if it collides).
-    mutating func endEditing() {
+    /// Closes whichever keypad is open; a typed rotation is released (it may revert if it collides)
+    /// and a typed size gives way to the item's real one.
+    mutating func endEditing(locale: Locale = .current) {
         activeAxis = nil
         rotation.endTyping()
+        showRealSizeOfSelectedItem(from: sceneStatus, locale: locale)
+    }
+
+    /// Replaces a request that stopped at contact with the size the item really has. Text being
+    /// typed, and requests the coordinator has not handled yet, are left alone.
+    private mutating func showRealSizeOfSelectedItem(from status: DesignSceneStatus, locale: Locale) {
+        guard activeAxis == nil,
+              let itemID = activeEditItemID, status.selectedItemID == itemID,
+              let realShape = status.resolvedSelectedShape
+        else { return }
+        if let requested = validatedShape(locale: locale) {
+            guard let handled = status.handledResize,
+                  handled.itemID == itemID, handled.requestedShape == requested
+            else { return }
+        }
+        draft.adopt(realShape, locale: locale)
     }
 
     mutating func focusNext() {

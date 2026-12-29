@@ -72,7 +72,11 @@ nonisolated enum DesignPlacedItemOverlap {
         )
         return pairCache.value(for: key) {
             let atOrigin = DesignPlacementVolume(basePosition: .zero, orientation: volume.orientation, shape: volume.shape)
-            return DesignTranslatedOverlap(movingAtOrigin: insetCollisionVolume(of: atOrigin), other: collisionVolume(of: item))
+            return DesignTranslatedOverlap(
+                movingAtOrigin: atOrigin.shape.collisionVolume(at: atOrigin.pose),
+                other: collisionVolume(of: item),
+                tolerance: DesignPlacementVolume.placedItemOverlapToleranceMeters
+            )
         }
     }
 }
@@ -80,6 +84,8 @@ nonisolated enum DesignPlacedItemOverlap {
 /// SAT data for a moving collision volume that only translates against a fixed one.
 /// Mirrors `DesignCollisionGeometry.volumesOverlap` / `volumeOverlapDepth` (AABB check, then
 /// any convex part pair), with each projection shifted by `dot(offset, axis)`.
+/// The tolerance comes off each projected overlap rather than insetting the hull: a hull inset
+/// scales the whole shape, which would let a long thin one sink in by several millimetres.
 nonisolated struct DesignTranslatedOverlap: Sendable {
     private nonisolated struct PartPair: Sendable {
         let axes: [SIMD3<Float>]
@@ -93,8 +99,10 @@ nonisolated struct DesignTranslatedOverlap: Sendable {
     private let otherMin: SIMD3<Float>
     private let otherMax: SIMD3<Float>
     private let pairs: [PartPair]
+    private let tolerance: Float
 
-    init(movingAtOrigin: DesignCollisionVolume, other: DesignCollisionVolume) {
+    init(movingAtOrigin: DesignCollisionVolume, other: DesignCollisionVolume, tolerance: Float) {
+        self.tolerance = tolerance
         let movingBounds = movingAtOrigin.worldAABB
         let otherBounds = other.worldAABB
         movingMin = movingBounds.min
@@ -149,7 +157,7 @@ nonisolated struct DesignTranslatedOverlap: Sendable {
             let shift = simd_dot(offset, pair.axes[index])
             let moving = pair.moving[index]
             let other = pair.other[index]
-            let overlap = min(moving.y + shift, other.y) - max(moving.x + shift, other.x)
+            let overlap = min(moving.y + shift, other.y) - max(moving.x + shift, other.x) - tolerance
             if overlap <= 0 { return nil }
             minOverlap = min(minOverlap, overlap)
         }

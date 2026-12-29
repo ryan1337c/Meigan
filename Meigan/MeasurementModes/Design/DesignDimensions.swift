@@ -329,6 +329,22 @@ nonisolated struct DesignDimensionDraft: Equatable, Sendable {
         return draft
     }
 
+    /// Shows `shape`'s real size, keeping its exact metres. Parameters that already match keep their text.
+    mutating func adopt(_ shape: DesignShape, locale: Locale = .current) {
+        guard shape.kind == shapeKind else { return }
+        for descriptor in parameterSchema {
+            guard let meters = shape.parameterValue(for: descriptor.id),
+                  state(for: descriptor.id, locale: locale).meters != meters
+            else { continue }
+            self[descriptor.id] = unit.formatForInput(
+                meters: meters,
+                locale: locale,
+                maxFractionDigits: unit.inputFractionDigits
+            )
+            canonicalMeters[descriptor.id] = meters
+        }
+    }
+
     /// Creates a box draft populated from validated `DesignDimensions` in `unit`.
     static func populated(
         from dimensions: DesignDimensions,

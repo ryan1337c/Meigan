@@ -134,6 +134,16 @@ nonisolated enum DesignWallCollision {
         return overlapAlongNormal
     }
 
+    /// Depth inside each wall, then inside each placed item (0 when clear), in the order given.
+    static func overlapDepths(
+        volume: DesignPlacementVolume,
+        walls: [DesignWallPlane],
+        placedItems: [DesignItem]
+    ) -> [Float] {
+        walls.map { penetrationDepth(volume, wall: $0) }
+            + placedItems.map { penetrationDepth(volume: volume, walls: [], placedItems: [$0]) }
+    }
+
     /// Maximum wall-slab penetration plus a placed-item overlap term.
     static func penetrationDepth(
         volume: DesignPlacementVolume,

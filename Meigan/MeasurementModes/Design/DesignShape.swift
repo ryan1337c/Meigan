@@ -117,6 +117,9 @@ nonisolated protocol DesignShapeDefinition: Sendable {
     /// True when `collisionVolume(at:)` is always a single `.orientedBox`, so overlap checks
     /// can use the exact 15-axis OBB test.
     var collidesAsOrientedBox: Bool { get }
+    /// True when, standing upright on the same spot, a larger size always covers every smaller one,
+    /// so a size that is blocked rules out all larger ones. False for shapes with a hole.
+    var containsItsSmallerSizes: Bool { get }
 
     func parameterValue(for id: DesignShapeParameterID) -> Double?
     func updatingParameter(id: DesignShapeParameterID, value: Double) -> DesignShape?
@@ -131,6 +134,7 @@ nonisolated protocol DesignShapeDefinition: Sendable {
 nonisolated extension DesignShapeDefinition {
     var hasCurvedWall: Bool { false }
     var collidesAsOrientedBox: Bool { false }
+    var containsItsSmallerSizes: Bool { true }
 
     /// World-space bounding-box center (the rotation pivot) for this shape at `pose`.
     func worldCenter(at pose: DesignItemPose) -> SIMD3<Float> {
@@ -201,6 +205,7 @@ nonisolated enum DesignShape: Equatable, Hashable, Sendable {
     var snapFeatures: DesignSnapFeatures { definition.snapFeatures }
     var hasCurvedWall: Bool { definition.hasCurvedWall }
     var collidesAsOrientedBox: Bool { definition.collidesAsOrientedBox }
+    var containsItsSmallerSizes: Bool { definition.containsItsSmallerSizes }
 
     func parameterValue(for id: DesignShapeParameterID) -> Double? {
         definition.parameterValue(for: id)
