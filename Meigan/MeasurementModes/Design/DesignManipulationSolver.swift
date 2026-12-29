@@ -20,8 +20,12 @@ nonisolated struct DesignDragStepResult: Equatable, Sendable {
 /// Hit against the top face of another placed Design Item during a drag raycast.
 nonisolated struct DesignItemTopFaceHit: Equatable, Sendable {
     let itemID: UUID
+    /// Index into the item's `supportFaces(at:)`.
+    let faceIndex: Int
     let point: SIMD3<Float>
     let distance: Float
+
+    var supportID: DesignSupportID { .item(itemID, face: faceIndex) }
 }
 
 nonisolated enum DesignManipulationSolver {
@@ -202,7 +206,7 @@ nonisolated enum DesignManipulationSolver {
         var closest: DesignItemTopFaceHit?
 
         for item in items where item.id != excludingID {
-            for face in item.shape.supportFaces(at: item.pose) {
+            for (index, face) in item.shape.supportFaces(at: item.pose).enumerated() {
                 let t = (face.heightY - rayOrigin.y) / rayDirection.y
                 guard t > 0.01, t < 30.0, t.isFinite else { continue }
                 if let existing = closest, t >= existing.distance { continue }
@@ -210,7 +214,7 @@ nonisolated enum DesignManipulationSolver {
                 let hitPoint = rayOrigin + rayDirection * t
                 let hitXZ = SIMD2<Float>(hitPoint.x, hitPoint.z)
                 if DesignSurfaceSnapper.contains(face.outline, point: hitXZ) {
-                    closest = DesignItemTopFaceHit(itemID: item.id, point: hitPoint, distance: t)
+                    closest = DesignItemTopFaceHit(itemID: item.id, faceIndex: index, point: hitPoint, distance: t)
                 }
             }
         }

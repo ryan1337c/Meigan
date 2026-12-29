@@ -22,6 +22,7 @@ final class DesignCoordinatorState {
     var manipulationHandler: DesignManipulationHandler?
     var rotationController: DesignRotationController?
     var joystickController: DesignJoystickController?
+    var pinchController: DesignPinchController?
     var lastProcessedRotationEditToken = 0
     /// What the preview shows and + places; `nil` while the panel's size is incomplete.
     var placementTemplate: DesignPlacementTemplate?
@@ -36,6 +37,8 @@ final class DesignCoordinatorState {
     /// Last panel size applied to the selected item, kept until the panel shows the item's real size.
     var handledResize: DesignHandledResize?
     var resizeSerial = 0
+    /// Counts sizes set by a pinch, so panel input from before the latest one can be told apart.
+    var sceneResizeSerial = 0
     var lastPreviewYaw: Float = 0
     var fitHysteresis = DesignFitHysteresis()
     var lastEvaluatedVolume: DesignPlacementVolume?
@@ -83,12 +86,17 @@ extension ARSceneView.Coordinator {
     func setupDesignRenderer(in arView: ARView) {
         designCoordinatorState.renderer = DesignItemRenderer(in: arView)
         setupDesignRotation()
+        setupDesignPinch()
         designCoordinatorState.manipulationHandler = DesignManipulationHandler(coordinator: self, arView: arView)
     }
 
     func setupDesignRotation() {
         designCoordinatorState.rotationController = DesignRotationController(coordinator: self)
         designCoordinatorState.joystickController = DesignJoystickController(coordinator: self)
+    }
+
+    func setupDesignPinch() {
+        designCoordinatorState.pinchController = DesignPinchController(coordinator: self)
     }
 
     func syncDesignInputFromSwiftUI(_ input: DesignSceneInput) {
@@ -112,7 +120,8 @@ extension ARSceneView.Coordinator {
 
         if let edit = input.rotationEdit, edit.token != state.lastProcessedRotationEditToken {
             state.lastProcessedRotationEditToken = edit.token
-            if edit.itemID == state.selectionController.selectedItemID {
+            if edit.itemID == state.selectionController.selectedItemID,
+               state.pinchController?.isPinching != true {
                 state.rotationController?.apply(edit)
             }
         }
@@ -121,6 +130,8 @@ extension ARSceneView.Coordinator {
 
         if let editingID = input.editingItemID,
            editingID == state.selectionController.selectedItemID {
+            let isOutdated = input.shownSceneResizeSerial != state.sceneResizeSerial
+            guard !isOutdated, state.pinchController?.isPinching != true else { return }
             applyEditedShapeToSelectedItem(input.shape, itemID: editingID)
         } else {
             syncPlacementTemplate(input.shape.map { DesignPlacementTemplate(shape: $0, tilt: input.placementTilt) })
@@ -233,7 +244,7 @@ extension ARSceneView.Coordinator {
 
     /// Fit check against the scene as it is now, ignoring the items being changed.
     /// Without an AR frame only placed items count.
-    private func currentDesignFit(excluding changedIDs: Set<UUID>) -> DesignAssemblyFit {
+    func currentDesignFit(excluding changedIDs: Set<UUID>) -> DesignAssemblyFit {
         let obstacles = designCoordinatorState.session.items.filter { !changedIDs.contains($0.id) }
         let checker = designCoordinatorState.collisionChecker
         let frame = arView?.session.currentFrame
@@ -339,6 +350,7 @@ extension ARSceneView.Coordinator {
             editDimensionsBlocked: state.editDimensionsBlocked,
             handledResize: state.handledResize,
             copiedItem: state.copiedItem,
+            sceneResizeSerial: state.sceneResizeSerial,
             rotationBlocked: state.rotationController?.isShowingBlocked ?? false,
             dismissKeypadToken: state.dismissKeypadToken,
             collapsePanelToken: state.collapsePanelToken
