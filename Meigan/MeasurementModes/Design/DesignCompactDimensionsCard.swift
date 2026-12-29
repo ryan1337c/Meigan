@@ -27,6 +27,14 @@ struct DesignCompactDimensionsCard: View {
                     DesignAssemblyReadout(state: state)
                     DesignCompactUnitMenu(state: $state)
                 }
+                if state.selectedAssembly != nil {
+                    DesignAssemblyHeightControl(
+                        state: $state,
+                        showsSlider: showsSlider,
+                        valueFontSize: 32,
+                        hapticsEnabled: hapticsEnabled
+                    )
+                }
             } else if state.inspectorTab == .rotation {
                 DesignCompactRotationControls(state: $state, hapticsEnabled: hapticsEnabled)
             } else {

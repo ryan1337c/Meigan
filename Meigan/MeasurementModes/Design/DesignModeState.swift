@@ -33,6 +33,8 @@ nonisolated struct DesignSceneStatus: Equatable, Sendable {
     /// True while the size being typed is larger than what fits.
     var editDimensionsBlocked: Bool = false
     var handledResize: DesignHandledResize? = nil
+    /// Latest assembly height request the coordinator has finished applying, in full or up to contact.
+    var handledAssemblyResizeToken: Int = 0
     /// The latest copy taken in this Design Session.
     var copiedSelection: DesignCopiedSelection? = nil
     /// Bumped whenever the scene, not the panel, sets the selected item's size (a pinch).
@@ -73,6 +75,8 @@ nonisolated struct DesignSceneInput: Equatable, Sendable {
     var shownSceneResizeSerial: Int = 0
     var deleteRequest: DesignDeleteRequest? = nil
     var copySelectedToken: Int = 0
+    /// Latest height the user asked for the selected assembly.
+    var assemblyResize: DesignAssemblyResizeRequest? = nil
     /// Latest Pitch / Yaw / Roll change from the panel; applied once per `token`.
     var rotationEdit: DesignRotationEdit? = nil
     /// Joystick push (`+x` right, `+y` up, inside the unit circle); `nil` when released.
@@ -106,6 +110,9 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     var deleteRequest: DesignDeleteRequest?
     /// Parts of the assembly the user is being asked about; `nil` hides the prompt.
     var assemblyAwaitingDeletion: Set<UUID>?
+    /// The selected assembly's size as shown and typed; `nil` unless an assembly is selected.
+    var assemblyEditor: DesignAssemblyEditor?
+    var lastAssemblyResize: DesignAssemblyResizeRequest?
     /// Incremented when the user taps Copy for the selected item.
     var copySelectedToken: Int = 0
     /// Set while + places copies instead of new items, including while an item is selected meanwhile.
@@ -131,7 +138,9 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     }
 
     var isEditDimensionsBlocked: Bool {
-        (isEditingSelectedItem && sceneStatus.editDimensionsBlocked) || (hasSelection && sceneStatus.rotationBlocked)
+        (isEditingSelectedItem && sceneStatus.editDimensionsBlocked)
+            || (hasSelection && sceneStatus.rotationBlocked)
+            || isTypedAssemblyHeightBlocked
     }
 
     /// Placement "Doesn't fit here" while aiming a new item (not while a placed item is selected).
@@ -155,9 +164,10 @@ nonisolated struct DesignModeState: Equatable, Sendable {
         hasSelection && !isKeypadOpen
     }
 
-    /// Parameter descriptors currently shown by the panel (matches the active shape or selected item).
+    /// Parameters the panel can edit: those of the active shape or selected item, or an assembly's height.
     var activeParameterSchema: [DesignShapeParameterDescriptor] {
-        draft.parameterSchema
+        guard let assemblyEditor else { return draft.parameterSchema }
+        return assemblyEditor.draft.parameterSchema.filter { $0.id == .height }
     }
 
     /// Seeds the panel's starting unit once from Settings (`cm` for Metric, `in` for Imperial).
@@ -194,6 +204,7 @@ nonisolated struct DesignModeState: Equatable, Sendable {
             shownSceneResizeSerial: shownSceneResizeSerial,
             deleteRequest: deleteRequest,
             copySelectedToken: copySelectedToken,
+            assemblyResize: lastAssemblyResize,
             rotationEdit: rotation.lastEdit,
             joystickDeflection: showsJoystick ? joystickDeflection : nil,
             unit: draft.unit
@@ -248,16 +259,14 @@ nonisolated struct DesignModeState: Equatable, Sendable {
 
         closeDeletionPromptIfOutdated(by: status)
         rotation.sync(itemID: status.selectedItemID, degrees: status.selectedItemRotation)
-        // An assembly has nothing to type into, and a draft being typed is for the next new item.
-        if status.selectedAssembly != nil, isKeypadOpen {
-            endEditing(locale: locale)
-        }
+        let wasResizedInScene = status.sceneResizeSerial != shownSceneResizeSerial
+        shownSceneResizeSerial = status.sceneResizeSerial
+        // Also closes the keypad when the selection changes: a draft being typed is for the next new item.
+        syncAssemblyEditor(with: status, wasResizedInScene: wasResizedInScene, locale: locale)
         if let copied = status.copiedSelection, copied.id != lastHandledCopyID {
             lastHandledCopyID = copied.id
             beginCopying(copied, locale: locale)
         }
-        let wasResizedInScene = status.sceneResizeSerial != shownSceneResizeSerial
-        shownSceneResizeSerial = status.sceneResizeSerial
         guard status.selectedItemID != activeEditItemID else {
             if wasResizedInScene, activeEditItemID != nil, let realShape = status.resolvedSelectedShape {
                 draft.adopt(realShape, locale: locale)
@@ -307,7 +316,7 @@ nonisolated struct DesignModeState: Equatable, Sendable {
         if copied.assembly == nil, let part = copied.template.parts.first {
             draft = DesignDimensionDraft.populated(from: part.shape, unit: unit, locale: locale)
         } else {
-            // An assembly's size can't be edited, so the draft only carries the unit.
+            // A copied assembly's size can't be edited, so the draft only carries the unit.
             newItemDraft.switchUnit(to: unit, locale: locale)
             draft = newItemDraft
         }
@@ -332,6 +341,7 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     // MARK: - Keypad focus
 
     mutating func beginEditing(_ axis: DesignShapeParameterID) {
+        guard canEdit(axis) else { return }
         rotation.endTyping()
         activeAxis = axis
         selectedAxis = axis
@@ -348,6 +358,7 @@ nonisolated struct DesignModeState: Equatable, Sendable {
         activeAxis = nil
         rotation.endTyping()
         showRealSizeOfSelectedItem(from: sceneStatus, locale: locale)
+        showRealAssemblySize(from: sceneStatus, locale: locale)
     }
 
     /// Replaces a request that stopped at contact with the size the item really has. Text being
@@ -386,7 +397,7 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     }
 
     private mutating func ensureSelectedAxisInSchema() {
-        let ids = activeParameterSchema.map(\.id)
+        let ids = draft.parameterSchema.map(\.id)
         if !ids.contains(selectedAxis), let first = ids.first {
             selectedAxis = first
         }

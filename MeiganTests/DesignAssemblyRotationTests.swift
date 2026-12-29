@@ -303,6 +303,27 @@ struct DesignAssemblyRotationTests {
         #expect(abs(try scene.item(base).yaw - 24 * .pi / 180) < 0.01)
     }
 
+    /// Which part holds up which depends on the way up, so it can't stay as it was at the hold.
+    @Test func heightWorksAfterStandingUpAnAssemblyThatWasHeldLyingDown() throws {
+        let scene = Scene()
+        let base = try scene.place(0.4, 0.4, 0.4, at: [0, 0, 0])
+        let post = try scene.place(0.2, 0.2, 1, at: [0, 0.4, 0])
+        scene.holdAssembly(touching: base, expecting: [base, post])
+        scene.push([0, -1])
+        scene.hold(seconds: 1) // 90 degrees: lying down
+        scene.push(nil)
+
+        scene.holdAssembly(touching: base, expecting: [base, post])
+        #expect(scene.state.lastPublishedStatus.selectedAssembly?.heightBlock == .tiltedPart)
+        scene.push([0, 1])
+        scene.hold(seconds: 1)
+        scene.push(nil)
+
+        let assembly = try #require(scene.state.lastPublishedStatus.selectedAssembly)
+        #expect(abs(assembly.heightMeters - 1.4) < 1e-4)
+        #expect(assembly.heightBlock == nil)
+    }
+
     // MARK: - Panel state
 
     private let table = DesignAssemblySummary(

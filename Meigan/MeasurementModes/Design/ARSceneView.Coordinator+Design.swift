@@ -30,6 +30,7 @@ final class DesignCoordinatorState {
     var isPanelExpanded = true
     var lastProcessedDeleteToken = 0
     var lastProcessedCopyToken = 0
+    var lastProcessedAssemblyResizeToken = 0
     var copiedSelection: DesignCopiedSelection?
     var dismissKeypadToken = 0
     var collapsePanelToken = 0
@@ -46,6 +47,7 @@ final class DesignCoordinatorState {
     /// After a place, the ghost stays hidden until the reticle moves off what was placed.
     var previewSuppression: DesignPreviewSuppression?
     private var assemblyBoundsMemo = DesignAssemblyBoundsMemo()
+    private var assemblyHeightBlockMemo = DesignAssemblyHeightBlockMemo()
 
     init() {
         if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) {
@@ -68,9 +70,16 @@ final class DesignCoordinatorState {
     }
 
     func selectedAssemblySummary() -> DesignAssemblySummary? {
-        selectedAssemblyBounds().map {
-            DesignAssemblySummary(itemIDs: selectionController.selectedItemIDs, bounds: $0)
-        }
+        guard let bounds = selectedAssemblyBounds() else { return nil }
+        let itemIDs = selectionController.selectedItemIDs
+        let parts = session.items.filter { itemIDs.contains($0.id) }
+        return DesignAssemblySummary(
+            itemIDs: itemIDs,
+            bounds: bounds,
+            heightBlock: selectionController.assemblyContacts.flatMap {
+                assemblyHeightBlockMemo.block(of: parts, contacts: $0)
+            }
+        )
     }
 }
 
@@ -125,6 +134,8 @@ extension ARSceneView.Coordinator {
                 state.rotationController?.apply(edit)
             }
         }
+
+        if let request = input.assemblyResize { applyAssemblyResize(request) }
 
         state.joystickController?.setDeflection(input.joystickDeflection)
 
@@ -366,6 +377,7 @@ extension ARSceneView.Coordinator {
             selectedAssembly: state.selectedAssemblySummary(),
             editDimensionsBlocked: state.editDimensionsBlocked,
             handledResize: state.handledResize,
+            handledAssemblyResizeToken: state.lastProcessedAssemblyResizeToken,
             copiedSelection: state.copiedSelection,
             sceneResizeSerial: state.sceneResizeSerial,
             rotationBlocked: state.rotationController?.isShowingBlocked ?? false,

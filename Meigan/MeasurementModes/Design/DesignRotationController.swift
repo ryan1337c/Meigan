@@ -114,6 +114,7 @@ final class DesignRotationController {
         if ended.isBlocked {
             commit(ended.lastValid)
         }
+        updateAssemblySupport()
         publishStatus()
     }
 
@@ -166,6 +167,7 @@ final class DesignRotationController {
     /// Commits `parts` (if given), sets the selection tint, and republishes the panel status.
     private func show(_ parts: [DesignItem]?, isBlockedTint: Bool) {
         if let parts { commit(parts) }
+        if !isActive { updateAssemblySupport() }
         flashWorkItem?.cancel()
         let state = coordinator?.designCoordinatorState
         state?.renderer?.setSelectedItems(state?.selectionController.selectedItemIDs ?? [], isBlockedTint: isBlockedTint)
@@ -177,6 +179,11 @@ final class DesignRotationController {
               parts.contains(where: { state.session.item(withID: $0.id) != $0 })
         else { return }
         state.applyChanges(to: parts)
+    }
+
+    private func updateAssemblySupport() {
+        guard let state = coordinator?.designCoordinatorState else { return }
+        state.selectionController.updateAssemblySupport(in: state.session.items)
     }
 
     private func scheduleTintClear() {

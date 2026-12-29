@@ -43,6 +43,14 @@ nonisolated struct DesignDragBody: Equatable, Sendable {
         parts.dropFirst().reduce(lead.lowestY) { min($0, $1.lowestY) }
     }
 
+    /// Middle of the body's base at the height it rests at, which stays put while it is scaled:
+    /// an item's own base centre, or the middle of an assembly's overall bounds.
+    var baseCenter: SIMD3<Float> {
+        let bounds = parts.count == 1 ? nil : DesignAssemblyBounds(items: parts, touchedItemID: lead.id)
+        let center = bounds?.baseCenter ?? basePosition
+        return SIMD3<Float>(center.x, lowestY, center.z)
+    }
+
     /// Highest level a grab can be anchored at.
     var highestGrabY: Float {
         parts.reduce(-.greatestFiniteMagnitude) { max($0, $1.lowestY + $1.shape.localBounds.extents.y) }
@@ -69,6 +77,12 @@ nonisolated struct DesignDragBody: Equatable, Sendable {
         guard parts.count > 1 else { return [resting] }
         let everything = DesignContactFootprint(outlines: parts.map { $0.shape.footprint(at: $0.pose) })
         return [resting, everything.enclosingOutline]
+    }
+
+    /// The body with every part changed, or `nil` if `change` rejects any of them.
+    func replacingParts(_ change: (DesignItem) -> DesignItem?) -> DesignDragBody? {
+        let changed = parts.compactMap(change)
+        return changed.count == parts.count ? DesignDragBody(movedParts: changed) : nil
     }
 
     func moved(by offset: SIMD3<Float>) -> DesignDragBody {

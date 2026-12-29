@@ -122,6 +122,8 @@ nonisolated protocol DesignShapeDefinition: Sendable {
     var containsItsSmallerSizes: Bool { get }
     /// Factors by which every parameter can be multiplied at once and still give a valid shape.
     var evenScaleLimits: ClosedRange<Double> { get }
+    /// Parameter that makes an upright shape taller and changes nothing else, or `nil` if none does.
+    var heightOnlyParameter: DesignShapeParameterID? { get }
 
     func parameterValue(for id: DesignShapeParameterID) -> Double?
     func updatingParameter(id: DesignShapeParameterID, value: Double) -> DesignShape?
@@ -138,6 +140,9 @@ nonisolated extension DesignShapeDefinition {
     var collidesAsOrientedBox: Bool { false }
     var containsItsSmallerSizes: Bool { true }
     var evenScaleLimits: ClosedRange<Double> { parameterScaleLimits }
+    var heightOnlyParameter: DesignShapeParameterID? {
+        parameterSchema.contains { $0.id == .height } ? .height : nil
+    }
 
     /// Even scaling limits set by the range of each parameter on its own.
     var parameterScaleLimits: ClosedRange<Double> {
@@ -223,6 +228,7 @@ nonisolated enum DesignShape: Equatable, Hashable, Sendable {
     var collidesAsOrientedBox: Bool { definition.collidesAsOrientedBox }
     var containsItsSmallerSizes: Bool { definition.containsItsSmallerSizes }
     var evenScaleLimits: ClosedRange<Double> { definition.evenScaleLimits }
+    var heightOnlyParameter: DesignShapeParameterID? { definition.heightOnlyParameter }
 
     func parameterValue(for id: DesignShapeParameterID) -> Double? {
         definition.parameterValue(for: id)

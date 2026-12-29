@@ -158,21 +158,6 @@ struct DesignPinchTests {
         #expect(design.session.items == before)
     }
 
-    @Test func anAssemblyIsLeftAlone() async throws {
-        let harness = try await cuboidUnderSlab()
-        try harness.place(try box(0.1, 0.1, 0.1), at: SIMD3<Float>(0.1, 0, -1))
-        let design = harness.coordinator.designCoordinatorState
-        let touched = try #require(design.selectionController.selectedItemID)
-        design.selectionController.selectAssembly(touching: touched, in: design.session.items)
-        #expect(design.selectionController.selectedItemIDs.count == 2)
-
-        let before = design.session.items
-        let pinch = try pinch(harness)
-        #expect(!pinch.begin())
-        pinch.update(scale: 0.5)
-        #expect(design.session.items == before)
-    }
-
     @Test func aPinchCannotStartWhileTheJoystickIsTouched() async throws {
         let harness = try await cuboidUnderSlab()
         let pinch = try pinch(harness)

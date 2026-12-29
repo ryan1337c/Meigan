@@ -14,6 +14,8 @@ struct DesignDimensionCard: View {
     let isEditing: Bool
     let hapticsEnabled: Bool
     let onEditValue: () -> Void
+    /// Dims the controls and is shown under them; `nil` while the parameter can be edited.
+    var unavailableReason: String?
 
     var body: some View {
         let axisState = draft.state(for: parameter.id)
@@ -37,11 +39,14 @@ struct DesignDimensionCard: View {
                 draft: $draft,
                 parameter: parameter,
                 isEditing: isEditing,
-                showsSlider: true,
+                showsSlider: unavailableReason == nil,
                 valueFontSize: 30,
                 hapticsEnabled: hapticsEnabled,
                 onEditValue: onEditValue
             )
+            .designUnavailable(unavailableReason != nil)
+
+            if let unavailableReason { DesignUnavailableReason(text: unavailableReason) }
 
             if case .invalid(let error) = axisState {
                 Text(error.message(unit: draft.unit))

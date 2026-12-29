@@ -30,6 +30,15 @@ struct DesignMergedInspector: View {
                     DesignCompactUnitMenu(state: $state)
                     copyButton
                 }
+                if state.selectedAssembly != nil {
+                    DesignAssemblyHeightControl(
+                        state: $state,
+                        showsSlider: true,
+                        valueFontSize: 30,
+                        hapticsEnabled: hapticsEnabled,
+                        isCompact: true
+                    )
+                }
             } else if state.inspectorTab == .rotation {
                 DesignCompactRotationControls(state: $state, hapticsEnabled: hapticsEnabled, isCompact: true) {
                     leading
