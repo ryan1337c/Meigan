@@ -1,14 +1,14 @@
 //
-//  DesignAssemblyHeightControl.swift
+//  DesignAssemblySizeControl.swift
 //  Meigan
 //
-//  iPhone stepper, value and slider for the selected Design Assembly's overall height. When the
-//  parts don't allow a change, it is dimmed and says why.
+//  iPhone stepper, value and slider for the selected Design Assembly's overall width, depth or
+//  height. When the parts don't allow a change, it is dimmed and says why.
 //
 
 import SwiftUI
 
-struct DesignAssemblyHeightControl: View {
+struct DesignAssemblySizeControl: View {
     @Binding var state: DesignModeState
     let showsSlider: Bool
     let valueFontSize: CGFloat
@@ -17,7 +17,7 @@ struct DesignAssemblyHeightControl: View {
 
     var body: some View {
         let parameter = state.activeParameterDescriptor
-        let block = state.assemblyHeightBlock
+        let block = state.assemblyResizeBlock(for: parameter.id)
 
         VStack(spacing: 4) {
             DesignAxisStepperControl(
@@ -33,7 +33,7 @@ struct DesignAssemblyHeightControl: View {
             .designUnavailable(block != nil)
 
             if let block {
-                DesignUnavailableReason(text: block.message)
+                DesignUnavailableReason(controlName: parameter.label, text: block.message)
             } else if case .invalid(let error) = state.activeDraft.state(for: parameter.id) {
                 Text(error.message(unit: state.draft.unit))
                     .font(.caption2.weight(.medium))
@@ -45,7 +45,10 @@ struct DesignAssemblyHeightControl: View {
 
 /// Why a control is unavailable, shown under it.
 struct DesignUnavailableReason: View {
+    let controlName: String
     let text: String
+
+    var spokenText: String { "\(controlName) unavailable. \(text)" }
 
     var body: some View {
         Text(text)
@@ -54,7 +57,7 @@ struct DesignUnavailableReason: View {
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity)
-            .accessibilityLabel("Height unavailable. \(text)")
+            .accessibilityLabel(spokenText)
     }
 }
 

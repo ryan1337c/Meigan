@@ -206,7 +206,7 @@ struct DesignAssemblyHeightPanelTests {
         let top = try harness.place(try box(0.4, 0.4, 0.02), at: [0, 0.2, -1])
         harness.coordinator.handleDesignSceneHold(hitItemID: top.id)
         await harness.settle()
-        #expect(harness.state.assemblyHeightBlock == .cannotStretch(.sphere, .height))
+        #expect(harness.state.assemblyResizeBlock(for: .height) == .cannotStretch(.sphere, .height))
 
         harness.state.activeDraft.step(.height, by: 1, locale: posix)
         await harness.settle()
@@ -218,7 +218,7 @@ struct DesignAssemblyHeightPanelTests {
 
     @Test func aTableCanHaveItsHeightChanged() async throws {
         let room = try await heldTable()
-        #expect(room.harness.state.assemblyHeightBlock == nil)
+        #expect(room.harness.state.assemblyResizeBlock(for: .height) == nil)
     }
 
     /// While a copy is previewed there is nothing selected to resize.

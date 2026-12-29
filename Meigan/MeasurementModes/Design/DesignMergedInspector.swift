@@ -26,12 +26,16 @@ struct DesignMergedInspector: View {
                     if state.previewedAssembly != nil {
                         leading
                     }
-                    DesignAssemblyReadout(state: state)
+                    if state.selectedAssembly != nil {
+                        DesignCompactFieldSelector(state: $state)
+                    } else {
+                        DesignAssemblyReadout(state: state)
+                    }
                     DesignCompactUnitMenu(state: $state)
                     copyButton
                 }
                 if state.selectedAssembly != nil {
-                    DesignAssemblyHeightControl(
+                    DesignAssemblySizeControl(
                         state: $state,
                         showsSlider: true,
                         valueFontSize: 30,

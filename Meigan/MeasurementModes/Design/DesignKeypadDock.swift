@@ -39,7 +39,7 @@ struct DesignKeypadDock: View {
 
     var body: some View {
         if let parameterID = state.activeAxis {
-            let schema = state.activeParameterSchema
+            let schema = state.editableParameterSchema
             let activeDescriptor = schema.first { $0.id == parameterID }
 
             VStack(spacing: layout == .regular ? 12 : 4) {

@@ -37,8 +37,10 @@ extension ARSceneView.Coordinator {
         guard request.token != state.lastProcessedAssemblyResizeToken else { return }
         state.lastProcessedAssemblyResizeToken = request.token
 
-        // The selection may have changed after the panel sent this.
-        if state.selectionController.selectedItemIDs == request.itemIDs,
+        // The next step of a pinch would overwrite it, and the selection may have changed after the
+        // panel sent it.
+        if state.pinchController?.isPinching != true,
+           state.selectionController.selectedItemIDs == request.itemIDs,
            let contacts = state.selectionController.assemblyContacts,
            let layout = state.selectionController.assemblyLayout {
             let parts = state.session.items.filter { request.itemIDs.contains($0.id) }

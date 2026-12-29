@@ -33,7 +33,7 @@ nonisolated struct DesignSceneStatus: Equatable, Sendable {
     /// True while the size being typed is larger than what fits.
     var editDimensionsBlocked: Bool = false
     var handledResize: DesignHandledResize? = nil
-    /// Latest assembly height request the coordinator has finished applying, in full or up to contact.
+    /// Latest assembly resize request the coordinator has finished applying, in full or up to contact.
     var handledAssemblyResizeToken: Int = 0
     /// The latest copy taken in this Design Session.
     var copiedSelection: DesignCopiedSelection? = nil
@@ -75,7 +75,7 @@ nonisolated struct DesignSceneInput: Equatable, Sendable {
     var shownSceneResizeSerial: Int = 0
     var deleteRequest: DesignDeleteRequest? = nil
     var copySelectedToken: Int = 0
-    /// Latest height the user asked for the selected assembly.
+    /// Latest width, depth or height the user asked for the selected assembly.
     var assemblyResize: DesignAssemblyResizeRequest? = nil
     /// Latest Pitch / Yaw / Roll change from the panel; applied once per `token`.
     var rotationEdit: DesignRotationEdit? = nil
@@ -139,7 +139,7 @@ nonisolated struct DesignModeState: Equatable, Sendable {
 
     var isEditDimensionsBlocked: Bool {
         (isEditingSelectedItem && (sceneStatus.editDimensionsBlocked || sceneStatus.rotationBlocked))
-            || isTypedAssemblyHeightBlocked
+            || isTypedAssemblySizeBlocked
     }
 
     /// Placement "Doesn't fit here" while aiming a new item (not while a placed item is selected).
@@ -163,10 +163,15 @@ nonisolated struct DesignModeState: Equatable, Sendable {
         isEditingSelectedItem && !isKeypadOpen
     }
 
-    /// Parameters the panel can edit: those of the active shape or selected item, or an assembly's height.
+    /// Parameters the panel shows: those of the active shape or selected item, or an assembly's
+    /// overall dimensions.
     var activeParameterSchema: [DesignShapeParameterDescriptor] {
-        guard let assemblyEditor else { return draft.parameterSchema }
-        return assemblyEditor.draft.parameterSchema.filter { $0.id == .height }
+        assemblyEditor?.draft.parameterSchema ?? draft.parameterSchema
+    }
+
+    /// The shown parameters that can be typed into, in keypad order.
+    var editableParameterSchema: [DesignShapeParameterDescriptor] {
+        activeParameterSchema.filter { canEdit($0.id) }
     }
 
     /// Seeds the panel's starting unit once from Settings (`cm` for Metric, `in` for Imperial).
@@ -339,11 +344,13 @@ nonisolated struct DesignModeState: Equatable, Sendable {
 
     // MARK: - Keypad focus
 
-    mutating func beginEditing(_ axis: DesignShapeParameterID) {
+    mutating func beginEditing(_ axis: DesignShapeParameterID, locale: Locale = .current) {
         guard canEdit(axis) else { return }
         rotation.endTyping()
         activeAxis = axis
         selectedAxis = axis
+        // A field left with a size the assembly couldn't reach goes back to the real one.
+        showRealAssemblySize(from: sceneStatus, locale: locale)
     }
 
     mutating func beginEditing(_ axis: DesignRotationAxis) {
@@ -377,14 +384,14 @@ nonisolated struct DesignModeState: Equatable, Sendable {
 
     mutating func focusNext() {
         guard let current = activeAxis else { return }
-        let ids = activeParameterSchema.map(\.id)
+        let ids = editableParameterSchema.map(\.id)
         guard let index = ids.firstIndex(of: current), index + 1 < ids.count else { return }
         beginEditing(ids[index + 1])
     }
 
     mutating func focusPrevious() {
         guard let current = activeAxis else { return }
-        let ids = activeParameterSchema.map(\.id)
+        let ids = editableParameterSchema.map(\.id)
         guard let index = ids.firstIndex(of: current), index > 0 else { return }
         beginEditing(ids[index - 1])
     }
