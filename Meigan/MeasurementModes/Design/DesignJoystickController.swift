@@ -34,6 +34,9 @@ final class DesignJoystickController {
         hasRotatedThisPush && coordinator?.designCoordinatorState.rotationController?.isActive == true
     }
 
+    /// True while a finger is on the joystick, even before it has pushed far enough to rotate.
+    var isTouched: Bool { deflection != nil }
+
     /// Latest push from SwiftUI; `nil` releases the joystick.
     func setDeflection(_ newValue: SIMD2<Float>?) {
         guard newValue != deflection else { return }
@@ -68,6 +71,7 @@ final class DesignJoystickController {
     private func beginIfNeeded(_ rotation: DesignRotationController, state: DesignCoordinatorState) -> Bool {
         if hasRotatedThisPush { return rotation.isActive }
         guard state.manipulationHandler?.isDragging != true,
+              state.pinchController?.isPinching != true,
               let selectedID = state.selectionController.selectedItemID,
               rotation.begin(itemID: selectedID)
         else { return false }

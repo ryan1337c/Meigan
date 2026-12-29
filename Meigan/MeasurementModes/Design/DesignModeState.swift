@@ -32,6 +32,8 @@ nonisolated struct DesignSceneStatus: Equatable, Sendable {
     /// True while the size being typed is larger than what fits.
     var editDimensionsBlocked: Bool = false
     var handledResize: DesignHandledResize? = nil
+    /// Bumped whenever the scene, not the panel, sets the selected item's size (a pinch).
+    var sceneResizeSerial: Int = 0
     /// True while the selected item's live rotated pose collides (it reverts on release).
     var rotationBlocked: Bool = false
     var dismissKeypadToken: Int = 0
@@ -56,6 +58,9 @@ nonisolated struct DesignSceneInput: Equatable, Sendable {
     var isPanelExpanded: Bool = true
     /// Non-nil when SwiftUI's `shape` represents edits to the selected Design Item.
     var editingItemID: UUID? = nil
+    /// Latest `DesignSceneStatus.sceneResizeSerial` the panel has shown. While it is behind, `shape`
+    /// is an outdated size rather than an edit.
+    var shownSceneResizeSerial: Int = 0
     var deleteSelectedToken: Int = 0
     /// Latest Pitch / Yaw / Roll change from the panel; applied once per `token`.
     var rotationEdit: DesignRotationEdit? = nil
@@ -92,6 +97,7 @@ nonisolated struct DesignModeState: Equatable, Sendable {
     private var stashedDraftsByKind: [DesignShapeKind: DesignDimensionDraft] = [:]
     private var lastHandledDismissKeypadToken: Int = 0
     private var lastHandledCollapsePanelToken: Int = 0
+    private var shownSceneResizeSerial: Int = 0
     private var hasSeededInitialUnit: Bool
 
     init(initialUnit: DesignInputUnit = .centimeters, isSeeded: Bool = false) {
@@ -166,6 +172,7 @@ nonisolated struct DesignModeState: Equatable, Sendable {
             isKeypadOpen: isKeypadOpen,
             isPanelExpanded: isPanelExpanded,
             editingItemID: activeEditItemID,
+            shownSceneResizeSerial: shownSceneResizeSerial,
             deleteSelectedToken: deleteSelectedToken,
             rotationEdit: rotation.lastEdit,
             joystickDeflection: showsJoystick ? joystickDeflection : nil,
@@ -221,7 +228,13 @@ nonisolated struct DesignModeState: Equatable, Sendable {
         if status.selectedAssembly != nil, isKeypadOpen {
             endEditing(locale: locale)
         }
+        let wasResizedInScene = status.sceneResizeSerial != shownSceneResizeSerial
+        shownSceneResizeSerial = status.sceneResizeSerial
         guard status.selectedItemID != activeEditItemID else {
+            if wasResizedInScene, activeEditItemID != nil, let realShape = status.resolvedSelectedShape {
+                draft.adopt(realShape, locale: locale)
+                return
+            }
             showRealSizeOfSelectedItem(from: status, locale: locale)
             return
         }
