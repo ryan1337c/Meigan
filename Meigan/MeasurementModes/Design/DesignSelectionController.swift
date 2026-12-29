@@ -62,6 +62,18 @@ final class DesignSelectionController {
         selection = DesignSelection(itemID: id)
     }
 
+    /// Selects everything connected to `id`, or just `id` if nothing touches it. Membership is
+    /// worked out only here and stays fixed until the selection changes.
+    @discardableResult
+    func selectAssembly(touching id: UUID, in items: [DesignItem]) -> DesignSelection {
+        let selected = DesignSelection(
+            touchedItemID: id,
+            itemIDs: DesignAssemblyConnections.assembly(containing: id, in: items)
+        )
+        selection = selected
+        return selected
+    }
+
     /// Resolves a tap on a placed item (`hitItemID != nil`) or empty space (`hitItemID == nil`).
     /// Empty space with the keypad open dismisses the keypad only (selection and panel stay).
     /// Empty space with the keypad closed deselects if needed and collapses an expanded panel.

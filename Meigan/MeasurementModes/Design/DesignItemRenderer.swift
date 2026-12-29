@@ -80,6 +80,7 @@ final class DesignItemRenderer {
     var entityItemIDMap: [ObjectIdentifier: UUID] = [:]
     var selectedItemIDs: Set<UUID> = []
     var isSelectedBlockedTint = false
+    var assemblyOverlay: AssemblyOverlay?
     /// Last camera used to billboard labels, so a freshly selected item can be oriented immediately.
     var lastLabelCameraWorld: SIMD3<Float>?
     var lastLabelCameraUp: SIMD3<Float>?
@@ -264,6 +265,7 @@ final class DesignItemRenderer {
         guard unit != labelUnit else { return }
         labelUnit = unit
         rebuildLabels()
+        rebuildAssemblyLabels()
     }
 
     /// Rebuilds placed edge label meshes for the current `labelUnit`.
@@ -291,6 +293,7 @@ final class DesignItemRenderer {
     func updatePlacedBillboards(cameraWorld: SIMD3<Float>, cameraUp: SIMD3<Float>) {
         lastLabelCameraWorld = cameraWorld
         lastLabelCameraUp = cameraUp
+        updateAssemblyBillboards(cameraWorld: cameraWorld, cameraUp: cameraUp)
         guard !placedEntries.isEmpty else { return }
         for entry in placedEntries {
             applyOverlayEdgeClearance(to: entry.visual, cameraWorld: cameraWorld)
@@ -330,6 +333,7 @@ final class DesignItemRenderer {
         entityItemIDMap.removeAll()
         selectedItemIDs = []
         isSelectedBlockedTint = false
+        setAssemblyBounds(nil)
     }
 
     // MARK: - Geometry & materials
@@ -406,7 +410,11 @@ final class DesignItemRenderer {
     }
 
     func makeEdgeLabelEntities(for item: DesignItem) -> [Entity] {
-        item.shape.localLabelSegments.map { seg in
+        makeEdgeLabelEntities(for: item.shape.localLabelSegments)
+    }
+
+    func makeEdgeLabelEntities(for segments: [DesignEdgeSegment]) -> [Entity] {
+        segments.map { seg in
             let text = labelUnit.formatForMesh3D(meters: seg.lengthMeters)
             return ARSceneView.Coordinator.makeMeasurementLabelStack(displayText: text)
         }

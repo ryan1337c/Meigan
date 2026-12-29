@@ -102,36 +102,11 @@ struct DesignDimensionsPanel: View {
     private var sidebarContent: some View {
         VStack(alignment: .leading, spacing: 10) {
             panelHeader
-            if state.isEditingSelectedItem {
-                DesignPanelTabBar(state: $state)
-            } else {
-                DesignShapePickerSection(
-                    selectedKind: state.selectedShapeKind,
-                    onSelect: { state.selectShapeKind($0) }
-                )
-            }
-
-            if state.isEditDimensionsBlocked {
-                Text("Doesn't fit here")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color(red: 1.0, green: 0.55, blue: 0.55))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityLabel("Doesn't fit here")
-            }
-
-            if state.inspectorTab == .rotation {
-                DesignRotationSection(state: $state, hapticsEnabled: hapticsEnabled)
-            } else {
+            if state.selectedAssembly != nil {
                 unitPicker
-                ForEach(state.activeParameterSchema) { parameter in
-                    DesignDimensionCard(
-                        draft: $state.draft,
-                        parameter: parameter,
-                        isEditing: state.activeAxis == parameter.id,
-                        hapticsEnabled: hapticsEnabled,
-                        onEditValue: { state.beginEditing(parameter.id) }
-                    )
-                }
+                DesignAssemblyReadout(state: state)
+            } else {
+                itemControls
             }
         }
         .padding(.horizontal, 14)
@@ -139,11 +114,47 @@ struct DesignDimensionsPanel: View {
         .padding(.bottom, 14)
     }
 
+    /// Controls for the next new item or the one selected item.
+    @ViewBuilder
+    private var itemControls: some View {
+        if state.isEditingSelectedItem {
+            DesignPanelTabBar(state: $state)
+        } else {
+            DesignShapePickerSection(
+                selectedKind: state.selectedShapeKind,
+                onSelect: { state.selectShapeKind($0) }
+            )
+        }
+
+        if state.isEditDimensionsBlocked {
+            Text("Doesn't fit here")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color(red: 1.0, green: 0.55, blue: 0.55))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel("Doesn't fit here")
+        }
+
+        if state.inspectorTab == .rotation {
+            DesignRotationSection(state: $state, hapticsEnabled: hapticsEnabled)
+        } else {
+            unitPicker
+            ForEach(state.activeParameterSchema) { parameter in
+                DesignDimensionCard(
+                    draft: $state.draft,
+                    parameter: parameter,
+                    isEditing: state.activeAxis == parameter.id,
+                    hapticsEnabled: hapticsEnabled,
+                    onEditValue: { state.beginEditing(parameter.id) }
+                )
+            }
+        }
+    }
+
     /// Title and minimize chevron live inside the glass container; the chevron hugs the
     /// trailing edge with no ring behind it.
     private var panelHeader: some View {
         HStack(spacing: 4) {
-            Text(state.isEditingSelectedItem ? "Editing item" : "Dimensions")
+            Text(state.panelTitle)
                 .font(.headline)
                 .foregroundStyle(.white.opacity(0.95))
                 .lineLimit(1)
@@ -202,7 +213,7 @@ struct DesignDimensionsPanel: View {
                 Image(systemName: "slider.horizontal.3")
                     .font(.caption.weight(.semibold))
 
-                Text(state.draft.compactSummary() ?? (state.isEditingSelectedItem ? "Editing item" : "Dimensions"))
+                Text(state.collapsedSummary)
                     .font(.caption.monospacedDigit().weight(.semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
