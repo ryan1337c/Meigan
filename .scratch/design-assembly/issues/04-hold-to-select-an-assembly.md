@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] Selection is first refactored to hold a set of items plus the touched item, with single-item behaviour unchanged
 - [x] Items whose Design Collision Volumes are within 2 mm are connected, in any direction and through one another; 1 mm apart is included and 3 mm apart is excluded

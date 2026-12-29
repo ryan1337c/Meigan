@@ -4,7 +4,7 @@
 
 **Blocked by:** 03 (Copy a single item), 04 (Hold to select a Design Assembly)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The preview, fit check, post-place suppression and placement are first refactored to work on a list of parts, with a normal new item as a list of one
 - [x] The preview shows every part with its exact size, tilt and relative position; the heading follows the camera

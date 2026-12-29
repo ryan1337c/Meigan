@@ -4,7 +4,7 @@
 
 **Blocked by:** 04 (Hold to select a Design Assembly)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The confirmation states the part count, such as "Delete 5 items?"
 - [x] Confirming removes every part and clears the selection

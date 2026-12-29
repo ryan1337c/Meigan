@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] An item short enough to fit stays on its current support when dragged under another item
 - [x] An item that is too tall stops at, or slides along, the obstacle and does not climb

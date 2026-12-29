@@ -4,7 +4,7 @@
 
 **Blocked by:** 11 (Assembly Height)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Width and depth follow the axes of the item that was held
 - [x] Parts wider than half the assembly along that axis stretch by the change

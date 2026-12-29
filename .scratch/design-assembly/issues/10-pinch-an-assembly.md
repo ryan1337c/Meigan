@@ -4,7 +4,7 @@
 
 **Blocked by:** 04 (Hold to select a Design Assembly), 08 (Pinch a single item)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Every part's size, and its offset from the centre of the assembly's base, scales by the same factor
 - [x] A sphere on a prism still touches it after pinching down and back up

@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (Resize stops at contact), 07 (Joystick for single items)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Every shape parameter scales by the same factor, for every Design Shape
 - [x] The centre of the base stays in place, and tilted items keep their contact height

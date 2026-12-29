@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] A failing test first confirms the suspected cause: an oversized request is rejected outright, leaving the gap. If the cause is different, record that here before continuing.
 - [x] A leg 3 mm short of a tabletop reaches contact from the stepper, slider and keypad, in cm, m, in and ft

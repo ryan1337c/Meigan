@@ -4,7 +4,7 @@
 
 **Blocked by:** 04 (Hold to select a Design Assembly), 07 (Joystick for single items)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The assembly rotates about its overall bounding-box centre
 - [x] Its lowest point stays at the contact height

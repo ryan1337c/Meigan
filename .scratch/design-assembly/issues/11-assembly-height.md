@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (Resize stops at contact), 04 (Hold to select a Design Assembly)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Every part on the assembly's support grows or shrinks by the same amount
 - [x] Parts resting on those, directly or through others, move by that amount and keep their size

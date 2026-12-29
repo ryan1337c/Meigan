@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 (Drag under, climb only when pointing), 04 (Hold to select a Design Assembly)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Sliding after the hold moves the assembly without lifting the finger
 - [x] An assembly that is already selected can be dragged by any part

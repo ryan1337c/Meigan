@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Copy appears in the panel only while something is selected, in the iPhone portrait, iPhone landscape and iPad layouts
 - [x] The preview has the copied shape, exact size and tilt; its heading follows the camera

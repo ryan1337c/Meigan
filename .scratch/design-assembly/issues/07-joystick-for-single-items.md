@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] Horizontal deflection turns about the vertical axis; vertical deflection tilts relative to the camera, with up tipping the top away and down tipping it closer
 - [x] Both apply together, with no direction lock
