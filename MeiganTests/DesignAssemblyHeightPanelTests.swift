@@ -157,6 +157,23 @@ struct DesignAssemblyHeightPanelTests {
         #expect(abs(try room.legHeight() - 0.895) < 1e-6)
     }
 
+    /// As for a single item, a pinch wins over what was being typed.
+    @Test func aPinchReplacesTheHeightBeingTyped() async throws {
+        let room = try await heldTable()
+        await type("80", into: room.harness)
+
+        let design = room.harness.coordinator.designCoordinatorState
+        let leg = try room.item(room.leg).with(shape: try box(0.05, 0.05, 0.9))
+        let top = try room.item(room.top).with(basePosition: [0, 0.9, -1])
+        #expect(design.applyChanges(to: [leg, top]))
+        design.sceneResizeSerial += 1
+        room.harness.coordinator.publishDesignSceneStatus(hasValidSurface: true, isValidPlacement: true)
+        await room.harness.settle()
+        #expect(room.harness.state.activeDraft[.height] == "94")
+        #expect(!room.harness.state.isEditDimensionsBlocked)
+        #expect(try room.legHeight() == 0.9)
+    }
+
     @Test func editingAnAssemblyLeavesTheNextItemsSizeAlone() async throws {
         let room = try await heldTable()
         let newItemDraft = room.harness.state.draft

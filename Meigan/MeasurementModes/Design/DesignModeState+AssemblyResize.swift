@@ -70,11 +70,12 @@ nonisolated extension DesignModeState {
         return abs(typed - real) > Self.blockedDifferenceMeters
     }
 
-    /// Starts, refreshes or ends editing to match the selection in `status`.
-    mutating func syncAssemblyEditor(with status: DesignSceneStatus, locale: Locale) {
+    /// Starts, refreshes or ends editing to match the selection in `status`. A size set in the
+    /// scene (a pinch) also replaces a height being typed.
+    mutating func syncAssemblyEditor(with status: DesignSceneStatus, wasResizedInScene: Bool, locale: Locale) {
         guard status.selectedAssembly?.itemIDs != assemblyEditor?.itemIDs else {
             if status.selectedAssembly?.heightBlock != nil, activeAxis != nil { endEditing(locale: locale) }
-            showRealAssemblySize(from: status, locale: locale)
+            showRealAssemblySize(from: status, replacingTypedHeight: wasResizedInScene, locale: locale)
             return
         }
         // Whatever was being typed was for the previous selection.
@@ -90,14 +91,18 @@ nonisolated extension DesignModeState {
 
     /// Shows the assembly's real size, except where the user is typing or a request hasn't been
     /// handled yet.
-    mutating func showRealAssemblySize(from status: DesignSceneStatus, locale: Locale) {
+    mutating func showRealAssemblySize(
+        from status: DesignSceneStatus,
+        replacingTypedHeight: Bool = false,
+        locale: Locale
+    ) {
         guard var editor = assemblyEditor, let assembly = status.selectedAssembly,
               assembly.itemIDs == editor.itemIDs
         else { return }
         editor.draft.switchUnit(to: draft.unit, locale: locale)
         editor.draft.show(meters: assembly.widthMeters, for: .width, locale: locale)
         editor.draft.show(meters: assembly.depthMeters, for: .depth, locale: locale)
-        if activeAxis != .height, !isAssemblyResizePending(in: status) {
+        if activeAxis != .height || replacingTypedHeight, !isAssemblyResizePending(in: status) {
             editor.draft.show(meters: assembly.heightMeters, for: .height, locale: locale)
         }
         assemblyEditor = editor

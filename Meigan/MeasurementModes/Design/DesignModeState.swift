@@ -258,14 +258,14 @@ nonisolated struct DesignModeState: Equatable, Sendable {
 
         closeDeletionPromptIfOutdated(by: status)
         rotation.sync(itemID: status.selectedItemID, degrees: status.selectedItemRotation)
+        let wasResizedInScene = status.sceneResizeSerial != shownSceneResizeSerial
+        shownSceneResizeSerial = status.sceneResizeSerial
         // Also closes the keypad when the selection changes: a draft being typed is for the next new item.
-        syncAssemblyEditor(with: status, locale: locale)
+        syncAssemblyEditor(with: status, wasResizedInScene: wasResizedInScene, locale: locale)
         if let copied = status.copiedSelection, copied.id != lastHandledCopyID {
             lastHandledCopyID = copied.id
             beginCopying(copied, locale: locale)
         }
-        let wasResizedInScene = status.sceneResizeSerial != shownSceneResizeSerial
-        shownSceneResizeSerial = status.sceneResizeSerial
         guard status.selectedItemID != activeEditItemID else {
             if wasResizedInScene, activeEditItemID != nil, let realShape = status.resolvedSelectedShape {
                 draft.adopt(realShape, locale: locale)
