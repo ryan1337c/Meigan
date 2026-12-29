@@ -21,6 +21,7 @@ final class DesignCoordinatorState {
     var renderer: DesignItemRenderer?
     var manipulationHandler: DesignManipulationHandler?
     var rotationController: DesignRotationController?
+    var joystickController: DesignJoystickController?
     var lastProcessedRotationEditToken = 0
     var appliedShape: DesignShape?
     var isKeypadOpen = false
@@ -29,6 +30,9 @@ final class DesignCoordinatorState {
     var dismissKeypadToken = 0
     var collapsePanelToken = 0
     var editDimensionsBlocked = false
+    /// Last panel size applied to the selected item, kept until the panel shows the item's real size.
+    var handledResize: DesignHandledResize?
+    var resizeSerial = 0
     var lastPreviewYaw: Float = 0
     var fitHysteresis = DesignFitHysteresis()
     var lastEvaluatedVolume: DesignPlacementVolume?
@@ -75,8 +79,13 @@ extension ARSceneView.Coordinator {
 
     func setupDesignRenderer(in arView: ARView) {
         designCoordinatorState.renderer = DesignItemRenderer(in: arView)
-        designCoordinatorState.rotationController = DesignRotationController(coordinator: self)
+        setupDesignRotation()
         designCoordinatorState.manipulationHandler = DesignManipulationHandler(coordinator: self, arView: arView)
+    }
+
+    func setupDesignRotation() {
+        designCoordinatorState.rotationController = DesignRotationController(coordinator: self)
+        designCoordinatorState.joystickController = DesignJoystickController(coordinator: self)
     }
 
     func syncDesignInputFromSwiftUI(_ input: DesignSceneInput) {
@@ -98,6 +107,8 @@ extension ARSceneView.Coordinator {
                 state.rotationController?.apply(edit)
             }
         }
+
+        state.joystickController?.setDeflection(input.joystickDeflection)
 
         if let editingID = input.editingItemID,
            editingID == state.selectionController.selectedItemID {
@@ -179,12 +190,15 @@ extension ARSceneView.Coordinator {
         publishDesignSceneStatus(hasValidSurface: hasHorizontalDesignSurface, isValidPlacement: true)
     }
 
+    /// Resizes the selected item to the panel's size, or as close to it as fits.
     private func applyEditedShapeToSelectedItem(_ shape: DesignShape?, itemID: UUID) {
         let state = designCoordinatorState
         guard let shape,
               let item = state.session.item(withID: itemID),
-              shape.kind == item.shape.kind
+              shape.kind == item.shape.kind,
+              shape != item.shape
         else {
+            state.handledResize = nil
             if state.editDimensionsBlocked {
                 state.editDimensionsBlocked = false
                 publishDesignSceneStatus(hasValidSurface: hasHorizontalDesignSurface, isValidPlacement: true)
@@ -192,48 +206,52 @@ extension ARSceneView.Coordinator {
             return
         }
 
-        guard shape != item.shape else {
-            if state.editDimensionsBlocked {
-                state.editDimensionsBlocked = false
-                publishDesignSceneStatus(hasValidSurface: hasHorizontalDesignSurface, isValidPlacement: true)
-            }
+        // SwiftUI resends the same input on every update; a request that stopped at contact is done.
+        if let handled = state.handledResize, handled.itemID == itemID, handled.requestedShape == shape {
             return
         }
 
-        // Resize about the same contact height so a tilted item stays resting on its support.
-        let resized = item
-            .with(shape: shape)
-            .reoriented(to: item.orientation, contactY: item.lowestY)
-        let candidateVolume = DesignPlacementVolume(item: resized)
-        let otherItems = state.session.items.filter { $0.id != itemID }
-        let fits: Bool
-        if let frame = arView?.session.currentFrame {
-            let ct = frame.camera.transform
-            let camPos = SIMD3<Float>(ct.columns.3.x, ct.columns.3.y, ct.columns.3.z)
-            fits = state.collisionChecker.checkFit(
-                volume: candidateVolume,
-                in: frame,
-                cameraPosition: camPos,
-                placedItems: otherItems
-            ).isValid
-        } else {
-            fits = DesignCollisionGeometry.evaluateWallsAndPlacedItems(
-                volume: candidateVolume,
-                walls: [],
-                placedItems: otherItems
-            ).isValid
+        let resized = DesignAssemblyGeometry.resize(item, to: shape, fit: currentDesignFit(excluding: [itemID]))
+        if resized != item, let updated = state.session.update(resized) {
+            state.renderer?.updatePlacedItem(updated)
         }
-
-        if fits {
-            state.editDimensionsBlocked = false
-            if let updated = state.session.update(resized) {
-                state.renderer?.updatePlacedItem(updated)
-            }
-        } else {
-            state.editDimensionsBlocked = true
-        }
-
+        // Steppers and sliders show the real size straight away, so only typed text can be too big.
+        state.editDimensionsBlocked = state.isKeypadOpen && resized.shape != shape
+        state.resizeSerial += 1
+        state.handledResize = DesignHandledResize(itemID: itemID, requestedShape: shape, serial: state.resizeSerial)
         publishDesignSceneStatus(hasValidSurface: hasHorizontalDesignSurface, isValidPlacement: true)
+    }
+
+    /// Fit check against the scene as it is now, ignoring the items being changed.
+    /// Without an AR frame only placed items count.
+    private func currentDesignFit(excluding changedIDs: Set<UUID>) -> DesignAssemblyFit {
+        let obstacles = designCoordinatorState.session.items.filter { !changedIDs.contains($0.id) }
+        let checker = designCoordinatorState.collisionChecker
+        let frame = arView?.session.currentFrame
+        let column = frame?.camera.transform.columns.3 ?? .zero
+        let cameraPosition = SIMD3<Float>(column.x, column.y, column.z)
+        let walls = frame.map {
+            PlaneDesignCollisionChecker.extractVerticalWalls(from: $0.anchors, cameraPosition: cameraPosition)
+        } ?? []
+
+        return DesignAssemblyFit(
+            isClear: { item in
+                checker.checkFit(
+                    volume: DesignPlacementVolume(item: item),
+                    walls: walls,
+                    placedItems: obstacles,
+                    meshFrame: frame,
+                    cameraPosition: cameraPosition
+                ).isValid
+            },
+            overlapDepths: { item in
+                DesignWallCollision.overlapDepths(
+                    volume: DesignPlacementVolume(item: item),
+                    walls: walls,
+                    placedItems: obstacles
+                )
+            }
+        )
     }
 
     private func deleteSelectedDesignItem() {
@@ -309,6 +327,7 @@ extension ARSceneView.Coordinator {
             selectedItemRotation: selectedItem.map { DesignRotationDegrees(DesignOrientation.euler(of: $0.orientation)) },
             selectedAssembly: state.selectedAssemblySummary(),
             editDimensionsBlocked: state.editDimensionsBlocked,
+            handledResize: state.handledResize,
             rotationBlocked: state.rotationController?.isShowingBlocked ?? false,
             dismissKeypadToken: state.dismissKeypadToken,
             collapsePanelToken: state.collapsePanelToken

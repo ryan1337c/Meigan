@@ -180,7 +180,7 @@ struct OverlaysView: View {
 
                 if layoutMode == .regular {
                     ARModeActionBar(placement: .sideColumn, state: actionBarState, actions: actionBarActions)
-                        .padding(.trailing, 28)
+                        .padding(.trailing, ARModeActionBarMetrics.regularColumnTrailingPadding)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                 }
             }

@@ -94,38 +94,6 @@ struct DesignRotationTests {
         #expect(DesignCollisionGeometry.evaluateWallsAndPlacedItems(volume: DesignPlacementVolume(item: pitched), walls: [wall], placedItems: []) == .blockedWhole)
     }
 
-    // MARK: - Gestures
-
-    @Test func arbiterWaitsForDeadZoneThenLocksTheDominantMotion() {
-        var twist = DesignRotationGestureArbiter()
-        #expect(twist.update(twistRadians: 0.05, slidePoints: SIMD2<Float>(4, 0)) == .undecided)
-        #expect(twist.update(twistRadians: 0.2, slidePoints: SIMD2<Float>(6, 0)) == .twist)
-        #expect(twist.update(twistRadians: 0.2, slidePoints: SIMD2<Float>(80, 0)) == .twist)
-
-        var tilt = DesignRotationGestureArbiter()
-        #expect(tilt.update(twistRadians: 0.03, slidePoints: SIMD2<Float>(3, 20)) == .tilt)
-        #expect(tilt.update(twistRadians: 1.0, slidePoints: SIMD2<Float>(3, 20)) == .tilt)
-    }
-
-    @Test func tiltSlideMapsVerticalToPitchAndHorizontalToRollWithSoftSnap() {
-        let start = DesignOrientation.upright(yaw: 0.5)
-        let down = degrees(DesignTiltPolicy.orientation(from: start, slidePoints: SIMD2<Float>(0, 100)))
-        #expect(abs(down.pitch - 35) < 0.2)
-        #expect(abs(down.roll) < 0.2)
-        #expect(abs(down.yaw - Double(0.5 * 180 / Float.pi)) < 0.2)
-
-        let snapped = degrees(DesignTiltPolicy.orientation(from: start, slidePoints: SIMD2<Float>(-44, 0)))
-        #expect(abs(snapped.roll - 15) < 0.05)
-        #expect(abs(snapped.pitch) < 0.05)
-    }
-
-    @Test func twistKeepsTiltAndAppliesGain() {
-        let start = DesignOrientation.quaternion(from: DesignEulerAngles(degrees: 20, 10, 0))
-        let turned = degrees(DesignTwistPolicy.orientation(from: start, gestureRotation: -0.2))
-        #expect(abs(turned.pitch - 20) < 0.2)
-        #expect(abs(turned.yaw - (10 + Double(0.2 * 1.5 * 180 / Float.pi))) < 0.2)
-    }
-
     // MARK: - Edit panel state
 
     @Test func editorSendsTypedSliderAndResetEditsForTheSelectedItem() throws {

@@ -71,12 +71,8 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
         let frame = host.arView?.session.currentFrame
         let yaw: Float
         if let frame, let arView = host.arView {
-            let orientation = Self.interfaceOrientation(in: arView)
-            let vm = frame.camera.viewMatrix(for: orientation)
-            // Row 0 of the orthonormal view matrix is screen-right (+X) in world space.
-            let screenRightWorld = SIMD3<Float>(vm.columns.0.x, vm.columns.1.x, vm.columns.2.x)
             yaw = DesignItem.previewYawAlignedToScreen(
-                screenRightWorld: screenRightWorld,
+                screenRightWorld: Self.screenRightWorld(in: arView, frame: frame),
                 fallbackYaw: state.lastPreviewYaw
             )
         } else {
@@ -199,6 +195,13 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
     /// Design-mode only: sit the box on a tracked plane when the hit is inflated mesh on the same surface.
     private static func snappedDesignBase(from hit: SIMD3<Float>, in frame: ARFrame?) -> SIMD3<Float> {
         DesignManipulationRaycaster.snappedBasePosition(hit: hit, anchors: frame?.anchors ?? [])
+    }
+
+    /// World-space direction of the screen's right edge for the current interface orientation.
+    static func screenRightWorld(in arView: ARView, frame: ARFrame) -> SIMD3<Float> {
+        let vm = frame.camera.viewMatrix(for: interfaceOrientation(in: arView))
+        // Row 0 of the orthonormal view matrix is screen-right (+X) in world space.
+        return SIMD3<Float>(vm.columns.0.x, vm.columns.1.x, vm.columns.2.x)
     }
 
     private static func interfaceOrientation(in arView: ARView) -> UIInterfaceOrientation {
