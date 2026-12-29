@@ -42,9 +42,10 @@ extension ARMeasurementView {
     private var isDesignViewOnly: Bool {
         designState.isPreviewHidden
             || designState.sceneStatus.isPreviewSuppressed
-            || designState.isEditingSelectedItem
+            || designState.hasSelection
     }
 
+    /// One item only, so Delete stays hidden for an assembly.
     var isDesignItemSelected: Bool {
         designState.isEditingSelectedItem
     }
@@ -63,7 +64,7 @@ extension ARMeasurementView {
     }
 
     var designGuideText: String {
-        if designState.isEditingSelectedItem {
+        if designState.hasSelection {
             return ""
         }
         if designState.sceneStatus.isAtLimit {

@@ -36,6 +36,7 @@ final class DesignCoordinatorState {
     var lastPublishedStatus = DesignSceneStatus()
     /// After a place, the ghost stays hidden until the reticle moves off this item.
     var previewSuppression: DesignPreviewSuppression?
+    private var assemblyBoundsMemo = DesignAssemblyBoundsMemo()
 
     init() {
         if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) {
@@ -48,6 +49,19 @@ final class DesignCoordinatorState {
     func resetFitState() {
         fitHysteresis.reset()
         lastEvaluatedVolume = nil
+    }
+
+    /// Overall bounds of the selected Design Assembly; `nil` for one item or no selection.
+    func selectedAssemblyBounds() -> DesignAssemblyBounds? {
+        guard let selection = selectionController.selection, selection.singleItemID == nil else { return nil }
+        let parts = session.items.filter { selection.itemIDs.contains($0.id) }
+        return assemblyBoundsMemo.bounds(of: parts, touchedItemID: selection.touchedItemID)
+    }
+
+    func selectedAssemblySummary() -> DesignAssemblySummary? {
+        selectedAssemblyBounds().map {
+            DesignAssemblySummary(partCount: selectionController.selectedItemIDs.count, bounds: $0)
+        }
     }
 }
 
@@ -127,31 +141,50 @@ extension ARSceneView.Coordinator {
                 isValidPlacement: state.fitHysteresis.committedResult.isValid
             )
 
-        case .select(let id):
-            state.editDimensionsBlocked = false
-            state.manipulationHandler?.cancelActiveManipulation()
-            state.renderer?.hidePreview()
-            hideReticleVisuals()
-            state.renderer?.setSelectedItem(id: id, isBlockedTint: false)
+        case .select:
             if hapticFeedbackEnabled {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
             }
-            if let item = state.session.item(withID: id) {
-                let unit = state.renderer?.labelUnit ?? .centimeters
-                let label = DesignItemRenderer.accessibilityLabel(for: item.shape, unit: unit)
-                UIAccessibility.post(notification: .announcement, argument: "Selected \(label)")
-            }
-            publishDesignSceneStatus(hasValidSurface: hasHorizontalDesignSurface, isValidPlacement: true)
+            showNewDesignSelection()
 
         case .deselect:
             state.editDimensionsBlocked = false
             state.manipulationHandler?.cancelActiveManipulation()
-            state.renderer?.setSelectedItem(id: nil, isBlockedTint: false)
+            state.renderer?.setSelectedItems([], isBlockedTint: false)
             state.resetFitState()
             state.collapsePanelToken += 1
             UIAccessibility.post(notification: .announcement, argument: "Selection cleared")
             publishDesignSceneStatus(hasValidSurface: hasHorizontalDesignSurface, isValidPlacement: true)
         }
+    }
+
+    /// Holding an item selects the whole Design Assembly it belongs to.
+    func handleDesignSceneHold(hitItemID: UUID) {
+        let state = designCoordinatorState
+        state.selectionController.selectAssembly(touching: hitItemID, in: state.session.items)
+        if hapticFeedbackEnabled {
+            MeasurementHaptics.medium()
+        }
+        showNewDesignSelection()
+    }
+
+    /// Highlights, announces and publishes the selection the controller just made.
+    private func showNewDesignSelection() {
+        let state = designCoordinatorState
+        state.editDimensionsBlocked = false
+        state.manipulationHandler?.cancelActiveManipulation()
+        state.renderer?.hidePreview()
+        hideReticleVisuals()
+        state.renderer?.setSelectedItems(state.selectionController.selectedItemIDs, isBlockedTint: false)
+
+        let unit = state.renderer?.labelUnit ?? .centimeters
+        if let assembly = state.selectedAssemblySummary() {
+            UIAccessibility.post(notification: .announcement, argument: assembly.announcement(unit: unit))
+        } else if let item = state.selectionController.selectedItemID.flatMap(state.session.item(withID:)) {
+            let label = DesignItemRenderer.accessibilityLabel(for: item.shape, unit: unit)
+            UIAccessibility.post(notification: .announcement, argument: "Selected \(label)")
+        }
+        publishDesignSceneStatus(hasValidSurface: hasHorizontalDesignSurface, isValidPlacement: true)
     }
 
     private func applyEditedShapeToSelectedItem(_ shape: DesignShape?, itemID: UUID) {
@@ -240,7 +273,9 @@ extension ARSceneView.Coordinator {
     }
 
     func updateDesignPlacedBillboards(camWorld: SIMD3<Float>, camUp: SIMD3<Float>) {
-        designCoordinatorState.renderer?.updatePlacedBillboards(
+        let state = designCoordinatorState
+        state.renderer?.setAssemblyBounds(state.selectedAssemblyBounds())
+        state.renderer?.updatePlacedBillboards(
             cameraWorld: camWorld,
             cameraUp: camUp
         )
@@ -280,6 +315,7 @@ extension ARSceneView.Coordinator {
             selectedItemShape: selectedItem?.shape,
             selectedItemDimensions: selectedItem?.shape.boundingDimensions,
             selectedItemRotation: selectedItem.map { DesignRotationDegrees(DesignOrientation.euler(of: $0.orientation)) },
+            selectedAssembly: state.selectedAssemblySummary(),
             editDimensionsBlocked: state.editDimensionsBlocked,
             rotationBlocked: state.rotationController?.isShowingBlocked ?? false,
             dismissKeypadToken: state.dismissKeypadToken,

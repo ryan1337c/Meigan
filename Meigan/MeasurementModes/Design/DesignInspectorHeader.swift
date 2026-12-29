@@ -12,13 +12,9 @@ struct DesignCompactInspectorHeader: View {
     @Binding var state: DesignModeState
     let onCollapse: () -> Void
 
-    private var title: String {
-        state.isEditingSelectedItem ? "Editing item" : "Dimensions"
-    }
-
     var body: some View {
         ZStack {
-            Text(title)
+            Text(state.panelTitle)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.95))
                 .lineLimit(1)
@@ -39,7 +35,9 @@ struct DesignCompactInspectorHeader: View {
 
     @ViewBuilder
     private var leading: some View {
-        if state.isEditingSelectedItem {
+        if state.selectedAssembly != nil {
+            EmptyView()
+        } else if state.isEditingSelectedItem {
             DesignInspectorModeToggle(state: $state)
         } else {
             DesignCompactShapeMenu(

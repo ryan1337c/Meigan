@@ -18,7 +18,15 @@ struct DesignMergedInspector: View {
         let parameter = state.activeParameterDescriptor
 
         VStack(spacing: 4) {
-            if state.inspectorTab == .rotation {
+            if state.selectedAssembly != nil {
+                Text(state.panelTitle)
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                HStack(spacing: 8) {
+                    DesignAssemblyReadout(state: state)
+                    DesignCompactUnitMenu(state: $state)
+                }
+            } else if state.inspectorTab == .rotation {
                 DesignCompactRotationControls(state: $state, hapticsEnabled: hapticsEnabled, isCompact: true) { leading }
             } else {
                 HStack(spacing: 8) {
