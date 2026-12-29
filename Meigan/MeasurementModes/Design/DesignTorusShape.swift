@@ -51,6 +51,7 @@ nonisolated struct DesignTorusShape: DesignShapeDefinition, Equatable, Hashable,
 
     var kind: DesignShapeKind { .torus }
     var hasCurvedWall: Bool { true }
+    var containsItsSmallerSizes: Bool { false }
 
     var parameterSchema: [DesignShapeParameterDescriptor] {
         [

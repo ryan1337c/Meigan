@@ -6,13 +6,19 @@
 
 **Status:** ready-for-agent
 
-- [ ] A failing test first confirms the suspected cause: an oversized request is rejected outright, leaving the gap. If the cause is different, record that here before continuing.
-- [ ] A leg 3 mm short of a tabletop reaches contact from the stepper, slider and keypad, in cm, m, in and ft
-- [ ] The result is within the existing 0.5 mm overlap tolerance of contact
+- [x] A failing test first confirms the suspected cause: an oversized request is rejected outright, leaving the gap. If the cause is different, record that here before continuing.
+- [x] A leg 3 mm short of a tabletop reaches contact from the stepper, slider and keypad, in cm, m, in and ft
+- [x] The result is within the existing 0.5 mm overlap tolerance of contact
 - [ ] Resizing stops the same way at placed items, walls and scanned surfaces
-- [ ] The resolved size is kept in exact metres; the rounded panel text is never fed back as the size
-- [ ] The stepper and slider show the resolved size immediately; keypad text is left alone until the keypad closes, then reconciled
-- [ ] An item at contact can still be made smaller, and an already overlapping item accepts changes that reduce the overlap
-- [ ] A torus never skips past a blocked size to a larger valid one
-- [ ] The logic lives in a new pure geometry module that takes the fit check as an input and has no RealityKit or ARKit dependency
+- [x] The resolved size is kept in exact metres; the rounded panel text is never fed back as the size
+- [x] The stepper and slider show the resolved size immediately; keypad text is left alone until the keypad closes, then reconciled
+- [x] An item at contact can still be made smaller, and an already overlapping item accepts changes that reduce the overlap
+- [x] A torus never skips past a blocked size to a larger valid one
+- [x] The logic lives in a new pure geometry module that takes the fit check as an input and has no RealityKit or ARKit dependency
 - [ ] Checked on a device: no visible gap between a leg and a tabletop
+
+## Notes
+
+- **Cause confirmed.** With a leg 3 mm short of a tabletop, one 5 mm step left the height at exactly 70 cm: the request was rejected outright.
+- **Second cause found.** For every shape except the cuboid, the 0.5 mm tolerance was applied by scaling the whole collision hull, so a 70 cm × 5 cm cylinder could sink about 7 mm into a tabletop. The tolerance now comes off each measured overlap.
+- **Open: scanned surfaces overhead.** Resizing stops at walls, and cuboids stop at contact with scanned surfaces. Other shapes, and tilted cuboids, stop 1.5 cm below a scanned surface above them, because the existing scene check raises them by the supporting-surface margin. Changing that also affects placing and dragging, so it was left alone.
