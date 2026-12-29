@@ -76,6 +76,11 @@ nonisolated struct DesignAssemblyContactGuard {
 
     /// Overlap beyond the tolerance that placed items are normally allowed.
     private static func excessOverlap(_ a: DesignItem, _ b: DesignItem) -> Float {
+        // Most pairs of a large assembly are nowhere near each other.
+        let (boundsA, boundsB) = (DesignPlacementVolume(item: a).worldAABB, DesignPlacementVolume(item: b).worldAABB)
+        guard DesignCollisionGeometry.aabbsOverlap(
+            minA: boundsA.min, maxA: boundsA.max, minB: boundsB.min, maxB: boundsB.max
+        ) else { return 0 }
         let depth = DesignPlacedItemOverlap.penetrationDepth(DesignPlacementVolume(item: a), b)
         // The depth between two boxes includes the tolerance; for other shapes it is already taken off.
         let includesTolerance = a.shape.collidesAsOrientedBox && b.shape.collidesAsOrientedBox

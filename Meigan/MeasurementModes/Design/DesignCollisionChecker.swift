@@ -125,8 +125,6 @@ final class PlaneDesignCollisionChecker: DesignCollisionChecker {
 /// split. The supporting surface (1.5 cm) is filtered out, and so are mesh triangles
 /// on a wall that already splits the preview (3 cm), so the split stays.
 final class LiDARDesignCollisionChecker: DesignCollisionChecker {
-    private static let wallMeshExclusionMeters: Float = 0.03
-
     /// Local bounds of one mesh anchor's geometry. ARKit replaces `ARMeshGeometry` on
     /// every anchor update, so holding the instance keys the cache to that exact update
     /// (and keeps its address from being reused by a later geometry).
@@ -189,45 +187,41 @@ final class LiDARDesignCollisionChecker: DesignCollisionChecker {
             return planeResult
         }
 
-        guard let sceneVolume = volume.trimmedCollisionVolume() else {
-            #if DEBUG
-            DesignWallDiagnostics.endTrace(result: planeResult)
-            #endif
-            return planeResult
-        }
-
-        let volumeAABB = sceneVolume.worldAABB
-        let supportingCutoffY = volume.lowestY + DesignPlacementVolume.supportingSurfaceMarginMeters
         let excludedWalls: [DesignWallPlane]
         if case .blockedByWalls(let walls) = planeResult {
             excludedWalls = walls
         } else {
             excludedWalls = []
         }
+        guard let meshCheck = DesignSceneMeshCheck(
+            volume: volume, excludedWalls: excludedWalls, placedItems: placedItems
+        ) else {
+            #if DEBUG
+            DesignWallDiagnostics.endTrace(result: planeResult)
+            #endif
+            return planeResult
+        }
 
-        let occupied = DesignOccupiedPrisms(items: placedItems)
-        var activeMeshIDs = Set<UUID>()
-        for anchor in frame.anchors {
-            guard let meshAnchor = anchor as? ARMeshAnchor else { continue }
-            activeMeshIDs.insert(meshAnchor.identifier)
+        let meshAnchors = frame.anchors.compactMap { $0 as? ARMeshAnchor }
+        let activeMeshIDs = Set(meshAnchors.map(\.identifier))
+        var nearbyIDs: [UUID] = []
+        var nearbyMeshes: [DesignMeshTriangles] = []
+        for anchor in meshAnchors
+        where anchorWorldBoundsOverlap(anchor, targetMin: meshCheck.bounds.min, targetMax: meshCheck.bounds.max) {
+            guard let triangles = triangleCache.triangles(for: anchor) else { continue }
+            #if DEBUG
+            DesignWallDiagnostics.noteMeshAnchorTested(triangleCount: triangles.sourceFaceCount)
+            #endif
+            nearbyIDs.append(anchor.identifier)
+            nearbyMeshes.append(triangles)
+        }
 
-            guard anchorWorldBoundsOverlap(meshAnchor, targetMin: volumeAABB.min, targetMax: volumeAABB.max) else {
-                continue
-            }
-
-            if meshAnchorIntersects(
-                meshAnchor,
-                volume: sceneVolume,
-                volumeAABB: volumeAABB,
-                supportingCutoffY: supportingCutoffY,
-                excludedWalls: excludedWalls,
-                occupied: occupied
-            ) {
-                #if DEBUG
-                DesignWallDiagnostics.endTrace(result: .blockedWhole)
-                #endif
-                return .blockedWhole
-            }
+        if let hit = meshCheck.firstHit(in: nearbyMeshes) {
+            #if DEBUG
+            DesignWallDiagnostics.noteMeshHit(id: nearbyIDs[hit.meshIndex], point: hit.point)
+            DesignWallDiagnostics.endTrace(result: .blockedWhole)
+            #endif
+            return .blockedWhole
         }
 
         // Prune removed mesh anchors from the bounds cache.
@@ -303,69 +297,5 @@ final class LiDARDesignCollisionChecker: DesignCollisionChecker {
         let we = col0 * e.x + col1 * e.y + col2 * e.z
 
         return (wc - we, wc + we)
-    }
-
-    private func meshAnchorIntersects(
-        _ anchor: ARMeshAnchor,
-        volume: DesignCollisionVolume,
-        volumeAABB: (min: SIMD3<Float>, max: SIMD3<Float>),
-        supportingCutoffY: Float,
-        excludedWalls: [DesignWallPlane],
-        occupied: DesignOccupiedPrisms
-    ) -> Bool {
-        guard let triangles = triangleCache.triangles(for: anchor) else { return false }
-
-        #if DEBUG
-        DesignWallDiagnostics.noteMeshAnchorTested(triangleCount: triangles.sourceFaceCount)
-        #endif
-
-        return triangles.containsTriangle(overlappingMin: volumeAABB.min, max: volumeAABB.max) { v0, v1, v2 in
-            // Ignore only nearly-horizontal floor/table triangles within 1.5 cm of the support.
-            // Vertical baseboard or wall triangles in that band still count.
-            let triMaxY = max(v0.y, max(v1.y, v2.y))
-            if triMaxY <= supportingCutoffY {
-                let triNormal = simd_cross(v1 - v0, v2 - v0)
-                let triLen = simd_length(triNormal)
-                if triLen > 1e-8, abs(triNormal.y / triLen) >= DesignItem.minHorizontalNormalY {
-                    return false
-                }
-            }
-
-            // Fast AABB rejection before SAT.
-            if triMaxY < volumeAABB.min.y || min(v0.y, min(v1.y, v2.y)) > volumeAABB.max.y { return false }
-            if max(v0.x, max(v1.x, v2.x)) < volumeAABB.min.x || min(v0.x, min(v1.x, v2.x)) > volumeAABB.max.x { return false }
-            if max(v0.z, max(v1.z, v2.z)) < volumeAABB.min.z || min(v0.z, min(v1.z, v2.z)) > volumeAABB.max.z { return false }
-
-            // Leftover scan noise under or inside a placed obstacle item; the item test covers that space.
-            if !occupied.isEmpty, occupied.contains((v0 + v1 + v2) / 3) { return false }
-
-            // When wall planes already split the preview, ignore only triangles on those wall surfaces (±3 cm within bounds).
-            if !excludedWalls.isEmpty {
-                let tol = Self.wallMeshExclusionMeters
-                let belongsToExcludedWall = excludedWalls.contains { wall in
-                    Self.vertexLiesOnWallSurface(v0, wall: wall, tolerance: tol)
-                        && Self.vertexLiesOnWallSurface(v1, wall: wall, tolerance: tol)
-                        && Self.vertexLiesOnWallSurface(v2, wall: wall, tolerance: tol)
-                }
-                if belongsToExcludedWall { return false }
-            }
-
-            guard DesignCollisionGeometry.volumeIntersectsTriangle(volume, v0, v1, v2) else { return false }
-            #if DEBUG
-            DesignWallDiagnostics.noteMeshHit(id: anchor.identifier, point: (v0 + v1 + v2) / 3)
-            #endif
-            return true
-        }
-    }
-
-    private static func vertexLiesOnWallSurface(
-        _ point: SIMD3<Float>,
-        wall: DesignWallPlane,
-        tolerance: Float
-    ) -> Bool {
-        guard abs(wall.signedDistance(to: point)) <= tolerance else { return false }
-        let rel = point - wall.center
-        return abs(simd_dot(rel, wall.tangentU)) <= (wall.halfWidth + tolerance)
-            && abs(simd_dot(rel, wall.tangentV)) <= (wall.halfHeight + tolerance)
     }
 }
