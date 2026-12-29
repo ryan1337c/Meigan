@@ -3,7 +3,8 @@
 //  Meigan
 //
 //  Which parts of a Design Assembly touch, and which hold up which. Worked out once on the
-//  hold, like membership, so parts that meet during a resize don't become attached.
+//  hold, like membership, so parts that meet during a resize don't become attached. Turning the
+//  assembly over changes only which part holds up which.
 //  Pure geometry with no RealityKit or ARKit dependency.
 //
 
@@ -31,6 +32,17 @@ nonisolated struct DesignAssemblyContacts: Equatable, Sendable {
                 if Self.rests(second, on: first) { resting[first.id, default: []].insert(second.id) }
             }
         }
+    }
+
+    /// The same touching parts, with what rests on what worked out again for the way up they are now.
+    func updatingSupport(for parts: [DesignItem]) -> DesignAssemblyContacts {
+        var updated = self
+        updated.resting = [:]
+        for lower in parts {
+            let resting = parts.filter { areTouching(lower.id, $0.id) && Self.rests($0, on: lower) }
+            if !resting.isEmpty { updated.resting[lower.id] = Set(resting.map(\.id)) }
+        }
+        return updated
     }
 
     func areTouching(_ first: UUID, _ second: UUID) -> Bool {

@@ -2,10 +2,11 @@
 //  DesignRotationController.swift
 //  Meigan
 //
-//  Applies free-form rotation to the selected Design Item from any input (the
-//  joystick or the edit panel). While rotating, the item follows the requested pose
-//  even into a collision and is tinted coral; on release it reverts to the last pose
-//  that fit. Rotation pivots about the item's center and keeps its contact height.
+//  Applies free-form rotation to the selection from any input (the joystick or the edit
+//  panel). A Design Assembly rotates as one rigid body, led by the touched item. While
+//  rotating, the selection follows the requested pose even into a collision and is tinted
+//  coral; on release every part reverts to the last pose that fit. Rotation pivots about
+//  the item's or assembly's center and keeps its contact height.
 //
 
 import ARKit
@@ -17,11 +18,35 @@ import simd
 @MainActor
 final class DesignRotationController {
     private struct Session {
-        let itemID: UUID
+        /// Pose every step is measured from.
+        private(set) var start: DesignDragBody
+        private(set) var pivot: SIMD3<Float>
         /// Height of the lowest point when the rotation began (the support it rests on).
         let contactY: Float
-        var lastValid: DesignItem
+        /// Parts as last shown, which may be a blocked pose.
+        var shown: [DesignItem]
+        var lastValid: [DesignItem]
         var isBlocked = false
+
+        init(_ body: DesignDragBody) {
+            start = body
+            pivot = DesignAssemblyGeometry.rotationPivot(of: body)
+            contactY = body.lowestY
+            shown = body.parts
+            lastValid = body.parts
+        }
+
+        var partIDs: [UUID] { start.parts.map(\.id) }
+
+        /// Measures later steps from `body`, after something else changed the parts.
+        mutating func restart(from body: DesignDragBody) {
+            start = body
+            pivot = DesignAssemblyGeometry.rotationPivot(of: body)
+        }
+
+        func parts(turnedTo leadOrientation: simd_quatf) -> [DesignItem] {
+            DesignAssemblyGeometry.rotate(start, toLeadOrientation: leadOrientation, about: pivot, contactY: contactY)
+        }
     }
 
     private static let revertFlashDuration: TimeInterval = 0.3
@@ -40,27 +65,30 @@ final class DesignRotationController {
     var isShowingBlocked: Bool { session?.isBlocked ?? false }
 
     @discardableResult
-    func begin(itemID: UUID) -> Bool {
-        if session?.itemID == itemID { return true }
+    func begin(_ body: DesignDragBody) -> Bool {
+        if session?.partIDs == body.parts.map(\.id) { return true }
         cancel()
-        guard let item = coordinator?.designCoordinatorState.session.item(withID: itemID) else { return false }
         flashWorkItem?.cancel()
-        session = Session(itemID: itemID, contactY: item.lowestY, lastValid: item)
+        session = Session(body)
         return true
     }
 
-    /// Orientation currently shown, including a blocked one (`nil` when not rotating).
-    var currentOrientation: simd_quatf? { rotatingItem?.orientation }
+    /// Orientation currently shown, including a blocked one (`nil` when not rotating). For an
+    /// assembly this is the touched item's.
+    var currentOrientation: simd_quatf? { rotatingBody?.lead.orientation }
 
-    /// Shows the item at `orientation`; tints it coral if that pose collides.
+    /// Shows the selection turned to `orientation`; tints it coral if any part then collides.
     func update(to orientation: simd_quatf) {
-        guard var current = session, let item = rotatingItem else { return }
-        let candidate = item.reoriented(to: orientation, contactY: current.contactY)
+        guard var current = session, let body = rotatingBody else { return }
+        if body.parts != current.shown { current.restart(from: body) }
+        let candidate = current.parts(turnedTo: orientation)
         let fits = fits(candidate)
         if fits { current.lastValid = candidate }
         current.isBlocked = !fits
         session = current
         show(candidate, isBlockedTint: !fits)
+        // Storing can round the parts slightly, which mustn't count as a change made elsewhere.
+        if let stored = rotatingBody?.parts { session?.shown = stored }
     }
 
     /// Ends the rotation; a colliding pose reverts to the last one that fit, with a short coral flash.
@@ -69,7 +97,7 @@ final class DesignRotationController {
         guard let ended = session else { return }
         session = nil
         guard ended.isBlocked else {
-            show(settlingTilt ? settledItem(from: ended) : nil, isBlockedTint: false)
+            show(settlingTilt ? settledParts(from: ended) : nil, isBlockedTint: false)
             return
         }
         show(ended.lastValid, isBlockedTint: true)
@@ -86,69 +114,76 @@ final class DesignRotationController {
         if ended.isBlocked {
             commit(ended.lastValid)
         }
+        updateAssemblySupport()
         publishStatus()
     }
 
     /// One panel change: live edits behave like a gesture in progress; a final edit releases it.
     func apply(_ edit: DesignRotationEdit) {
-        guard begin(itemID: edit.itemID) else { return }
+        guard let item = coordinator?.designCoordinatorState.session.item(withID: edit.itemID),
+              begin(DesignDragBody(item))
+        else { return }
         update(to: DesignOrientation.quaternion(from: edit.degrees.euler))
         if edit.isFinal { finish() }
     }
 
     // MARK: - Private
 
-    /// The stored item being rotated, so a size change made meanwhile is kept.
-    private var rotatingItem: DesignItem? {
-        session.flatMap { coordinator?.designCoordinatorState.session.item(withID: $0.itemID) }
+    /// The stored parts being rotated, so a size change made meanwhile is kept.
+    private var rotatingBody: DesignDragBody? {
+        guard let session, let store = coordinator?.designCoordinatorState.session else { return nil }
+        let parts = session.partIDs.compactMap(store.item(withID:))
+        guard parts.count == session.partIDs.count else { return nil }
+        return DesignDragBody(parts: parts, leadID: session.start.lead.id)
     }
 
-    private func settledItem(from ended: Session) -> DesignItem? {
-        let item = ended.lastValid
-        let settled = item.reoriented(
-            to: DesignOrientation.settledTilt(item.orientation),
-            contactY: ended.contactY
-        )
+    /// The whole selection turned so the lead's tilt is on nearby 15° steps, if that fits.
+    private func settledParts(from ended: Session) -> [DesignItem]? {
+        let settled = ended.parts(turnedTo: DesignOrientation.settledTilt(ended.lastValid[0].orientation))
         return fits(settled) ? settled : nil
     }
 
-    private func fits(_ item: DesignItem) -> Bool {
+    /// True when every part is clear of everything outside the selection.
+    private func fits(_ parts: [DesignItem]) -> Bool {
         guard let coordinator else { return true }
         let state = coordinator.designCoordinatorState
-        let others = state.session.items.filter { $0.id != item.id }
-        let volume = DesignPlacementVolume(item: item)
+        let partIDs = Set(parts.map(\.id))
+        let others = state.session.items.filter { !partIDs.contains($0.id) }
+        let volumes = parts.map(DesignPlacementVolume.init(item:))
         guard let frame = coordinator.arView?.session.currentFrame else {
-            return DesignCollisionGeometry.evaluateWallsAndPlacedItems(
-                volume: volume,
-                walls: [],
-                placedItems: others
-            ).isValid
+            return volumes.allSatisfy {
+                DesignCollisionGeometry.evaluateWallsAndPlacedItems(volume: $0, walls: [], placedItems: others).isValid
+            }
         }
         let column = frame.camera.transform.columns.3
         return state.collisionChecker.checkFit(
-            volume: volume,
+            volumes: volumes,
             in: frame,
             cameraPosition: SIMD3<Float>(column.x, column.y, column.z),
             placedItems: others
         ).isValid
     }
 
-    /// Commits `item` (if given), sets the selection tint, and republishes the panel status.
-    private func show(_ item: DesignItem?, isBlockedTint: Bool) {
-        if let item { commit(item) }
+    /// Commits `parts` (if given), sets the selection tint, and republishes the panel status.
+    private func show(_ parts: [DesignItem]?, isBlockedTint: Bool) {
+        if let parts { commit(parts) }
+        if !isActive { updateAssemblySupport() }
         flashWorkItem?.cancel()
         let state = coordinator?.designCoordinatorState
         state?.renderer?.setSelectedItems(state?.selectionController.selectedItemIDs ?? [], isBlockedTint: isBlockedTint)
         publishStatus()
     }
 
-    private func commit(_ item: DesignItem) {
-        guard let coordinator else { return }
-        let state = coordinator.designCoordinatorState
-        guard let stored = state.session.item(withID: item.id), stored != item,
-              let updated = state.session.update(item)
+    private func commit(_ parts: [DesignItem]) {
+        guard let state = coordinator?.designCoordinatorState,
+              parts.contains(where: { state.session.item(withID: $0.id) != $0 })
         else { return }
-        state.renderer?.updatePlacedItem(updated)
+        state.applyChanges(to: parts)
+    }
+
+    private func updateAssemblySupport() {
+        guard let state = coordinator?.designCoordinatorState else { return }
+        state.selectionController.updateAssemblySupport(in: state.session.items)
     }
 
     private func scheduleTintClear() {

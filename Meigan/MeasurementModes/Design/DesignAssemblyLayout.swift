@@ -3,7 +3,7 @@
 //  Meigan
 //
 //  Which parts of a Design Assembly span its width and depth, and which side the others are on.
-//  Worked out once on the hold, like membership and contacts, so making a table narrower and
+//  Worked out on the hold and after a tilt, not at every resize, so making a table narrower and
 //  then wider again gives back the same table. Pure geometry with no RealityKit or ARKit dependency.
 //
 
@@ -43,23 +43,26 @@ nonisolated struct DesignAssemblyLayout: Equatable, Sendable {
         tilts = Self.tilts(of: parts, touchedItemID: touchedItemID)
     }
 
-    /// The place of each part, in order. Tilting the assembly changes what its width and depth
-    /// are, so the places are then worked out from the parts as they are now.
+    /// This layout, or a new one if `parts` have been tilted since, which changes what the
+    /// assembly's width and depth are. Turning it level changes neither.
+    func current(for parts: [DesignItem]) -> DesignAssemblyLayout {
+        hasSameTilt(parts) ? self : DesignAssemblyLayout(parts: parts, touchedItemID: touchedItemID)
+    }
+
+    /// The place of each part, in order.
     func places(of parts: [DesignItem], across dimension: DesignAssemblyDimension) -> [Place] {
-        let held = dimension == .width ? width : depth
-        let current = isTiltedAsHeld(parts)
-            ? held
-            : Self.places(of: parts, across: dimension, touchedItemID: touchedItemID)
-        return parts.map { current[$0.id] ?? .centred }
+        let layout = current(for: parts)
+        let places = dimension == .width ? layout.width : layout.depth
+        return parts.map { places[$0.id] ?? .centred }
     }
 
     // MARK: - Private
 
-    private func isTiltedAsHeld(_ parts: [DesignItem]) -> Bool {
+    private func hasSameTilt(_ parts: [DesignItem]) -> Bool {
         let current = Self.tilts(of: parts, touchedItemID: touchedItemID)
         return parts.allSatisfy { part in
-            guard let now = current[part.id], let held = tilts[part.id] else { return false }
-            return abs(simd_dot(now, held)) >= Self.sameTiltCosine
+            guard let now = current[part.id], let before = tilts[part.id] else { return false }
+            return abs(simd_dot(now, before)) >= Self.sameTiltCosine
         }
     }
 

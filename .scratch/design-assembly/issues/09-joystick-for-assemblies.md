@@ -6,10 +6,10 @@
 
 **Status:** ready-for-agent
 
-- [ ] The assembly rotates about its overall bounding-box centre
-- [ ] Its lowest point stays at the contact height
-- [ ] Parts keep their positions and orientations relative to each other after repeated rotation
-- [ ] Parts are never obstacles for each other
-- [ ] If any part is blocked, the whole assembly turns red and every part reverts on release
-- [ ] Settling on 15° steps applies to the assembly as a whole
-- [ ] The Rotation tab is not offered for assemblies
+- [x] The assembly rotates about its overall bounding-box centre
+- [x] Its lowest point stays at the contact height
+- [x] Parts keep their positions and orientations relative to each other after repeated rotation
+- [x] Parts are never obstacles for each other
+- [x] If any part is blocked, the whole assembly turns red and every part reverts on release
+- [x] Settling on 15° steps applies to the assembly as a whole
+- [x] The Rotation tab is not offered for assemblies

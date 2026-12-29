@@ -254,15 +254,38 @@ struct DesignAssemblyWidthDepthTests {
         let foot = try box(0.1, 0.1, 0.1, at: [0.1, 0, 0])
         let upright = [foot, post]
         let held = Held(upright)
-        let tip = DesignOrientation.quaternion(from: DesignEulerAngles(degrees: 0, 0, 90))
-        let tipped = upright.map { part in
-            part.with(orientation: tip * part.orientation).with(
-                basePosition: simd_act(tip, part.centerPosition) + [0, 1, 0] - part.shape.localBounds.center
-            )
-        }
-        let result = held.resize(.width, of: tipped, to: 1.2, fit: fit())
+        let result = held.resize(.width, of: tippedOver(upright), to: 1.2, fit: fit())
         #expect(abs(try value(result[1], .height) - 1.2) < 1e-5)
         #expect(result[0].shape == foot.shape)
+    }
+
+    /// The part each one plays is settled again when the rotation ends, not at every step.
+    @MainActor
+    @Test func narrowingInStepsAndWideningAgainRestoresATippedAssembly() throws {
+        let upright = try [box(0.1, 0.1, 0.6, at: [0.1, 0, 0]), box(0.1, 0.1, 1, at: .zero)]
+        let controller = DesignSelectionController()
+        controller.selectAssembly(touching: upright[1].id, in: upright)
+        var parts = tippedOver(upright)
+        controller.updateAssemblySupport(in: parts)
+        let contacts = try #require(controller.assemblyContacts)
+        let layout = try #require(controller.assemblyLayout)
+        let targets = (1...20).map { 1 - Double($0) * 0.02 } + (1...20).map { 0.6 + Double($0) * 0.02 }
+        for target in targets {
+            parts = DesignAssemblyGeometry.resize(.width, of: parts, contacts: contacts, layout: layout, to: target, fit: fit())
+        }
+        #expect(abs(try value(parts[0], .height) - 0.6) < 1e-5)
+        #expect(abs(try value(parts[1], .height) - 1) < 1e-5)
+    }
+
+    /// `parts` turned a quarter about the depth axis, as one.
+    private func tippedOver(_ parts: [DesignItem]) -> [DesignItem] {
+        let tip = DesignOrientation.quaternion(from: DesignEulerAngles(degrees: 0, 0, 90))
+        return parts.map { part in
+            part.with(
+                basePosition: simd_act(tip, part.centerPosition) + [0, 1, 0] - part.shape.localBounds.center,
+                orientation: tip * part.orientation
+            )
+        }
     }
 
     // MARK: - Unavailable

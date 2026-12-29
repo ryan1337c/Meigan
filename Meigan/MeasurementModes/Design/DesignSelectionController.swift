@@ -48,10 +48,12 @@ final class DesignSelectionController {
         }
     }
 
-    /// How the parts of the held assembly touched at the hold; `nil` for one item or no selection.
+    /// How the parts of the held assembly touched at the hold, and which holds up which since it
+    /// was last rotated; `nil` for one item or no selection.
     private(set) var assemblyContacts: DesignAssemblyContacts?
 
-    /// Which parts of the held assembly spanned it, and which side the others were on, at the hold.
+    /// Which parts of the held assembly spanned it, and which side the others were on, at the
+    /// hold or since it was last tilted.
     private(set) var assemblyLayout: DesignAssemblyLayout?
 
     /// Every selected item; empty when nothing is selected.
@@ -88,6 +90,14 @@ final class DesignSelectionController {
             assemblyLayout = DesignAssemblyLayout(parts: parts, touchedItemID: id)
         }
         return selected
+    }
+
+    /// Call after rotating the held assembly, since that changes which part holds up which
+    /// and, if it was tilted, which parts span it.
+    func updateAssemblySupport(in items: [DesignItem]) {
+        let parts = items.filter { selectedItemIDs.contains($0.id) }
+        assemblyContacts = assemblyContacts?.updatingSupport(for: parts)
+        assemblyLayout = assemblyLayout?.current(for: parts)
     }
 
     /// Resolves a tap on a placed item (`hitItemID != nil`) or empty space (`hitItemID == nil`).
