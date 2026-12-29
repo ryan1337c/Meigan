@@ -62,6 +62,11 @@ struct DesignMeshTriangles {
             vertices.append(vertexWorld(i2))
         }
 
+        self.init(vertices: vertices, sourceFaceCount: faces.count)
+    }
+
+    /// - Parameter vertices: Three world-space vertices per triangle.
+    init(vertices: [SIMD3<Float>], sourceFaceCount: Int) {
         var chunks: [Chunk] = []
         let triangleCount = vertices.count / 3
         var start = 0
@@ -77,7 +82,7 @@ struct DesignMeshTriangles {
             start = end
         }
 
-        self.sourceFaceCount = faces.count
+        self.sourceFaceCount = sourceFaceCount
         self.vertices = vertices
         self.chunks = chunks
     }
