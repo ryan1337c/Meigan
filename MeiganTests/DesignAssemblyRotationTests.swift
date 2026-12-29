@@ -359,6 +359,29 @@ struct DesignAssemblyRotationTests {
         #expect(abs(try scene.item(base).yaw - 24 * .pi / 180) < 0.01)
     }
 
+    @Test(arguments: [true, false])
+    func aSizeChangedWhileBlockedIsKeptWhenThePoseReverts(isReleased: Bool) throws {
+        let scene = Scene()
+        let small = try scene.place(0.4, 0.4, 0.4, at: [0, 0, 0])
+        let long = try scene.place(0.8, 0.4, 0.4, at: [0.6, 0, 0])
+        _ = try scene.place(0.2, 0.2, 0.5, at: [0.9, 0, -0.5])
+        scene.holdAssembly(touching: small, expecting: [small, long])
+        scene.push([1, 0])
+        scene.hold(seconds: 0.3)
+        #expect(scene.isShowingBlocked)
+        let blockedYaw = try scene.item(small).yaw
+
+        let lower = DesignShape.box(try #require(
+            DesignDimensions(widthMeters: 0.8, depthMeters: 0.4, heightMeters: 0.3)
+        ))
+        #expect(scene.state.applyChanges(to: [try scene.item(long).with(shape: lower)]))
+        if isReleased { scene.push(nil) } else { scene.state.rotationController?.cancel() }
+
+        #expect(try scene.item(long).shape == lower)
+        #expect(try scene.item(small).yaw > 0.02 && scene.item(small).yaw < blockedYaw)
+        #expect(abs(try scene.item(long).lowestY) < 1e-4)
+    }
+
     /// Which part holds up which depends on the way up, so it can't stay as it was at the hold.
     @Test func heightWorksAfterStandingUpAnAssemblyThatWasHeldLyingDown() throws {
         let scene = Scene()

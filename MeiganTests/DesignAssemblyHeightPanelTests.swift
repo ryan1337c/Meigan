@@ -88,6 +88,40 @@ struct DesignAssemblyHeightPanelTests {
         #expect(room.harness.state.sceneStatus.selectedAssembly?.heightMeters == 0.75)
     }
 
+    // MARK: - Taller than any one item can be
+
+    /// Two 6 m columns, one on the other.
+    private func heldColumns(unit: DesignInputUnit) async throws -> Room {
+        let harness = DesignPanelHarness(unit: unit, locale: posix)
+        let lower = try harness.place(try box(0.2, 0.2, 6), at: [0, 0, -1])
+        let upper = try harness.place(try box(0.2, 0.2, 6), at: [0, 6, -1])
+        harness.coordinator.handleDesignSceneHold(hitItemID: lower.id)
+        await harness.settle()
+        return Room(harness: harness, leg: lower, top: upper)
+    }
+
+    @Test(arguments: DesignInputUnit.allCases)
+    func steppingMovesOneNotchBeyondTheItemMaximum(unit: DesignInputUnit) async throws {
+        let room = try await heldColumns(unit: unit)
+        let notch = unit.meters(from: unit.stepSize)
+
+        room.harness.state.activeDraft.step(.height, by: 1, locale: posix)
+        await room.harness.settle()
+        let grown = try room.legHeight()
+        #expect(grown > 6 && grown < 6.001 + notch)
+
+        room.harness.state.activeDraft.step(.height, by: -1, locale: posix)
+        await room.harness.settle()
+        let shrunk = try room.legHeight()
+        #expect(shrunk < grown && shrunk > grown - notch - 0.001)
+    }
+
+    @Test func aHeightBeyondTheItemMaximumCanBeTyped() async throws {
+        let room = try await heldColumns(unit: .meters)
+        await type("12.5", into: room.harness)
+        #expect(abs(try room.legHeight() - 6.5) < 0.001)
+    }
+
     // MARK: - What the panel shows
 
     @Test func aBlockedStepShowsTheRealHeightEachTimeAndNeverStoresTheRoundedText() async throws {

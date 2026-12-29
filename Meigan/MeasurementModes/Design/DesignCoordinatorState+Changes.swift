@@ -31,6 +31,13 @@ extension DesignCoordinatorState {
         for item in changed {
             renderer?.updatePlacedItem(item)
         }
+        updateAssemblyLabels()
         return true
+    }
+
+    /// Matches the overall labels to the selection. The AR update loop can't be relied on for this,
+    /// because it skips labels while a tracking guide or coaching shows.
+    func updateAssemblyLabels() {
+        renderer?.setAssemblyBounds(selectedAssemblyBounds())
     }
 }

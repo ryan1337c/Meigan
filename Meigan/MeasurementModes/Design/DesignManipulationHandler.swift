@@ -173,9 +173,9 @@ final class DesignManipulationHandler: NSObject, UIGestureRecognizerDelegate {
 
         switch recognizer.state {
         case .began:
-            guard !isRotating,
-                  let body = state.selectedDragBody()
-            else { return }
+            guard !isRotating else { return }
+            state.rotationController?.handOverToDrag()
+            guard let body = state.selectedDragBody() else { return }
             isDragging = true
             let others = state.unselectedItems
             let frame = arView.session.currentFrame

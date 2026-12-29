@@ -196,6 +196,8 @@ nonisolated struct DesignDimensions: Equatable, Hashable, Sendable {
 nonisolated struct DesignDimensionDraft: Equatable, Sendable {
     var shapeKind: DesignShapeKind
     var unit: DesignInputUnit
+    /// Replaces each parameter's own maximum, for sizes that aren't one item's.
+    let maxMetersOverride: Double?
     private var texts: [DesignShapeParameterID: String]
     /// Stored canonical metres preserved across explicit unit switches until the user edits that parameter.
     private var canonicalMeters: [DesignShapeParameterID: Double] = [:]
@@ -204,7 +206,8 @@ nonisolated struct DesignDimensionDraft: Equatable, Sendable {
         DesignShapeCatalog.entry(for: shapeKind).defaultShape.parameterSchema
     }
 
-    init(unit: DesignInputUnit, shapeKind: DesignShapeKind) {
+    init(unit: DesignInputUnit, shapeKind: DesignShapeKind, maxMetersOverride: Double? = nil) {
+        self.maxMetersOverride = maxMetersOverride
         self.shapeKind = shapeKind
         self.unit = unit
         self.texts = [:]
@@ -225,6 +228,7 @@ nonisolated struct DesignDimensionDraft: Equatable, Sendable {
         depthText: String = "",
         heightText: String = ""
     ) {
+        self.maxMetersOverride = nil
         self.shapeKind = .box
         self.unit = unit
         self.texts = [
@@ -266,7 +270,7 @@ nonisolated struct DesignDimensionDraft: Equatable, Sendable {
             self[parameterID],
             unit: unit,
             minMeters: descriptor?.min ?? DesignDimensions.minMeters,
-            maxMeters: descriptor?.max ?? DesignDimensions.maxMeters,
+            maxMeters: maxMetersOverride ?? descriptor?.max ?? DesignDimensions.maxMeters,
             locale: locale
         )
     }

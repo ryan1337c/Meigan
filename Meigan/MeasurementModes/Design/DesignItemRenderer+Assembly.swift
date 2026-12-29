@@ -24,7 +24,9 @@ extension DesignItemRenderer {
         }
         let segments = bounds.labelSegments
         if let current = assemblyOverlay, current.segments.map(\.lengthMeters) == segments.map(\.lengthMeters) {
+            guard current.segments != segments else { return }
             assemblyOverlay?.segments = segments
+            faceLastCamera()
         } else {
             showAssemblyLabels(for: segments)
         }
@@ -55,9 +57,12 @@ extension DesignItemRenderer {
             labelsContainer.addChild(label)
         }
         assemblyOverlay = AssemblyOverlay(segments: segments, labelEntities: labels)
-        if let camera = lastLabelCameraWorld, let cameraUp = lastLabelCameraUp {
-            updateAssemblyBillboards(cameraWorld: camera, cameraUp: cameraUp)
-        }
+        faceLastCamera()
+    }
+
+    private func faceLastCamera() {
+        guard let camera = lastLabelCameraWorld, let cameraUp = lastLabelCameraUp else { return }
+        updateAssemblyBillboards(cameraWorld: camera, cameraUp: cameraUp)
     }
 
     private func removeAssemblyLabels() {

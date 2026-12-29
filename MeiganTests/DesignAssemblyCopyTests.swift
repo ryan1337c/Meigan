@@ -55,6 +55,33 @@ struct DesignAssemblyCopyTests {
         try #require(harness.coordinator.designCoordinatorState.renderer).previewParts.filter(\.visual.root.isEnabled)
     }
 
+    // MARK: - Clear All
+
+    @Test func clearAllEndsCopying() async throws {
+        let (harness, _) = try await harnessCopyingTable()
+        #expect(harness.state.isCopying)
+
+        harness.coordinator.clearDesignSessionAndVisuals()
+        await harness.settle()
+        #expect(!harness.state.isCopying)
+        #expect(harness.state.shownAssembly == nil)
+        #expect(harness.coordinator.designCoordinatorState.placementTemplate?.parts.count == 1)
+    }
+
+    @Test func clearAllGivesBackTheSizeForNewItems() async throws {
+        let harness = DesignPanelHarness(unit: .centimeters, locale: posix)
+        harness.state.draft.setValue(33, for: .width, locale: posix)
+        try harness.placeAndSelect(DesignShapeCatalog.entry(for: .sphere).defaultShape, at: [0, 0, -1])
+        await harness.settle()
+        await copySelection(harness)
+        #expect(harness.state.draft.shapeKind == .sphere)
+
+        harness.coordinator.clearDesignSessionAndVisuals()
+        await harness.settle()
+        #expect(harness.state.draft.shapeKind == .box)
+        #expect(harness.state.draft.widthText == "33")
+    }
+
     // MARK: - Starting a copy
 
     @Test func copyDeselectsTheAssemblyAndShowsItsSizeReadOnly() async throws {

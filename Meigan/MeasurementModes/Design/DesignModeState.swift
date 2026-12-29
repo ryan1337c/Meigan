@@ -271,6 +271,9 @@ nonisolated struct DesignModeState: Equatable, Sendable {
         if let copied = status.copiedSelection, copied.id != lastHandledCopyID {
             lastHandledCopyID = copied.id
             beginCopying(copied, locale: locale)
+        } else if status.copiedSelection == nil {
+            // Clear All or a session reset dropped the copy.
+            endCopying(locale: locale)
         }
         guard status.selectedItemID != activeEditItemID else {
             if wasResizedInScene, activeEditItemID != nil, let realShape = status.resolvedSelectedShape {

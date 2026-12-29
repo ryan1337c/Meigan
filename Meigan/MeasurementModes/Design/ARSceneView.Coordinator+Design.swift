@@ -295,7 +295,6 @@ extension ARSceneView.Coordinator {
             state.session.remove(id: itemID)
             state.renderer?.removePlacedItem(id: itemID)
         }
-        state.renderer?.setAssemblyBounds(nil)
         state.selectionController.clearSelection()
         state.editDimensionsBlocked = false
         state.resetFitState()
@@ -333,7 +332,7 @@ extension ARSceneView.Coordinator {
 
     func updateDesignPlacedBillboards(camWorld: SIMD3<Float>, camUp: SIMD3<Float>) {
         let state = designCoordinatorState
-        state.renderer?.setAssemblyBounds(state.selectedAssemblyBounds())
+        state.updateAssemblyLabels()
         state.renderer?.updatePlacedBillboards(
             cameraWorld: camWorld,
             cameraUp: camUp
@@ -364,6 +363,7 @@ extension ARSceneView.Coordinator {
 
     func publishDesignSceneStatus(hasValidSurface: Bool, isValidPlacement: Bool) {
         let state = designCoordinatorState
+        state.updateAssemblyLabels()
         let selectedID = state.selectionController.selectedItemID
         let selectedItem = selectedID.flatMap { state.session.item(withID: $0) }
         let next = DesignSceneStatus(

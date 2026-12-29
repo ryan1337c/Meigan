@@ -100,8 +100,8 @@ final class DesignRotationController {
 
     /// Shows the selection turned to `orientation`; tints it coral if any part then collides.
     func update(to orientation: simd_quatf) {
-        guard var current = session, let body = rotatingBody else { return }
-        if body.parts != current.shown { current.restart(from: body) }
+        adoptChangesMadeElsewhere()
+        guard var current = session, rotatingBody != nil else { return }
         current.noteTilt(to: orientation)
         let candidate = current.parts(turnedTo: orientation)
         let fits = fits(candidate)
@@ -117,6 +117,7 @@ final class DesignRotationController {
     /// - Parameter settlingTilt: also pulls the tilt onto a nearby 15° step, if the selection was
     ///   tilted and that pose fits.
     func finish(settlingTilt: Bool = false) {
+        adoptChangesMadeElsewhere()
         guard let ended = session else { return }
         session = nil
         guard ended.isBlocked else {
@@ -132,6 +133,7 @@ final class DesignRotationController {
 
     /// Abandons the rotation (selection change, delete, mode switch) without leaving a colliding pose.
     func cancel() {
+        adoptChangesMadeElsewhere()
         guard let ended = session else { return }
         session = nil
         if ended.isBlocked {
@@ -139,6 +141,14 @@ final class DesignRotationController {
         }
         updateAssemblySupport()
         publishStatus()
+    }
+
+    /// Ends an angle still being typed and closes its keypad. Call before a drag reads the
+    /// selection's pose: the rotation remembers where the selection was and would put it back.
+    func handOverToDrag() {
+        guard isActive else { return }
+        if let state = coordinator?.designCoordinatorState, state.isKeypadOpen { state.dismissKeypadToken += 1 }
+        finish()
     }
 
     /// One panel change: live edits behave like a gesture in progress; a final edit releases it.
@@ -158,6 +168,17 @@ final class DesignRotationController {
         let parts = session.partIDs.compactMap(store.item(withID:))
         guard parts.count == session.partIDs.count else { return nil }
         return DesignDragBody(parts: parts, leadID: session.start.lead.id)
+    }
+
+    /// Measures from the parts as they are now if a size changed since the last step, and carries
+    /// the change into the pose to go back to, unless it doesn't fit there.
+    private func adoptChangesMadeElsewhere() {
+        guard var current = session, let body = rotatingBody, body.parts != current.shown else { return }
+        current.restart(from: body)
+        current.shown = body.parts
+        let changed = current.parts(turnedTo: current.lastValid[0].orientation)
+        if fits(changed) { current.lastValid = changed }
+        session = current
     }
 
     /// The selection with its own tilt on nearby 15° steps. `nil` if it was only turned, so an

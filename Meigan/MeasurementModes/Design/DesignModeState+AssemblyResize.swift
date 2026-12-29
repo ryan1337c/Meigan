@@ -21,6 +21,9 @@ nonisolated struct DesignAssemblyResizeRequest: Equatable, Sendable {
 
 /// The selected assembly's overall size as shown and typed in the panel.
 nonisolated struct DesignAssemblyEditor: Equatable, Sendable {
+    /// Beyond any assembly the item limit allows, so only the parts' own maximum holds one back.
+    static let maxMeters: Double = 1000
+
     let itemIDs: Set<UUID>
     /// Kept apart from the draft for the next new item. Holds the overall width, depth and height.
     var draft: DesignDimensionDraft
@@ -96,7 +99,7 @@ nonisolated extension DesignModeState {
         guard let assembly = status.selectedAssembly else { return }
         assemblyEditor = DesignAssemblyEditor(
             itemIDs: assembly.itemIDs,
-            draft: DesignDimensionDraft(unit: draft.unit, shapeKind: .box)
+            draft: DesignDimensionDraft(unit: draft.unit, shapeKind: .box, maxMetersOverride: DesignAssemblyEditor.maxMeters)
         )
         showRealAssemblySize(from: status, locale: locale)
     }

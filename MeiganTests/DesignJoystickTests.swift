@@ -169,6 +169,20 @@ struct DesignJoystickTests {
         #expect(degrees(try scene.item(id)).yaw > 20)
     }
 
+    @Test func anAngleStillBeingTypedSurvivesATurnOnlyPush() throws {
+        let scene = Scene()
+        let id = try scene.place(try dims(0.2, 0.2, 0.2), at: .zero, orientation: identity)
+        scene.state.selectionController.select(id)
+        var typed = DesignRotationDegrees.upright
+        typed.pitch = 43
+        scene.state.rotationController?.apply(DesignRotationEdit(itemID: id, degrees: typed, isFinal: false, token: 1))
+
+        scene.push(SIMD2(1, 0))
+        scene.hold(seconds: 0.2)
+        scene.push(nil)
+        #expect(degrees(try scene.item(id)).pitch == 43)
+    }
+
     @Test func tiltStaysPutWhenTheSettledPoseWouldNotFit() throws {
         let scene = Scene()
         let post = try dims(0.2, 0.2, 1.0)
