@@ -2,9 +2,9 @@
 //  DesignJoystickController.swift
 //  Meigan
 //
-//  Turns a held joystick push into continuous rotation of the selected Design Item: a display
-//  link advances the pose by elapsed time, and `DesignRotationController` applies it (red while
-//  blocked, reverted or settled on release).
+//  Turns a held joystick push into continuous rotation of the selected Design Item or Design
+//  Assembly: a display link advances the pose by elapsed time, and `DesignRotationController`
+//  applies it (red while blocked, reverted or settled on release).
 //
 
 import ARKit
@@ -72,8 +72,8 @@ final class DesignJoystickController {
         if hasRotatedThisPush { return rotation.isActive }
         guard state.manipulationHandler?.isDragging != true,
               state.pinchController?.isPinching != true,
-              let selectedID = state.selectionController.selectedItemID,
-              rotation.begin(itemID: selectedID)
+              let body = state.selectedDragBody(),
+              rotation.begin(body)
         else { return false }
         hasRotatedThisPush = true
         return true

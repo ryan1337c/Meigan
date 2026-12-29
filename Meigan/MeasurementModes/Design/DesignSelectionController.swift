@@ -41,7 +41,13 @@ nonisolated struct DesignSelection: Equatable, Sendable {
 /// Owns which placed Design Items are selected.
 @MainActor
 final class DesignSelectionController {
-    private(set) var selection: DesignSelection?
+    private(set) var selection: DesignSelection? {
+        didSet { assemblyContacts = nil }
+    }
+
+    /// How the parts of the held assembly touched at the hold, and which holds up which since it
+    /// was last rotated; `nil` for one item or no selection.
+    private(set) var assemblyContacts: DesignAssemblyContacts?
 
     /// Every selected item; empty when nothing is selected.
     var selectedItemIDs: Set<UUID> {
@@ -71,7 +77,15 @@ final class DesignSelectionController {
             itemIDs: DesignAssemblyConnections.assembly(containing: id, in: items)
         )
         selection = selected
+        if selected.singleItemID == nil {
+            assemblyContacts = DesignAssemblyContacts(parts: items.filter { selected.itemIDs.contains($0.id) })
+        }
         return selected
+    }
+
+    /// Call after rotating the held assembly, since that changes which part holds up which.
+    func updateAssemblySupport(in items: [DesignItem]) {
+        assemblyContacts = assemblyContacts?.updatingSupport(for: items.filter { selectedItemIDs.contains($0.id) })
     }
 
     /// Resolves a tap on a placed item (`hitItemID != nil`) or empty space (`hitItemID == nil`).

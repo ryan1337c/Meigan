@@ -2,9 +2,9 @@
 //  DesignModeState+Assembly.swift
 //  Meigan
 //
-//  Panel state while a Design Assembly is selected or its copy is previewed. Its overall
-//  dimensions are read-only, and controls that act on one Design Item stay unavailable
-//  (`isEditingSelectedItem` is false).
+//  Panel state while a Design Assembly is selected or its copy is previewed. Controls that act on
+//  one Design Item stay unavailable (`isEditingSelectedItem` is false). Editing the overall
+//  height is in `DesignModeState+AssemblyResize`.
 //
 
 import Foundation
@@ -19,7 +19,7 @@ nonisolated struct DesignDimensionReadout: Equatable, Identifiable, Sendable {
 nonisolated extension DesignModeState {
     var selectedAssembly: DesignAssemblySummary? { sceneStatus.selectedAssembly }
 
-    /// The assembly whose read-only size replaces the dimension controls.
+    /// The assembly whose overall size replaces the single-item dimension controls.
     var shownAssembly: DesignAssemblySummary? { selectedAssembly ?? previewedAssembly }
 
     /// True while one item or an assembly is selected, so nothing new is being aimed or placed.

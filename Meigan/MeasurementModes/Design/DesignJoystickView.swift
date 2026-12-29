@@ -2,7 +2,7 @@
 //  DesignJoystickView.swift
 //  Meigan
 //
-//  On-screen rotation joystick for the selected Design Item. It only reports how far it is
+//  On-screen rotation joystick for the selection. It only reports how far it is
 //  pushed; `DesignJoystickController` does the rotating.
 //
 
@@ -71,7 +71,8 @@ struct DesignJoystickView: View {
         )
         .onChange(of: translation) { _ in deflection = push }
         .onDisappear { deflection = nil }
-        // A held drag doesn't work with VoiceOver; the Rotation tab offers the same rotation.
+        // A held drag doesn't work with VoiceOver; the Rotation tab offers the same rotation
+        // for single items.
         .accessibilityHidden(true)
     }
 

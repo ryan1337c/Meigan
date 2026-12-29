@@ -53,9 +53,9 @@ struct DesignKeypadDock: View {
                 ) {
                     if layout == .compactPortrait {
                         DesignKeypadInlineReadout(
-                            text: state.draft[parameterID],
-                            unitSymbol: state.draft.unit.symbol,
-                            accessibilityLabel: "\(activeDescriptor?.label ?? parameterID.label) in \(state.draft.unit.symbol)"
+                            text: state.activeDraft[parameterID],
+                            unitSymbol: state.activeDraft.unit.symbol,
+                            accessibilityLabel: "\(activeDescriptor?.label ?? parameterID.label) in \(state.activeDraft.unit.symbol)"
                         )
                     }
                 }
@@ -69,7 +69,7 @@ struct DesignKeypadDock: View {
                     arrangement: Self.arrangement(for: layout),
                     decimalSeparator: decimalSeparator,
                     isDecimalEnabled: DesignKeypadInput.canInsertDecimal(
-                        in: state.draft[parameterID],
+                        in: state.activeDraft[parameterID],
                         decimalSeparator: decimalSeparator
                     ),
                     keyHeight: keyHeight,
@@ -81,9 +81,9 @@ struct DesignKeypadDock: View {
     }
 
     private func readout(for parameterID: DesignShapeParameterID, label: String) -> some View {
-        let text = state.draft[parameterID]
-        let unit = state.draft.unit
-        let axisState = state.draft.state(for: parameterID)
+        let text = state.activeDraft[parameterID]
+        let unit = state.activeDraft.unit
+        let axisState = state.activeDraft.state(for: parameterID)
 
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -122,15 +122,15 @@ struct DesignKeypadDock: View {
     }
 
     private func apply(_ key: DesignKeypadInput.Key, to parameterID: DesignShapeParameterID) {
-        let current = state.draft[parameterID]
+        let current = state.activeDraft[parameterID]
         let updated = DesignKeypadInput.apply(
             key,
             to: current,
             decimalSeparator: decimalSeparator,
-            maxFractionDigits: state.draft.unit.inputFractionDigits
+            maxFractionDigits: state.activeDraft.unit.inputFractionDigits
         )
         guard updated != current else { return }
-        state.draft[parameterID] = updated
+        state.activeDraft[parameterID] = updated
         if hapticsEnabled {
             UISelectionFeedbackGenerator().selectionChanged()
         }

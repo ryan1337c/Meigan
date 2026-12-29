@@ -21,12 +21,17 @@ nonisolated enum DesignAssemblyConnections {
         var connected: Set<UUID> = [id]
 
         while let current = frontier.popLast() {
-            let touching = remaining.filter { areConnected(current, $0) }
+            let touching = remaining.filter { areWithin(connectionToleranceMeters, current, $0) }
             connected.formUnion(touching.map(\.id))
             remaining.removeAll { connected.contains($0.id) }
             frontier.append(contentsOf: touching)
         }
         return connected
+    }
+
+    /// True if the items' collision volumes overlap, touch, or are at most `distance` apart.
+    static func areWithin(_ distance: Float, _ a: DesignItem, _ b: DesignItem) -> Bool {
+        areWithin(distance, Candidate(a), Candidate(b))
     }
 
     // MARK: - Private
@@ -43,22 +48,22 @@ nonisolated enum DesignAssemblyConnections {
 
     private typealias Bounds = (min: SIMD3<Float>, max: SIMD3<Float>)
 
-    private static func areConnected(_ a: Candidate, _ b: Candidate) -> Bool {
-        guard boundsAreClose(a.volume.worldAABB, b.volume.worldAABB) else { return false }
+    private static func areWithin(_ distance: Float, _ a: Candidate, _ b: Candidate) -> Bool {
+        guard boundsAreClose(a.volume.worldAABB, b.volume.worldAABB, within: distance) else { return false }
         let partsB = b.volume.convexParts
         return a.volume.convexParts.contains { partA in
             partsB.contains { partB in
-                boundsAreClose(partA.worldAABB, partB.worldAABB)
-                    && DesignHullDistance.isWithin(connectionToleranceMeters, partA, partB)
+                boundsAreClose(partA.worldAABB, partB.worldAABB, within: distance)
+                    && DesignHullDistance.isWithin(distance, partA, partB)
             }
         }
     }
 
     /// Cheap early rejection only; it never decides that two items are connected.
-    private static func boundsAreClose(_ a: Bounds, _ b: Bounds) -> Bool {
+    private static func boundsAreClose(_ a: Bounds, _ b: Bounds, within distance: Float) -> Bool {
         DesignCollisionGeometry.aabbsOverlap(
-            minA: a.min - connectionToleranceMeters,
-            maxA: a.max + connectionToleranceMeters,
+            minA: a.min - distance,
+            maxA: a.max + distance,
             minB: b.min,
             maxB: b.max
         )
