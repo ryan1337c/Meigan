@@ -15,6 +15,13 @@ nonisolated struct DesignAssemblyBounds: Equatable, Sendable {
     /// Overall width, height and depth along the assembly's own axes, in metres.
     let extents: SIMD3<Float>
 
+    /// Overall height without the rounding noise of world coordinates (whole micrometres), so a
+    /// height that was reached compares equal to the one asked for.
+    var heightMeters: Double {
+        let micrometersPerMeter = 1_000_000.0
+        return (Double(extents.y) * micrometersPerMeter).rounded() / micrometersPerMeter
+    }
+
     /// `nil` if `touchedItemID` isn't one of `items`.
     init?(items: [DesignItem], touchedItemID: UUID) {
         guard let touched = items.first(where: { $0.id == touchedItemID }) else { return nil }
@@ -94,6 +101,8 @@ nonisolated struct DesignAssemblySummary: Equatable, Sendable {
     let heightMeters: Double
     /// The selected parts, so an action can check it still applies to the same assembly.
     var itemIDs: Set<UUID> = []
+    /// Why the height can't be changed; `nil` if it can.
+    var heightBlock: DesignAssemblyResizeBlock?
 
     func announcement(unit: DesignInputUnit) -> String {
         let size = [widthMeters, depthMeters, heightMeters]
@@ -104,13 +113,14 @@ nonisolated struct DesignAssemblySummary: Equatable, Sendable {
 }
 
 nonisolated extension DesignAssemblySummary {
-    init(itemIDs: Set<UUID>, bounds: DesignAssemblyBounds) {
+    init(itemIDs: Set<UUID>, bounds: DesignAssemblyBounds, heightBlock: DesignAssemblyResizeBlock? = nil) {
         self.init(
             partCount: itemIDs.count,
             widthMeters: Double(bounds.extents.x),
             depthMeters: Double(bounds.extents.z),
-            heightMeters: Double(bounds.extents.y),
-            itemIDs: itemIDs
+            heightMeters: bounds.heightMeters,
+            itemIDs: itemIDs,
+            heightBlock: heightBlock
         )
     }
 }

@@ -41,56 +41,55 @@ nonisolated extension DesignAssemblyGeometry {
             }
         }
         let fraction = furthestFraction(
-            changing: item,
+            changing: [item],
             lengthMeters: abs(target - start),
             isShrinking: target < start,
             checksAlongTheWay: !(item.isUpright && item.shape.containsItsSmallerSizes),
             fit: fit,
-            candidate: resized
+            candidate: { resized($0).map { [$0] } }
         )
         return fraction == 0 ? item : resized(fraction) ?? item
     }
 
-    /// Furthest fraction (0...1) of a size change that fits. `candidate` gives the item at a fraction,
-    /// or `nil` where its size is invalid.
+    /// Furthest fraction (0...1) of a size change at which every item fits. `candidate` gives the
+    /// items at a fraction, in the same order as `items`, or `nil` where the change is invalid.
     static func furthestFraction(
-        changing item: DesignItem,
+        changing items: [DesignItem],
         lengthMeters: Double,
         isShrinking: Bool,
         checksAlongTheWay: Bool,
         fit: DesignAssemblyFit,
-        candidate: (Double) -> DesignItem?
+        candidate: (Double) -> [DesignItem]?
     ) -> Double {
-        func furthest(where isAllowed: (DesignItem) -> Bool) -> Double {
-            reachableFraction(
-                lengthMeters: lengthMeters,
-                checksAlongTheWay: checksAlongTheWay,
-                isAllowed: { candidate($0).map(isAllowed) ?? false }
-            )
-        }
-
-        if fit.isClear(item) {
-            return furthest(where: fit.isClear)
-        }
-
-        // Already overlapping (e.g. after a scan update): go on as long as no overlap deepens,
-        // and once clear, stay clear.
-        let startDepths = fit.overlapDepths(item)
+        // An item already overlapping something (e.g. after a scan update) may go on as long as
+        // no overlap deepens; once clear, it stays clear.
+        let startDepths = items.map { fit.isClear($0) ? nil : fit.overlapDepths($0) }
         var shallowest = startDepths
-        var isClear = false
-        let result = furthest { candidate in
-            if fit.isClear(candidate) {
-                isClear = true
-                return true
+
+        let result = reachableFraction(lengthMeters: lengthMeters, checksAlongTheWay: checksAlongTheWay) { fraction in
+            guard let changed = candidate(fraction) else { return false }
+            var depths = shallowest
+            for (index, item) in changed.enumerated() {
+                if fit.isClear(item) {
+                    depths[index] = nil
+                    continue
+                }
+                guard let allowed = shallowest[index] else { return false }
+                let current = fit.overlapDepths(item)
+                guard zip(current, allowed).allSatisfy({ $0 <= $1 + overlapNoiseMeters }) else { return false }
+                depths[index] = zip(current, allowed).map { min($0, $1) }
             }
-            guard !isClear else { return false }
-            let depths = fit.overlapDepths(candidate)
-            guard zip(depths, shallowest).allSatisfy({ $0 <= $1 + overlapNoiseMeters }) else { return false }
-            shallowest = zip(depths, shallowest).map { min($0, $1) }
+            shallowest = depths
             return true
         }
-        let reducesOverlap = zip(shallowest, startDepths).contains { $0 < $1 - overlapNoiseMeters }
-        // Shrinking is always welcome; growing must at least help.
-        return isClear || isShrinking || reducesOverlap ? result : 0
+
+        // Shrinking is always welcome; growing out of an overlap must at least help.
+        let wasClear = startDepths.allSatisfy { $0 == nil }
+        let reducesOverlap = zip(shallowest, startDepths).contains { now, before in
+            guard let before else { return false }
+            guard let now else { return true }
+            return zip(now, before).contains { $0 < $1 - overlapNoiseMeters }
+        }
+        return wasClear || isShrinking || reducesOverlap ? result : 0
     }
 }

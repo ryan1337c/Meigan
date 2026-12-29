@@ -116,6 +116,17 @@ final class DesignSession {
         )
     }
 
+    /// Replaces every stored item in `changed` (matched by `id`), or none of them if any is missing.
+    @discardableResult
+    func updateAll(_ changed: [DesignItem]) -> Bool {
+        let storedIDs = Set(items.map(\.id))
+        guard changed.allSatisfy({ storedIDs.contains($0.id) }) else { return false }
+        for item in changed {
+            update(item)
+        }
+        return true
+    }
+
     /// Removes a single Design Item by `id`, freeing a slot under `maxCount`.
     @discardableResult
     func remove(id: UUID) -> DesignItem? {

@@ -26,6 +26,13 @@ struct DesignMergedInspector: View {
                     DesignAssemblyReadout(state: state)
                     DesignCompactUnitMenu(state: $state)
                 }
+                DesignAssemblyHeightControl(
+                    state: $state,
+                    showsSlider: true,
+                    valueFontSize: 30,
+                    hapticsEnabled: hapticsEnabled,
+                    isCompact: true
+                )
             } else if state.inspectorTab == .rotation {
                 DesignCompactRotationControls(state: $state, hapticsEnabled: hapticsEnabled, isCompact: true) {
                     leading

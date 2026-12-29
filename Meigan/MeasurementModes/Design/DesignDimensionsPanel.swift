@@ -104,7 +104,16 @@ struct DesignDimensionsPanel: View {
             panelHeader
             if state.selectedAssembly != nil {
                 unitPicker
-                DesignAssemblyReadout(state: state)
+                DesignAssemblyReadout(state: state, showsHeight: false)
+                if state.isEditDimensionsBlocked { blockedLabel }
+                DesignDimensionCard(
+                    draft: $state.activeDraft,
+                    parameter: state.activeParameterDescriptor,
+                    isEditing: state.activeAxis == .height,
+                    hapticsEnabled: hapticsEnabled,
+                    onEditValue: { state.beginEditing(.height) },
+                    unavailableReason: state.assemblyHeightBlock?.message
+                )
             } else {
                 itemControls
             }
@@ -127,13 +136,7 @@ struct DesignDimensionsPanel: View {
             )
         }
 
-        if state.isEditDimensionsBlocked {
-            Text("Doesn't fit here")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Color(red: 1.0, green: 0.55, blue: 0.55))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel("Doesn't fit here")
-        }
+        if state.isEditDimensionsBlocked { blockedLabel }
 
         if state.inspectorTab == .rotation {
             DesignRotationSection(state: $state, hapticsEnabled: hapticsEnabled)
@@ -149,6 +152,14 @@ struct DesignDimensionsPanel: View {
                 )
             }
         }
+    }
+
+    private var blockedLabel: some View {
+        Text("Doesn't fit here")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Color(red: 1.0, green: 0.55, blue: 0.55))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel("Doesn't fit here")
     }
 
     /// Title and minimize chevron live inside the glass container; the chevron hugs the

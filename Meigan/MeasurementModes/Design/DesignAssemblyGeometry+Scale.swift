@@ -43,12 +43,12 @@ nonisolated extension DesignAssemblyGeometry {
         // No point of the item is further from `base` than its diagonal, so none moves further than this.
         let diagonal = Double(simd_length(start.shape.localBounds.extents))
         let fraction = furthestFraction(
-            changing: current,
+            changing: [current],
             lengthMeters: diagonal * abs(target - reached),
             isShrinking: target < reached,
             checksAlongTheWay: !(start.isUpright && start.shape.containsItsSmallerSizes),
             fit: fit,
-            candidate: { scaled(factor(at: $0)) }
+            candidate: { scaled(factor(at: $0)).map { [$0] } }
         )
         let final = factor(at: fraction)
         return scaled(final).map { DesignScaledItem(factor: final, item: $0) }
