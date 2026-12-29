@@ -169,6 +169,22 @@ struct DesignShapeCollisionTests {
         #expect(DesignPolygonGeometry.coverage(moving: far, over: square, supportOutset: 0.01) == 0)
     }
 
+    @Test func meshSupportIsProbedUnderEachRestingPartAndNotBetweenThem() {
+        let legs = [SIMD2<Float>(-0.5, -0.3), [0.5, -0.3], [-0.5, 0.3], [0.5, 0.3]].map {
+            DesignXZPolygon.rectangle(centerX: $0.x, centerZ: $0.y, width: 0.05, depth: 0.05)
+        }
+        let samples = DesignManipulationRaycaster.meshSupportSamplePoints(for: DesignContactFootprint(outlines: legs))
+        for leg in legs {
+            #expect(samples.contains { simd_distance($0, leg.centroid) < 1e-5 })
+        }
+        #expect(samples.allSatisfy { sample in legs.contains { simd_distance($0.centroid, sample) < 0.04 } })
+        #expect(samples.count <= 12)
+
+        let tenLegs = (0..<10).map { DesignXZPolygon.rectangle(centerX: Float($0), centerZ: 0, width: 0.05, depth: 0.05) }
+        let many = DesignManipulationRaycaster.meshSupportSamplePoints(for: DesignContactFootprint(outlines: tenLegs))
+        #expect(many.count == 10)
+    }
+
     @Test func meshSupportSamplePointsStayBoundedAcrossAllPolygonSizes() throws {
         let boxFootprint = try box().footprint(at: DesignItemPose(basePosition: .zero, yaw: 0))
         let boxSamples = DesignManipulationRaycaster.meshSupportSamplePoints(for: boxFootprint)

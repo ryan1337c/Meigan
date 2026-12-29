@@ -17,7 +17,7 @@ struct ARModeActionBarInputs {
     var isFlattenScanActive: Bool
     var canPlaceDesignItem: Bool
     var isDesignPlacementBlocked: Bool
-    var isDesignItemSelected: Bool
+    var hasDesignSelection: Bool
     var flattenSegmentCount: Int
     var flattenRelocationActive: Bool
     var flattenScanCornersReady: Bool
@@ -68,9 +68,9 @@ struct ARModeActionBarState: Equatable {
                 && !inputs.isFlattenScanActive
         }
         screenshotEnabled = !(inputs.trackingGuideActive || inputs.isFlattenScanActive)
-        showsDelete = isDesign && inputs.isDesignItemSelected
-        showsReset = isDesign && inputs.showsDesignRowActions && !inputs.isDesignItemSelected
-        showsUndo = isDesign && inputs.showsDesignRowActions && inputs.isDesignItemSelected
+        showsDelete = isDesign && inputs.hasDesignSelection
+        showsReset = isDesign && inputs.showsDesignRowActions && !inputs.hasDesignSelection
+        showsUndo = isDesign && inputs.showsDesignRowActions && inputs.hasDesignSelection
         showsStartScan = inputs.feature == .flatten
             && inputs.flattenSegmentCount >= 3
             && !inputs.flattenRelocationActive

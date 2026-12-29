@@ -51,6 +51,14 @@ nonisolated struct DesignTorusShape: DesignShapeDefinition, Equatable, Hashable,
 
     var kind: DesignShapeKind { .torus }
     var hasCurvedWall: Bool { true }
+    var containsItsSmallerSizes: Bool { false }
+
+    /// The hole shrinks too, and may reach its minimum before either diameter does.
+    var evenScaleLimits: ClosedRange<Double> {
+        let limits = parameterScaleLimits
+        let smallestForHole = min(1, DesignTorusDimensions.minHoleMeters / dimensions.holeDiameterMeters)
+        return max(limits.lowerBound, smallestForHole)...limits.upperBound
+    }
 
     var parameterSchema: [DesignShapeParameterDescriptor] {
         [

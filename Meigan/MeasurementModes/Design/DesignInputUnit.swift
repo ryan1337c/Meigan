@@ -54,9 +54,11 @@ nonisolated enum DesignInputUnit: String, CaseIterable, Identifiable, Sendable {
 
     /// Valid Design range snapped inward to the step grid, so stepped or clamped values
     /// never format to a number just outside `DesignDimensions.minMeters...maxMeters`.
-    var steppableRange: ClosedRange<Double> {
+    var steppableRange: ClosedRange<Double> { steppableRange(upToMeters: DesignDimensions.maxMeters) }
+
+    func steppableRange(upToMeters maxMeters: Double) -> ClosedRange<Double> {
         let lower = (value(fromMeters: DesignDimensions.minMeters) / stepSize - 1e-6).rounded(.up) * stepSize
-        let upper = (value(fromMeters: DesignDimensions.maxMeters) / stepSize + 1e-6).rounded(.down) * stepSize
+        let upper = (value(fromMeters: maxMeters) / stepSize + 1e-6).rounded(.down) * stepSize
         return lower...upper
     }
 

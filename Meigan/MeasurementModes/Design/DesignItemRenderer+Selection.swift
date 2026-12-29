@@ -20,7 +20,7 @@ extension DesignItemRenderer {
     ) {
         updateHitCollisionShape(for: item.shape, on: visual)
         entityItemIDMap[ObjectIdentifier(visual.fill)] = item.id
-        applyAccessibilityComponent(to: visual.fill, item: item, isSelected: item.id == selectedItemID)
+        applyAccessibilityComponent(to: visual.fill, item: item, isSelected: selectedItemIDs.contains(item.id))
     }
 
     /// Keeps `visual.fill.collision` aligned with `shape.localBounds` for both unit-box
@@ -62,7 +62,7 @@ extension DesignItemRenderer {
         visual.root.orientation = item.worldOrientation
 
         if oldShape != item.shape {
-            let isSelected = item.id == selectedItemID
+            let isSelected = selectedItemIDs.contains(item.id)
             let edgeMat: UnlitMaterial = isSelected
                 ? (isSelectedBlockedTint ? coralEdgeMaterial : selectedEdgeMaterial)
                 : normalEdgeMaterial
@@ -73,13 +73,7 @@ extension DesignItemRenderer {
                 edgeMultiplier: isSelected ? Style.selectedEdgeMultiplier : 1.0
             )
             updateHitCollisionShape(for: item.shape, on: visual)
-            for oldLabel in placedEntries[index].labelEntities {
-                oldLabel.removeFromParent()
-            }
-            let rebuilt = makeEdgeLabelEntities(for: item)
-            Self.attachEdgeLabels(rebuilt, to: visual, of: item)
-            Self.setLabelsEnabled(rebuilt, isSelected)
-            placedEntries[index].labelEntities = rebuilt
+            updateOwnLabels(at: index)
             applyAccessibilityComponent(to: visual.fill, item: item, isSelected: isSelected)
         }
     }
@@ -93,28 +87,50 @@ extension DesignItemRenderer {
         for label in entry.labelEntities {
             label.removeFromParent()
         }
-        if selectedItemID == id {
-            selectedItemID = nil
+        selectedItemIDs.remove(id)
+        if selectedItemIDs.isEmpty {
             isSelectedBlockedTint = false
         }
     }
 
+    /// An item's own edge labels show only while it is the whole selection.
+    func showsOwnLabels(_ id: UUID) -> Bool {
+        selectedItemIDs == [id]
+    }
+
+    /// Rebuilds an item's edge labels if it shows any, or removes them. Text meshes are slow to
+    /// build, so hidden labels are never made: a pinch resizes every part on each step.
+    func updateOwnLabels(at index: Int) {
+        let entry = placedEntries[index]
+        entry.labelEntities.forEach { $0.removeFromParent() }
+        guard showsOwnLabels(entry.item.id) else {
+            placedEntries[index].labelEntities = []
+            return
+        }
+        let labels = makeEdgeLabelEntities(for: entry.item)
+        Self.attachEdgeLabels(labels, to: entry.visual, of: entry.item)
+        placedEntries[index].labelEntities = labels
+        if let camera = lastLabelCameraWorld, let cameraUp = lastLabelCameraUp {
+            Self.updateLabelBillboards(placedEntries[index], cameraWorld: camera, cameraUp: cameraUp)
+        }
+    }
+
     /// Applies selection highlight (thicker bright white-cyan edges) or temporary coral-red
-    /// contact tint to the selected item, restoring normal sky-blue on all other items.
-    func setSelectedItem(id: UUID?, isBlockedTint: Bool = false) {
-        let previousID = selectedItemID
+    /// contact tint to every selected item, restoring normal sky-blue on all other items.
+    func setSelectedItems(_ ids: Set<UUID>, isBlockedTint: Bool = false) {
+        let previousIDs = selectedItemIDs
         let previousBlocked = isSelectedBlockedTint
-        guard id != previousID || isBlockedTint != previousBlocked else { return }
+        guard ids != previousIDs || isBlockedTint != previousBlocked else { return }
         // Same selection, only the red/normal tint flips: swap materials, keep geometry.
-        let isTintOnlyChange = id == previousID
+        let isTintOnlyChange = ids == previousIDs
 
-        selectedItemID = id
-        isSelectedBlockedTint = (id != nil) && isBlockedTint
+        selectedItemIDs = ids
+        isSelectedBlockedTint = !ids.isEmpty && isBlockedTint
 
-        for entry in placedEntries {
+        for (index, entry) in placedEntries.enumerated() {
             let itemID = entry.item.id
-            guard itemID == id || itemID == previousID else { continue }
-            let isSelected = (itemID == id)
+            guard ids.contains(itemID) || previousIDs.contains(itemID) else { continue }
+            let isSelected = ids.contains(itemID)
             let fillMat: UnlitMaterial
             let edgeMat: UnlitMaterial
             let edgeMult: Float
@@ -136,10 +152,7 @@ extension DesignItemRenderer {
             guard !isTintOnlyChange else { continue }
             applyShape(entry.item.shape, to: entry.visual, edgeMaterial: edgeMat, edgeMultiplier: edgeMult)
             updateAccessibilitySelection(on: entry.visual.fill, isSelected: isSelected)
-            Self.setLabelsEnabled(entry.labelEntities, isSelected)
-            if isSelected, let camera = lastLabelCameraWorld, let cameraUp = lastLabelCameraUp {
-                Self.updateLabelBillboards(entry, cameraWorld: camera, cameraUp: cameraUp)
-            }
+            updateOwnLabels(at: index)
         }
     }
 
@@ -178,7 +191,7 @@ extension DesignItemRenderer {
     }
 
     /// Parents each label to the item visual at the local edge midpoint, so the
-    /// labels inherit drag, twist, and level changes from `visual.root`.
+    /// labels inherit drag, rotation and level changes from `visual.root`.
     static func attachEdgeLabels(_ labels: [Entity], to visual: RenderedItem, of item: DesignItem) {
         for (label, segment) in zip(labels, item.shape.localLabelSegments) {
             label.removeFromParent()

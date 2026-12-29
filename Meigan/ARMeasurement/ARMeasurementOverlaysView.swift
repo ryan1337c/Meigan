@@ -34,7 +34,7 @@ struct OverlaysView: View {
     let canPlaceDesignItem: Bool
     let isDesignPlacementBlocked: Bool
     let designGuideText: String
-    let isDesignItemSelected: Bool
+    let hasDesignSelection: Bool
     let onBack: () -> Void
     let onStartScan: () -> Void
     let onSelectFeature: (ARFooterFeature) -> Void
@@ -180,7 +180,7 @@ struct OverlaysView: View {
 
                 if layoutMode == .regular {
                     ARModeActionBar(placement: .sideColumn, state: actionBarState, actions: actionBarActions)
-                        .padding(.trailing, 28)
+                        .padding(.trailing, ARModeActionBarMetrics.regularColumnTrailingPadding)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                 }
             }
@@ -297,7 +297,7 @@ struct OverlaysView: View {
                 isFlattenScanActive: isFlattenScanActive,
                 canPlaceDesignItem: canPlaceDesignItem,
                 isDesignPlacementBlocked: isDesignPlacementBlocked,
-                isDesignItemSelected: isDesignItemSelected,
+                hasDesignSelection: hasDesignSelection,
                 flattenSegmentCount: flattenSegmentCount,
                 flattenRelocationActive: flattenRelocationActive,
                 flattenScanCornersReady: flattenScanCornersReady,

@@ -44,9 +44,4 @@ nonisolated extension DesignItem {
         let baseY = turned.restingBaseY(onSurfaceY: contactY)
         return turned.with(basePosition: SIMD3<Float>(basePosition.x, baseY, basePosition.z))
     }
-
-    /// Same pose with the lowest point moved onto `surfaceY` at the given XZ.
-    func resting(atX x: Float, z: Float, onSurfaceY surfaceY: Float, normal: SIMD3<Float>) -> DesignItem {
-        with(basePosition: SIMD3<Float>(x, restingBaseY(onSurfaceY: surfaceY), z), planeNormal: normal)
-    }
 }

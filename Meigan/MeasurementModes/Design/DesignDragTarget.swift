@@ -12,8 +12,8 @@ import Foundation
 import simd
 
 nonisolated struct DesignDragTarget: Sendable {
-    private let rayOrigin: SIMD3<Float>?
-    private let rayDirection: SIMD3<Float>?
+    let rayOrigin: SIMD3<Float>?
+    let rayDirection: SIMD3<Float>?
     private let grabOffsetXZ: SIMD2<Float>
     /// Used when the ray misses a height (or for a fixed target).
     private let fallbackXZ: SIMD2<Float>

@@ -32,7 +32,7 @@ extension ARMeasurementView {
         let noTrackingGuide = trackingGuideMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return designState.canPlace()
             && designState.sceneStatus.hasValidSurface
-            && !designState.sceneStatus.isAtLimit
+            && designState.hasRoomToPlace
             && noTrackingGuide
             && !isFlattenScanActive
     }
@@ -42,11 +42,12 @@ extension ARMeasurementView {
     private var isDesignViewOnly: Bool {
         designState.isPreviewHidden
             || designState.sceneStatus.isPreviewSuppressed
-            || designState.isEditingSelectedItem
+            || designState.hasSelection
     }
 
-    var isDesignItemSelected: Bool {
-        designState.isEditingSelectedItem
+    /// True for one item or a whole assembly, so both get Delete.
+    var hasDesignSelection: Bool {
+        designState.hasSelection
     }
 
     /// Target flag for the HUD; false in Design view mode or while editing a selected item.
@@ -63,11 +64,11 @@ extension ARMeasurementView {
     }
 
     var designGuideText: String {
-        if designState.isEditingSelectedItem {
+        if designState.hasSelection {
             return ""
         }
-        if designState.sceneStatus.isAtLimit {
-            return "Maximum of \(DesignSession.defaultMaxCount) items placed — tap Clear All to start over"
+        if let limitMessage = designState.placementLimitMessage {
+            return limitMessage
         }
         if !isDesignViewOnly, designState.canPlace(), hasValidTarget, !designState.sceneStatus.hasValidSurface {
             return "Aim at a flat horizontal surface"
@@ -84,8 +85,27 @@ extension ARMeasurementView {
     }
 
     func handleDesignDeleteTap() {
-        guard designState.isEditingSelectedItem else { return }
-        designState.deleteSelectedToken += 1
+        guard designState.requestDeletion() else { return }
+        playDesignDeletionHaptic()
+    }
+
+    /// Asks before an assembly is deleted; single items never show this.
+    @ViewBuilder
+    var designDeletionDialog: some View {
+        if let prompt = designState.deletionPrompt {
+            DeleteAssemblyDialog(
+                title: prompt,
+                onDelete: {
+                    guard designState.confirmAssemblyDeletion() else { return }
+                    playDesignDeletionHaptic()
+                },
+                onCancel: { designState.cancelAssemblyDeletion() }
+            )
+            .transition(.opacity)
+        }
+    }
+
+    private func playDesignDeletionHaptic() {
         if settings.hapticFeedbackEnabled {
             MeasurementHaptics.medium()
         }

@@ -29,7 +29,7 @@ struct ARModeActionBarStateTests {
             isFlattenScanActive: scanActive,
             canPlaceDesignItem: canPlaceDesign,
             isDesignPlacementBlocked: designBlocked,
-            isDesignItemSelected: designSelected,
+            hasDesignSelection: designSelected,
             flattenSegmentCount: segments,
             flattenRelocationActive: relocating,
             flattenScanCornersReady: cornersReady

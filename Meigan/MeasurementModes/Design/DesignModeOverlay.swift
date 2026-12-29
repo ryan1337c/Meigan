@@ -6,7 +6,9 @@
 //  class (portrait phones: one merged container; landscape and iPad: leading panel), keeping
 //  both clear of the footer, the action buttons, the top bar (Back, guides,
 //  Clear All) and the reticle. Guides live in OverlaysView's top bar in every layout, and
-//  the panel starts below it. The eye stays fixed under Clear All, or beside it in landscape.
+//  the panel starts below it. The rotation joystick is above the portrait container, or
+//  beside the action buttons elsewhere. The eye stays fixed under Clear All, or beside it
+//  in landscape.
 //
 
 import SwiftUI
@@ -65,6 +67,7 @@ struct DesignModeOverlay: View {
             ZStack {
                 panelLayer(in: proxy.size, safeArea: proxy.safeAreaInsets)
                 dockLayer(in: proxy.size)
+                joystickLayer
                 topChromeLayer
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
@@ -81,6 +84,8 @@ struct DesignModeOverlay: View {
         .onDisappear {
             // Only runs when leaving Design mode (the overlay stays mounted during coaching).
             state.endEditing()
+            state.endCopying()
+            state.joystickDeflection = nil
             state.isPreviewHidden = false
         }
     }
@@ -166,6 +171,35 @@ struct DesignModeOverlay: View {
                     )
                     .transition(.opacity)
             }
+        }
+    }
+
+    // MARK: - Joystick
+
+    /// Landscape phones and iPad: just inside the trailing buttons. Portrait phones place it in
+    /// `DesignMergedContainer`, which knows where the panel's top edge is.
+    @ViewBuilder
+    private var joystickLayer: some View {
+        if state.showsJoystick, layout != .compactPortrait {
+            let joystick = DesignJoystickView(deflection: $state.joystickDeflection)
+            Group {
+                if layout == .compactLandscape {
+                    joystick
+                        .padding(.trailing, ARLandscapeActionRail.reservedWidth)
+                        .padding(.bottom, footerHeight + DesignTopChromeLayout.landscapeBottomGap)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                } else {
+                    // Same centre and height as the button column, so the bottoms line up.
+                    joystick
+                        .frame(
+                            height: ARModeActionBarScale.standard.columnHeight(showsDelete: true),
+                            alignment: .bottom
+                        )
+                        .padding(.trailing, DesignJoystickLayout.regularTrailingPadding)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                }
+            }
+            .transition(.opacity)
         }
     }
 

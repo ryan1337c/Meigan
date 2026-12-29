@@ -4,10 +4,6 @@ import simd
 @testable import Meigan
 
 struct DesignManipulationTests {
-    private func dims(_ w: Double, _ d: Double, _ h: Double) throws -> DesignDimensions {
-        try #require(DesignDimensions(widthMeters: w, depthMeters: d, heightMeters: h))
-    }
-
     @Test func sameLevelDragMovesDirectlyWhenClear() throws {
         let item = DesignItem(
             dimensions: try dims(0.6, 0.6, 0.5),
@@ -175,22 +171,6 @@ struct DesignManipulationTests {
             excludingID: lower.id
         )
         #expect(selfIgnored == nil)
-    }
-
-    @Test func twistMayBeginFromAnywhereWhenSelectedButNotMidDragOrWithoutSelection() {
-        // Replaces the pass-3 on-item hit-test: location is irrelevant; selection is not.
-        #expect(DesignTwistPolicy.canBegin(hasSelection: true, isDragging: false))
-        #expect(!DesignTwistPolicy.canBegin(hasSelection: false, isDragging: false))
-        #expect(!DesignTwistPolicy.canBegin(hasSelection: false, isDragging: true))
-        #expect(!DesignTwistPolicy.canBegin(hasSelection: true, isDragging: true))
-    }
-
-    @Test func twistTargetYawAppliesRotationGain() {
-        #expect(abs(DesignTwistPolicy.rotationGain - 1.5) < 1e-6)
-        let start: Float = 0.25
-        let gesture: Float = 0.20
-        let target = DesignTwistPolicy.targetYaw(startYaw: start, gestureRotation: gesture)
-        #expect(abs(target - (start - gesture * 1.5)) < 1e-6)
     }
 
     @Test func fastSwipeThroughWallDoesNotCommitOverlap() throws {

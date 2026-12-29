@@ -223,7 +223,7 @@ struct ARMeasurementView: View {
                         isGuest: appSession.isGuest,
                         hasPinnedPoints: hasPinnedMeasurementPoints,
                         lockedFeatures: lockedFeatures,
-                        canPlaceDesignItem: canPlaceDesignItem, isDesignPlacementBlocked: isDesignPlacementBlocked, designGuideText: designGuideText, isDesignItemSelected: isDesignItemSelected,
+                        canPlaceDesignItem: canPlaceDesignItem, isDesignPlacementBlocked: isDesignPlacementBlocked, designGuideText: designGuideText, hasDesignSelection: hasDesignSelection,
                         onBack: { dismiss() },
                         onStartScan: {
                             flattenScanToken += 1
@@ -344,6 +344,7 @@ struct ARMeasurementView: View {
                     }
                 }
                 .animation(.easeInOut(duration: 0.22), value: featureLockPrompt)
+                .overlay { designDeletionDialog }
                 .fullScreenCover(isPresented: $showUpgradePaywall, onDismiss: {
                     subscriptions.clearPurchaseError()
                 }) {

@@ -71,6 +71,9 @@ nonisolated enum DesignAxisState: Equatable, Sendable {
 nonisolated struct DesignDimensions: Equatable, Hashable, Sendable {
     static let minMeters: Double = 0.01
     static let maxMeters: Double = 10.0
+    /// Half the thinnest possible part. Nothing can be stepped over in strides this long, and a part
+    /// stacked on another starts higher than this.
+    static let halfMinMeters: Double = minMeters / 2
     static let defaultWidthMeters: Double = 0.25
     static let defaultDepthMeters: Double = 0.25
     static let defaultHeightMeters: Double = 0.25
@@ -196,6 +199,8 @@ nonisolated struct DesignDimensions: Equatable, Hashable, Sendable {
 nonisolated struct DesignDimensionDraft: Equatable, Sendable {
     var shapeKind: DesignShapeKind
     var unit: DesignInputUnit
+    /// Replaces each parameter's own maximum, for sizes that aren't one item's.
+    let maxMetersOverride: Double?
     private var texts: [DesignShapeParameterID: String]
     /// Stored canonical metres preserved across explicit unit switches until the user edits that parameter.
     private var canonicalMeters: [DesignShapeParameterID: Double] = [:]
@@ -204,7 +209,8 @@ nonisolated struct DesignDimensionDraft: Equatable, Sendable {
         DesignShapeCatalog.entry(for: shapeKind).defaultShape.parameterSchema
     }
 
-    init(unit: DesignInputUnit, shapeKind: DesignShapeKind) {
+    init(unit: DesignInputUnit, shapeKind: DesignShapeKind, maxMetersOverride: Double? = nil) {
+        self.maxMetersOverride = maxMetersOverride
         self.shapeKind = shapeKind
         self.unit = unit
         self.texts = [:]
@@ -225,6 +231,7 @@ nonisolated struct DesignDimensionDraft: Equatable, Sendable {
         depthText: String = "",
         heightText: String = ""
     ) {
+        self.maxMetersOverride = nil
         self.shapeKind = .box
         self.unit = unit
         self.texts = [
@@ -266,7 +273,7 @@ nonisolated struct DesignDimensionDraft: Equatable, Sendable {
             self[parameterID],
             unit: unit,
             minMeters: descriptor?.min ?? DesignDimensions.minMeters,
-            maxMeters: descriptor?.max ?? DesignDimensions.maxMeters,
+            maxMeters: maxMetersOverride ?? descriptor?.max ?? DesignDimensions.maxMeters,
             locale: locale
         )
     }
@@ -327,6 +334,27 @@ nonisolated struct DesignDimensionDraft: Equatable, Sendable {
             }
         }
         return draft
+    }
+
+    /// Shows `shape`'s real size, keeping its exact metres. Parameters that already match keep their text.
+    mutating func adopt(_ shape: DesignShape, locale: Locale = .current) {
+        guard shape.kind == shapeKind else { return }
+        for descriptor in parameterSchema {
+            guard let meters = shape.parameterValue(for: descriptor.id)
+            else { continue }
+            show(meters: meters, for: descriptor.id, locale: locale)
+        }
+    }
+
+    /// Shows a real size, keeping its exact metres. Text that already means that size is left alone.
+    mutating func show(meters: Double, for parameterID: DesignShapeParameterID, locale: Locale = .current) {
+        guard state(for: parameterID, locale: locale).meters != meters else { return }
+        self[parameterID] = unit.formatForInput(
+            meters: meters,
+            locale: locale,
+            maxFractionDigits: unit.inputFractionDigits
+        )
+        canonicalMeters[parameterID] = meters
     }
 
     /// Creates a box draft populated from validated `DesignDimensions` in `unit`.

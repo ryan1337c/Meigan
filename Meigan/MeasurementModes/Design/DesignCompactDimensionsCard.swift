@@ -20,9 +20,26 @@ struct DesignCompactDimensionsCard: View {
         let parameter = state.activeParameterDescriptor
 
         VStack(spacing: 8) {
-            DesignCompactInspectorHeader(state: $state, onCollapse: onCollapse)
+            DesignCompactInspectorHeader(state: $state, hapticsEnabled: hapticsEnabled, onCollapse: onCollapse)
 
-            if state.inspectorTab == .rotation {
+            if state.shownAssembly != nil {
+                HStack(spacing: 8) {
+                    if state.selectedAssembly != nil {
+                        DesignCompactFieldSelector(state: $state)
+                    } else {
+                        DesignAssemblyReadout(state: state)
+                    }
+                    DesignCompactUnitMenu(state: $state)
+                }
+                if state.selectedAssembly != nil {
+                    DesignAssemblySizeControl(
+                        state: $state,
+                        showsSlider: showsSlider,
+                        valueFontSize: 32,
+                        hapticsEnabled: hapticsEnabled
+                    )
+                }
+            } else if state.inspectorTab == .rotation {
                 DesignCompactRotationControls(state: $state, hapticsEnabled: hapticsEnabled)
             } else {
                 HStack(spacing: 8) {
@@ -41,10 +58,10 @@ struct DesignCompactDimensionsCard: View {
                 )
             }
 
-            if state.inspectorTab == .dimensions, case .invalid(let error) = state.draft.state(for: parameter.id) {
+            if state.shownAssembly == nil, state.inspectorTab == .dimensions, case .invalid(let error) = state.draft.state(for: parameter.id) {
                 Text(error.message(unit: state.draft.unit))
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(Color(red: 1.0, green: 0.55, blue: 0.55))
+                    .foregroundStyle(DesignInspectorStyle.warning)
             }
         }
         .padding(.horizontal, 12)

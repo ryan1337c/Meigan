@@ -58,8 +58,9 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
         }
 
         guard isHorizontal,
-              let shape = state.appliedShape,
-              state.session.canPlace,
+              let normal = host.latestReticleSurfaceNormal,
+              let template = state.placementTemplate,
+              state.session.hasRoom(for: template.parts.count),
               let renderer = state.renderer
         else {
             state.renderer?.hidePreview()
@@ -71,12 +72,8 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
         let frame = host.arView?.session.currentFrame
         let yaw: Float
         if let frame, let arView = host.arView {
-            let orientation = Self.interfaceOrientation(in: arView)
-            let vm = frame.camera.viewMatrix(for: orientation)
-            // Row 0 of the orthonormal view matrix is screen-right (+X) in world space.
-            let screenRightWorld = SIMD3<Float>(vm.columns.0.x, vm.columns.1.x, vm.columns.2.x)
             yaw = DesignItem.previewYawAlignedToScreen(
-                screenRightWorld: screenRightWorld,
+                screenRightWorld: Self.screenRightWorld(in: arView, frame: frame),
                 fallbackYaw: state.lastPreviewYaw
             )
         } else {
@@ -92,23 +89,20 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
            DesignPreviewPolicy.shouldReshowPreview(reticleWorld: basePosition, suppression: suppression) {
             state.previewSuppression = nil
         }
-        let volume = DesignPlacementVolume(
-            basePosition: basePosition,
-            yaw: yaw,
-            shape: shape
-        )
+        let volumes = template.items(on: basePosition, heading: yaw, planeNormal: normal)
+            .map(DesignPlacementVolume.init(item:))
 
         let now = CACurrentMediaTime()
         if state.fitHysteresis.shouldEvaluate(at: now),
            let frame {
             let rawFit = state.collisionChecker.checkFit(
-                volume: volume,
+                volumes: volumes,
                 in: frame,
                 cameraPosition: camWorld,
                 placedItems: state.session.items
             )
             state.fitHysteresis.record(rawFit, at: now)
-            state.lastEvaluatedVolume = volume
+            state.lastEvaluatedVolumes = volumes
         }
 
         let fitResult = state.fitHysteresis.committedResult
@@ -117,11 +111,11 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
             host.hideReticleVisuals()
         }
         if state.previewSuppression != nil {
-            // Keep fit state current, but do not stack the ghost on the just-placed box.
+            // Keep fit state current, but do not stack the ghost on what was just placed.
             renderer.hidePreview()
         } else {
             renderer.updatePreview(
-                volume: volume,
+                volumes: volumes,
                 fitResult: fitResult,
                 cameraWorld: camWorld,
                 cameraUp: camUp
@@ -134,8 +128,8 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
         guard let host else { return }
         let state = host.designCoordinatorState
         guard !state.selectionController.isSelected else { return }
-        guard let shape = state.appliedShape,
-              state.session.canPlace,
+        guard let template = state.placementTemplate,
+              state.session.hasRoom(for: template.parts.count),
               let normal = host.latestReticleSurfaceNormal,
               DesignItem.isHorizontalUpwardSurface(normal: normal),
               state.fitHysteresis.committedResult.isValid
@@ -143,18 +137,15 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
 
         let frame = host.arView?.session.currentFrame
         let basePosition = Self.snappedDesignBase(from: reticleWorld, in: frame)
-        let volume = DesignPlacementVolume(
-            basePosition: basePosition,
-            yaw: state.lastPreviewYaw,
-            shape: shape
-        )
+        let candidates = template.items(on: basePosition, heading: state.lastPreviewYaw, planeNormal: normal)
+        let volumes = candidates.map(DesignPlacementVolume.init(item:))
 
         // If pose or shape moved since the last throttled check, verify synchronously before committing.
-        if state.lastEvaluatedVolume != volume, let frame {
+        if state.lastEvaluatedVolumes != volumes, let frame {
             let ct = frame.camera.transform
             let camPos = SIMD3<Float>(ct.columns.3.x, ct.columns.3.y, ct.columns.3.z)
             let freshFit = state.collisionChecker.checkFit(
-                volume: volume,
+                volumes: volumes,
                 in: frame,
                 cameraPosition: camPos,
                 placedItems: state.session.items
@@ -162,12 +153,12 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
             if !freshFit.isValid {
                 state.fitHysteresis.reset()
                 state.fitHysteresis.record(freshFit, at: CACurrentMediaTime())
-                state.lastEvaluatedVolume = volume
+                state.lastEvaluatedVolumes = volumes
                 state.previewSuppression = nil
                 if let renderer = state.renderer {
                     let camUp = SIMD3<Float>(ct.columns.1.x, ct.columns.1.y, ct.columns.1.z)
                     renderer.updatePreview(
-                        volume: volume,
+                        volumes: volumes,
                         fitResult: freshFit,
                         cameraWorld: camPos,
                         cameraUp: camUp
@@ -178,27 +169,27 @@ final class DesignMeasurementMode: MeasurementModeBehavior {
             }
         }
 
-        guard let item = state.session.place(
-            shape: shape,
-            basePosition: basePosition,
-            yaw: state.lastPreviewYaw,
-            planeNormal: normal
-        ) else { return }
+        guard state.session.place(candidates) else { return }
 
-        state.renderer?.addPlacedItem(item)
+        for item in candidates {
+            state.renderer?.addPlacedItem(item)
+        }
         state.resetFitState()
-        state.previewSuppression = DesignPreviewSuppression(
-            basePosition: basePosition,
-            yaw: item.yaw,
-            shape: item.shape
-        )
+        state.previewSuppression = DesignPreviewSuppression(items: candidates, basePosition: basePosition)
         state.renderer?.hidePreview()
-        host.publishDesignSceneStatus(hasValidSurface: true, isValidPlacement: !state.session.isAtLimit)
+        host.publishDesignSceneStatus(hasValidSurface: true, isValidPlacement: state.session.hasRoom(for: template.parts.count))
     }
 
     /// Design-mode only: sit the box on a tracked plane when the hit is inflated mesh on the same surface.
     private static func snappedDesignBase(from hit: SIMD3<Float>, in frame: ARFrame?) -> SIMD3<Float> {
         DesignManipulationRaycaster.snappedBasePosition(hit: hit, anchors: frame?.anchors ?? [])
+    }
+
+    /// World-space direction of the screen's right edge for the current interface orientation.
+    static func screenRightWorld(in arView: ARView, frame: ARFrame) -> SIMD3<Float> {
+        let vm = frame.camera.viewMatrix(for: interfaceOrientation(in: arView))
+        // Row 0 of the orthonormal view matrix is screen-right (+X) in world space.
+        return SIMD3<Float>(vm.columns.0.x, vm.columns.1.x, vm.columns.2.x)
     }
 
     private static func interfaceOrientation(in arView: ARView) -> UIInterfaceOrientation {

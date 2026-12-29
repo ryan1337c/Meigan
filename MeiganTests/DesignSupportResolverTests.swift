@@ -4,10 +4,6 @@ import simd
 @testable import Meigan
 
 struct DesignSupportResolverTests {
-    private func dims(_ w: Double, _ d: Double, _ h: Double) throws -> DesignDimensions {
-        try #require(DesignDimensions(widthMeters: w, depthMeters: d, heightMeters: h))
-    }
-
     private func rectangle(x: Float, z: Float, width: Float = 1, depth: Float = 1, yaw: Float = 0) -> DesignXZPolygon {
         DesignXZPolygon.rectangle(centerX: x, centerZ: z, width: width, depth: depth, yaw: yaw)
     }
@@ -37,15 +33,9 @@ struct DesignSupportResolverTests {
         #expect(abs(DesignPolygonGeometry.coverage(moving: shifted, over: b, supportOutset: 0) - 0.5) < 1e-3)
     }
 
-    @Test func preferredSupportClimbsAtEnterThresholdAndStaysOnFloorJustBelowIt() throws {
+    @Test func preferredSupportClimbsOntoRealSurfaceAtEnterThresholdAndStaysOnFloorJustBelowIt() {
         let floor = plane(heightY: 0, width: 10, depth: 10)
-        let supportItem = DesignItem(
-            dimensions: try dims(1, 1, 0.4),
-            basePosition: SIMD3<Float>(0, 0, 0),
-            yaw: 0,
-            planeNormal: SIMD3<Float>(0, 1, 0)
-        )
-        let top = DesignSupportSurface.itemSupports(supportItem)[0]
+        let top = plane(heightY: 0.4, width: 1, depth: 1)
         let supports = [floor, top]
 
         let enter = DesignSupportResolver.preferredSupport(
@@ -61,6 +51,60 @@ struct DesignSupportResolverTests {
             supports: supports
         )
         #expect(stay == .remain(floor))
+    }
+
+    @Test func placedItemTopIsEnteredOnlyWhenPointedAt() throws {
+        let floor = plane(heightY: 0, width: 10, depth: 10)
+        let supportItem = DesignItem(
+            dimensions: try dims(1, 1, 0.4),
+            basePosition: SIMD3<Float>(0, 0, 0),
+            yaw: 0,
+            planeNormal: SIMD3<Float>(0, 1, 0)
+        )
+        let top = DesignSupportSurface.itemSupports(supportItem)[0]
+        let supports = [floor, top]
+
+        // Full overlap is not enough on its own.
+        let overlapping = DesignSupportResolver.preferredSupport(
+            movingFootprint: rectangle(x: 0, z: 0),
+            current: floor.id,
+            supports: supports
+        )
+        #expect(overlapping == .remain(floor))
+
+        // Pointing is enough, even at the edge where the overlap is below 60%.
+        let pointing = DesignSupportResolver.preferredSupport(
+            movingFootprint: rectangle(x: 0.5, z: 0),
+            current: floor.id,
+            supports: supports,
+            pointedTop: top.id
+        )
+        #expect(pointing == .moveTo(top))
+    }
+
+    @Test func itemWithNoSupportLandsOnATopBelowItButNotOneAboveIt() throws {
+        let supportItem = DesignItem(
+            dimensions: try dims(1, 1, 0.4),
+            basePosition: SIMD3<Float>(0, 0, 0),
+            yaw: 0,
+            planeNormal: SIMD3<Float>(0, 1, 0)
+        )
+        let top = DesignSupportSurface.itemSupports(supportItem)[0]
+        let landing = DesignSupportResolver.preferredSupport(
+            movingFootprint: rectangle(x: 0, z: 0),
+            current: nil,
+            supports: [top],
+            restingY: 0.8
+        )
+        #expect(landing == .moveTo(top))
+
+        let climbing = DesignSupportResolver.preferredSupport(
+            movingFootprint: rectangle(x: 0, z: 0),
+            current: nil,
+            supports: [top],
+            restingY: 0.1
+        )
+        #expect(climbing == nil)
     }
 
     @Test func preferredSupportHoldsItemUntilExitThresholdThenDropsToLowerPlane() throws {
@@ -135,7 +179,7 @@ struct DesignSupportResolverTests {
             direction: SIMD2<Float>(1, 0),
             clearance: 0
         )
-        let flushed = moving.movedToCenter(flush)
+        let flushed = moving.movedBy(flush - moving.centroid)
         #expect(DesignPolygonGeometry.coverage(moving: flushed, over: support, supportOutset: 0) < 1e-3)
 
         let clamp = DesignSupportResolver.clampedToExitOverlap(
@@ -143,7 +187,7 @@ struct DesignSupportResolverTests {
             support: support,
             direction: SIMD2<Float>(1, 0)
         )
-        let clamped = moving.movedToCenter(clamp)
+        let clamped = moving.movedBy(clamp - moving.centroid)
         let fraction = DesignSupportResolver.coverage(moving: clamped, over: support)
         #expect(fraction <= 0.06)
         #expect(fraction >= DesignSupportResolver.stackExitOverlap - 0.005)

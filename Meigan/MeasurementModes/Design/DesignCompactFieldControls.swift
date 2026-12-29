@@ -17,7 +17,8 @@ extension DesignModeState {
 }
 
 /// Field picker: the active parameter is a solid accent chip with full-strength text;
-/// inactive ones sit on a darker track with dimmed text.
+/// inactive ones sit on a darker track with dimmed text. A dimension the selected assembly can't
+/// change can still be picked, to see why.
 struct DesignCompactFieldSelector: View {
     @Binding var state: DesignModeState
 
@@ -26,7 +27,7 @@ struct DesignCompactFieldSelector: View {
         return HStack(spacing: 2) {
             ForEach(state.activeParameterSchema) { parameter in
                 let isSelected = parameter.id == selectedID
-                let text = state.draft[parameter.id]
+                let text = state.activeDraft[parameter.id]
                 Button {
                     state.selectedAxis = parameter.id
                     if state.activeAxis != nil { state.beginEditing(parameter.id) }
@@ -38,7 +39,7 @@ struct DesignCompactFieldSelector: View {
                                 isSelected ? DesignInspectorStyle.activeLabelOpacity : DesignInspectorStyle.inactiveLabelOpacity
                             ))
                             .lineLimit(1)
-                            .minimumScaleFactor(0.75)
+                            .minimumScaleFactor(0.6)
                         Text(text.isEmpty ? "–" : text)
                             .font(.callout.weight(.semibold).monospacedDigit())
                             .foregroundStyle(.white.opacity(
@@ -57,7 +58,7 @@ struct DesignCompactFieldSelector: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(parameter.label)
+                .accessibilityLabel(state.selectedAssembly == nil ? parameter.label : "Overall \(parameter.label.lowercased())")
                 .accessibilityValue(text.isEmpty ? "empty" : "\(text) \(state.draft.unit.symbol)")
                 .accessibilityAddTraits(isSelected ? [.isSelected] : [])
             }

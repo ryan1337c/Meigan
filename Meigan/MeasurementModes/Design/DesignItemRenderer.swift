@@ -54,32 +54,32 @@ final class DesignItemRenderer {
     struct PlacedEntry {
         var item: DesignItem
         let visual: RenderedItem
+        /// Empty unless the item is the whole selection (see `updateOwnLabels`).
         var labelEntities: [Entity]
     }
 
     let unitBoxMesh: MeshResource
     let mergedEdgeMeshes = DesignMergedEdgeMeshCache()
-    private let prohibitionMesh: MeshResource?
+    let prohibitionMesh: MeshResource?
     let normalFillMaterial: UnlitMaterial
     let normalEdgeMaterial: UnlitMaterial
     let selectedFillMaterial: UnlitMaterial
     let selectedEdgeMaterial: UnlitMaterial
     let coralFillMaterial: UnlitMaterial
     let coralEdgeMaterial: UnlitMaterial
-    private let prohibitionMaterial: UnlitMaterial
+    let prohibitionMaterial: UnlitMaterial
 
-    private let rootAnchor: AnchorEntity
+    let rootAnchor: AnchorEntity
     private let placedContainer: Entity
     let labelsContainer: Entity
 
-    private let previewItem: RenderedItem
-    private let previewSplitRenderer: DesignPreviewSplitRenderer
-    private var lastPreviewShape: DesignShape?
-    private var lastPreviewUsingCoralFill = false
+    /// Reused for every preview: one per part, growing as needed and never shrinking.
+    var previewParts: [DesignPreviewPart] = []
     var placedEntries: [PlacedEntry] = []
     var entityItemIDMap: [ObjectIdentifier: UUID] = [:]
-    var selectedItemID: UUID?
+    var selectedItemIDs: Set<UUID> = []
     var isSelectedBlockedTint = false
+    var assemblyOverlay: AssemblyOverlay?
     /// Last camera used to billboard labels, so a freshly selected item can be oriented immediately.
     var lastLabelCameraWorld: SIMD3<Float>?
     var lastLabelCameraUp: SIMD3<Float>?
@@ -105,24 +105,6 @@ final class DesignItemRenderer {
         anchor.addChild(placed)
         anchor.addChild(labels)
 
-        let preview = Self.makeItemVisual(
-            unitBoxMesh: unitBox,
-            prohibitionMesh: iconMesh,
-            fillMaterial: skyFill,
-            edgeMaterial: skyEdge,
-            prohibitionMaterial: iconMat
-        )
-        let splitRenderer = DesignPreviewSplitRenderer(
-            unitBoxMesh: unitBox,
-            skyBlueFillMaterial: skyFill,
-            skyBlueEdgeMaterial: skyEdge,
-            coralFillMaterial: redFill,
-            coralEdgeMaterial: redEdge
-        )
-        preview.root.addChild(splitRenderer.root)
-        preview.root.isEnabled = false
-        anchor.addChild(preview.root)
-
         arView.scene.addAnchor(anchor)
 
         self.unitBoxMesh = unitBox
@@ -137,103 +119,20 @@ final class DesignItemRenderer {
         self.rootAnchor = anchor
         self.placedContainer = placed
         self.labelsContainer = labels
-        self.previewItem = preview
-        self.previewSplitRenderer = splitRenderer
+        previewParts = [makePreviewPart()]
     }
 
     // MARK: - Live preview
-
-    func updatePreview(
-        volume: DesignPlacementVolume,
-        fitResult: DesignFitResult,
-        cameraWorld: SIMD3<Float>,
-        cameraUp: SIMD3<Float>
-    ) {
-        let shape = volume.shape
-        if lastPreviewShape != shape {
-            applyShape(shape, to: previewItem, edgeMaterial: normalEdgeMaterial)
-            lastPreviewShape = shape
-        }
-
-        previewItem.root.position = volume.renderOrigin
-        previewItem.root.orientation = volume.orientation
-        previewItem.root.isEnabled = !isPreviewHidden
-        applyOverlayEdgeClearance(to: previewItem, cameraWorld: cameraWorld)
-
-        switch fitResult {
-        case .valid:
-            setPreviewFillMaterial(coral: false)
-            previewItem.fill.isEnabled = true
-            setEdgesEnabled(true, on: previewItem)
-            previewSplitRenderer.hide()
-            previewItem.prohibitionIcon.isEnabled = false
-
-        case .blockedWhole:
-            applyWholeBlockedPreview(shape: shape, volume: volume, cameraWorld: cameraWorld, cameraUp: cameraUp)
-
-        case .blockedByWalls(let walls):
-            if previewSplitRenderer.showWallSplit(volume: volume, walls: walls) {
-                previewItem.fill.isEnabled = false
-                setEdgesEnabled(false, on: previewItem)
-                showProhibitionIcon(volume: volume, cameraWorld: cameraWorld, cameraUp: cameraUp)
-            } else {
-                applyWholeBlockedPreview(shape: shape, volume: volume, cameraWorld: cameraWorld, cameraUp: cameraUp)
-            }
-        }
-    }
 
     /// Toggles preview visibility without rebuilding; `updatePreview` keeps state current while hidden.
     func setPreviewHidden(_ hidden: Bool) {
         guard hidden != isPreviewHidden else { return }
         isPreviewHidden = hidden
         if hidden {
-            previewItem.root.isEnabled = false
+            for part in previewParts {
+                part.visual.root.isEnabled = false
+            }
         }
-    }
-
-    func hidePreview() {
-        previewItem.root.isEnabled = false
-        previewSplitRenderer.hide()
-    }
-
-    private func applyWholeBlockedPreview(
-        shape: DesignShape,
-        volume: DesignPlacementVolume,
-        cameraWorld: SIMD3<Float>,
-        cameraUp: SIMD3<Float>
-    ) {
-        setPreviewFillMaterial(coral: true)
-        previewItem.fill.isEnabled = true
-        setEdgesEnabled(false, on: previewItem)
-        previewSplitRenderer.showWholeBlockedEdges(shape: shape)
-        showProhibitionIcon(volume: volume, cameraWorld: cameraWorld, cameraUp: cameraUp)
-    }
-
-    private func setPreviewFillMaterial(coral: Bool) {
-        guard coral != lastPreviewUsingCoralFill else { return }
-        lastPreviewUsingCoralFill = coral
-        previewItem.fill.model?.materials = [coral ? coralFillMaterial : normalFillMaterial]
-    }
-
-    private func setEdgesEnabled(_ enabled: Bool, on visual: RenderedItem) {
-        for (index, edge) in visual.edges.enumerated() {
-            edge.isEnabled = enabled && index < visual.activeEdgeCount
-        }
-    }
-
-    private func showProhibitionIcon(
-        volume: DesignPlacementVolume,
-        cameraWorld: SIMD3<Float>,
-        cameraUp: SIMD3<Float>
-    ) {
-        previewItem.prohibitionIcon.isEnabled = true
-        Self.billboardProhibitionIcon(
-            previewItem.prohibitionIcon,
-            atWorldPosition: volume.center,
-            parentOrientation: volume.orientation,
-            cameraWorld: cameraWorld,
-            cameraUp: cameraUp
-        )
     }
 
     // MARK: - Placed items
@@ -253,10 +152,8 @@ final class DesignItemRenderer {
         placedContainer.addChild(visual.root)
         attachPlacedItemMetadata(to: visual, for: item)
 
-        let labels = makeEdgeLabelEntities(for: item)
-        Self.attachEdgeLabels(labels, to: visual, of: item)
-        Self.setLabelsEnabled(labels, item.id == selectedItemID)
-        placedEntries.append(PlacedEntry(item: item, visual: visual, labelEntities: labels))
+        placedEntries.append(PlacedEntry(item: item, visual: visual, labelEntities: []))
+        updateOwnLabels(at: placedEntries.count - 1)
     }
 
     /// Updates dimension-label text when the Design side-panel unit changes. No-op if unchanged.
@@ -264,38 +161,33 @@ final class DesignItemRenderer {
         guard unit != labelUnit else { return }
         labelUnit = unit
         rebuildLabels()
+        rebuildAssemblyLabels()
     }
 
-    /// Rebuilds placed edge label meshes for the current `labelUnit`.
+    /// Rebuilds the shown edge labels, and every accessibility label, for the current `labelUnit`.
     func rebuildLabels() {
         for idx in placedEntries.indices {
-            for oldLabel in placedEntries[idx].labelEntities {
-                oldLabel.removeFromParent()
-            }
             let item = placedEntries[idx].item
-            let rebuilt = makeEdgeLabelEntities(for: item)
-            Self.attachEdgeLabels(rebuilt, to: placedEntries[idx].visual, of: item)
-            Self.setLabelsEnabled(rebuilt, item.id == selectedItemID)
-            placedEntries[idx].labelEntities = rebuilt
+            updateOwnLabels(at: idx)
             applyAccessibilityComponent(
                 to: placedEntries[idx].visual.fill,
                 item: item,
-                isSelected: item.id == selectedItemID
+                isSelected: selectedItemIDs.contains(item.id)
             )
         }
     }
 
-    /// Billboards the selected item's edge labels to face the camera. Unselected
-    /// labels stay disabled and are not updated. Positions use the live visual pose
-    /// so a drag, twist, or level change is picked up even if `entry.item` were briefly stale.
+    /// Billboards the selected item's edge labels to face the camera. Other items have none.
+    /// Positions use the live visual pose so a drag, rotation or level change is picked up even if
+    /// `entry.item` were briefly stale.
     func updatePlacedBillboards(cameraWorld: SIMD3<Float>, cameraUp: SIMD3<Float>) {
         lastLabelCameraWorld = cameraWorld
         lastLabelCameraUp = cameraUp
+        updateAssemblyBillboards(cameraWorld: cameraWorld, cameraUp: cameraUp)
         guard !placedEntries.isEmpty else { return }
-        let selectedID = selectedItemID
         for entry in placedEntries {
             applyOverlayEdgeClearance(to: entry.visual, cameraWorld: cameraWorld)
-            guard entry.item.id == selectedID else { continue }
+            guard showsOwnLabels(entry.item.id) else { continue }
             Self.updateLabelBillboards(entry, cameraWorld: cameraWorld, cameraUp: cameraUp)
         }
     }
@@ -313,12 +205,6 @@ final class DesignItemRenderer {
         )
     }
 
-    static func setLabelsEnabled(_ labels: [Entity], _ enabled: Bool) {
-        for label in labels where label.isEnabled != enabled {
-            label.isEnabled = enabled
-        }
-    }
-
     func clearAll() {
         hidePreview()
         for entry in placedEntries {
@@ -329,8 +215,9 @@ final class DesignItemRenderer {
         }
         placedEntries.removeAll()
         entityItemIDMap.removeAll()
-        selectedItemID = nil
+        selectedItemIDs = []
         isSelectedBlockedTint = false
+        setAssemblyBounds(nil)
     }
 
     // MARK: - Geometry & materials
@@ -407,13 +294,17 @@ final class DesignItemRenderer {
     }
 
     func makeEdgeLabelEntities(for item: DesignItem) -> [Entity] {
-        item.shape.localLabelSegments.map { seg in
+        makeEdgeLabelEntities(for: item.shape.localLabelSegments)
+    }
+
+    func makeEdgeLabelEntities(for segments: [DesignEdgeSegment]) -> [Entity] {
+        segments.map { seg in
             let text = labelUnit.formatForMesh3D(meters: seg.lengthMeters)
             return ARSceneView.Coordinator.makeMeasurementLabelStack(displayText: text)
         }
     }
 
-    private static func billboardProhibitionIcon(
+    static func billboardProhibitionIcon(
         _ icon: Entity,
         atWorldPosition centerWorld: SIMD3<Float>,
         parentOrientation: simd_quatf,

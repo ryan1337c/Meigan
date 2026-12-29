@@ -80,6 +80,10 @@ _Avoid_: Hitbox, Bounding box, Physics body
 A virtual object placed in the AR scene during **Design Mode**, defined by its **Design Shape** and world pose.
 _Avoid_: Box, Placed box, Prop, Model
 
+**Design Assembly**:
+Two or more **Design Items** joined by touching surfaces, directly or through one another, selected and manipulated as one until deselected.
+_Avoid_: Group, Compound, Cluster, Merged item
+
 **Design Session**:
 The active collection of placed **Design Items** in the current AR view, capped at a maximum count and cleared when leaving **Design Mode** or resetting the AR session.
 _Avoid_: Box list, Placed objects, Scene items

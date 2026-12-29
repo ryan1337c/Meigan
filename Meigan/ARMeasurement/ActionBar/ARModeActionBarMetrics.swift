@@ -50,6 +50,8 @@ enum ARModeActionBarMetrics {
     static let cameraCornerRadius = ARModeActionBarScale.standard.cameraCorner
     static let deleteCornerRadius = ARModeActionBarScale.standard.deleteCorner
     static let sideColumnSpacing = ARModeActionBarScale.standard.spacing
+    /// Gap between the iPad column and the trailing edge.
+    static let regularColumnTrailingPadding: CGFloat = 28
     static let minTarget: CGFloat = 44
     /// Delete / Undo / Reset in the portrait row: two fit left of the plus on the narrowest phone.
     static let rowSideGlyphFrame: CGFloat = 44

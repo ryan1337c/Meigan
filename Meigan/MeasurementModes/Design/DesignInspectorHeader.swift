@@ -3,30 +3,38 @@
 //  Meigan
 //
 //  iPhone inspector header: mode toggles (or the shape menu) on the left, a centred title,
-//  and the single minimize chevron on the right, with no ring or highlight behind it.
+//  then Copy (while something is selected) and the single minimize chevron on the right, with no ring or highlight behind it.
 //
 
 import SwiftUI
 
 struct DesignCompactInspectorHeader: View {
     @Binding var state: DesignModeState
+    let hapticsEnabled: Bool
     let onCollapse: () -> Void
 
-    private var title: String {
-        state.isEditingSelectedItem ? "Editing item" : "Dimensions"
-    }
+    /// Keeps the centred title clear of Copy and the chevron (and the toggles opposite them).
+    private static let titleClearance = DesignInspectorStyle.minTarget * 2 + 4
+
+    /// A selected assembly has none, so its longer title starts at the leading edge.
+    private var hasLeadingControl: Bool { state.selectedAssembly == nil }
 
     var body: some View {
         ZStack {
-            Text(title)
+            Text(state.panelTitle)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.95))
                 .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.leading, hasLeadingControl && state.hasSelection ? Self.titleClearance : 0)
+                .padding(.trailing, state.hasSelection ? Self.titleClearance : 0)
+                .frame(maxWidth: .infinity, alignment: hasLeadingControl ? .center : .leading)
                 .accessibilityAddTraits(.isHeader)
 
             HStack(spacing: 0) {
                 leading
                 Spacer(minLength: 0)
+                DesignCopyButton(state: $state, hapticsEnabled: hapticsEnabled)
                 DesignMinimizeChevron(
                     systemImage: "chevron.down",
                     accessibilityLabel: "Collapse dimensions panel",
@@ -39,11 +47,14 @@ struct DesignCompactInspectorHeader: View {
 
     @ViewBuilder
     private var leading: some View {
-        if state.isEditingSelectedItem {
+        if !hasLeadingControl {
+            EmptyView()
+        } else if state.isEditingSelectedItem {
             DesignInspectorModeToggle(state: $state)
         } else {
             DesignCompactShapeMenu(
-                selectedKind: state.selectedShapeKind,
+                selectedKind: state.previewedShapeKind,
+                isCopying: state.isCopying,
                 onSelect: { state.selectShapeKind($0) }
             )
         }

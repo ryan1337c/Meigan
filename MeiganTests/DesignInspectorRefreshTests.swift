@@ -65,7 +65,7 @@ struct DesignInspectorRefreshTests {
             ARModeActionBarInputs(
                 feature: feature, hasValidTarget: true, trackingGuideActive: false,
                 isFlattenScanActive: false, canPlaceDesignItem: true, isDesignPlacementBlocked: false,
-                isDesignItemSelected: false, flattenSegmentCount: 0, flattenRelocationActive: false,
+                hasDesignSelection: false, flattenSegmentCount: 0, flattenRelocationActive: false,
                 flattenScanCornersReady: false
             )
         }

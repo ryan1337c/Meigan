@@ -41,13 +41,35 @@ struct DesignMergedContainer: View {
     var body: some View {
         // The warning rides just above the container's actual top edge in both states.
         VStack(spacing: DesignFitWarningBanner.spacing) {
-            if state.showsCompactFitWarning {
-                DesignFitWarningBanner()
-                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
+            if state.showsJoystick {
+                joystickRow
+                    .transition(.opacity)
+            } else {
+                fitWarning
             }
             container
         }
         .animation(DesignDimensionsPanel.panelAnimation, value: state.showsCompactFitWarning)
+    }
+
+    @ViewBuilder
+    private var fitWarning: some View {
+        if state.showsCompactFitWarning {
+            DesignFitWarningBanner()
+                .transition(.opacity.combined(with: .scale(scale: 0.98)))
+        }
+    }
+
+    /// The warning shares the joystick's row, so it can appear mid-push without moving the joystick.
+    private var joystickRow: some View {
+        HStack(alignment: .bottom, spacing: DesignFitWarningBanner.spacing) {
+            Spacer(minLength: 0)
+            fitWarning
+                .dynamicTypeSize(...DesignJoystickLayout.largestWarningTextSize)
+            Spacer(minLength: 0)
+            DesignJoystickView(deflection: $state.joystickDeflection)
+        }
+        .padding(.horizontal, DesignJoystickLayout.portraitEdgePadding)
     }
 
     private var container: some View {
@@ -154,22 +176,22 @@ struct DesignMergedContainer: View {
     // MARK: - Collapsed summary
 
     private var summaryRow: some View {
-        let schema = state.activeParameterSchema
-        let spoken = schema
-            .map { "\($0.label) \(state.draft[$0.id].isEmpty ? "empty" : state.draft[$0.id])" }
+        let readouts = state.summaryReadouts()
+        let spoken = readouts
+            .map { "\($0.label) \($0.text.isEmpty ? "empty" : $0.text)" }
             .joined(separator: ", ") + " \(state.draft.unit.symbol)"
 
         return Button(action: toggle) {
             ZStack {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    ForEach(Array(schema.enumerated()), id: \.element.id) { index, parameter in
+                    ForEach(Array(readouts.enumerated()), id: \.element.id) { index, readout in
                         if index > 0 {
                             Text("·").foregroundStyle(.white.opacity(0.4))
                         }
-                        Text(String(parameter.label.prefix(1)))
+                        Text(String(readout.label.prefix(1)))
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.white.opacity(0.6))
-                        Text(state.draft[parameter.id].isEmpty ? "–" : state.draft[parameter.id])
+                        Text(readout.text.isEmpty ? "–" : readout.text)
                             .font(.title3.weight(.semibold).monospacedDigit())
                     }
                     Text(state.draft.unit.symbol)

@@ -2,15 +2,15 @@
 //  DesignManipulationSolver.swift
 //  Meigan
 //
-//  Pure nonisolated geometry & collision-resolution solver for dragging a selected
-//  Design Item across horizontal surfaces and stacked item tops. Rotation is resolved
+//  Pure nonisolated geometry & collision-resolution solver for dragging the selected
+//  Design Item or Design Assembly across horizontal surfaces and stacked item tops. Rotation is resolved
 //  by `DesignRotationController` (allow-but-red, revert on release).
 //
 
 import Foundation
 import simd
 
-/// Result of resolving one drag step for a selected Design Item.
+/// Result of resolving one drag step: where the body's lead part ends up.
 nonisolated struct DesignDragStepResult: Equatable, Sendable {
     let basePosition: SIMD3<Float>
     let planeNormal: SIMD3<Float>
@@ -20,8 +20,12 @@ nonisolated struct DesignDragStepResult: Equatable, Sendable {
 /// Hit against the top face of another placed Design Item during a drag raycast.
 nonisolated struct DesignItemTopFaceHit: Equatable, Sendable {
     let itemID: UUID
+    /// Index into the item's `supportFaces(at:)`.
+    let faceIndex: Int
     let point: SIMD3<Float>
     let distance: Float
+
+    var supportID: DesignSupportID { .item(itemID, face: faceIndex) }
 }
 
 nonisolated enum DesignManipulationSolver {
@@ -30,6 +34,17 @@ nonisolated enum DesignManipulationSolver {
     static let substepExtentFraction: Float = 0.45
     /// Absolute floor for a substep; always capped at half the smaller side so a thin box cannot skip a wall.
     static let minSubstepMeters: Float = 0.001
+
+    /// The valid fraction found closest to a blocked one, which may be on either side of it.
+    static func furthestFraction(from valid: Float, to blocked: Float, isValid: (Float) -> Bool) -> Float {
+        var valid = valid
+        var blocked = blocked
+        for _ in 0..<binarySearchSteps {
+            let middle = (valid + blocked) * 0.5
+            if isValid(middle) { valid = middle } else { blocked = middle }
+        }
+        return valid
+    }
 
     /// Tilted items also count their height, since any face can end up facing the motion.
     static func maxDragSubstep(for shape: DesignShape, isUpright: Bool = true) -> Float {
@@ -48,26 +63,7 @@ nonisolated enum DesignManipulationSolver {
     /// with a short backup if that sample fails, so an overlap is never committed
     /// from a clear start. An already-overlapping start is depenetrated first.
     static func resolveDragStep(
-        item: DesignItem,
-        targetPosition: SIMD3<Float>,
-        targetNormal: SIMD3<Float>,
-        walls: [DesignWallPlane],
-        otherItems: [DesignItem],
-        isValidVolume: @escaping (DesignPlacementVolume) -> Bool
-    ) -> DesignDragStepResult {
-        resolveDragStep(
-            item: item,
-            targetPosition: targetPosition,
-            targetNormal: targetNormal,
-            walls: walls,
-            otherItems: otherItems,
-            isRoughlyValid: isValidVolume,
-            isFullyValid: isValidVolume
-        )
-    }
-
-    static func resolveDragStep(
-        item: DesignItem,
+        body: DesignRigidBody,
         targetPosition: SIMD3<Float>,
         targetNormal: SIMD3<Float>,
         walls: [DesignWallPlane],
@@ -75,108 +71,77 @@ nonisolated enum DesignManipulationSolver {
         isRoughlyValid: @escaping (DesignPlacementVolume) -> Bool,
         isFullyValid: @escaping (DesignPlacementVolume) -> Bool
     ) -> DesignDragStepResult {
-        let supportNormal = targetNormal
-        var startItem = item
-        if !isFullyValid(DesignPlacementVolume(item: startItem)) {
-            startItem = repairedPose(
-                item: startItem,
-                walls: walls,
-                otherItems: otherItems,
-                isFullyValid: isFullyValid
-            )
+        var start = body
+        if !start.isClear(isFullyValid) {
+            start = repairedPose(body: start, walls: walls, otherItems: otherItems, isFullyValid: isFullyValid)
         }
-
-        let start = startItem.basePosition
-        let flatTarget = SIMD3<Float>(targetPosition.x, start.y, targetPosition.z)
-        let originVolume = DesignPlacementVolume(item: startItem)
-        let cheap = wrapped(isRoughlyValid, origin: originVolume, walls: walls)
-        let full = wrapped(isFullyValid, origin: originVolume, walls: walls)
-
-        if !full(originVolume) {
-            let escaped = escapeOverlapping(
-                item: startItem,
+        let flatTarget = SIMD3<Float>(targetPosition.x, start.basePosition.y, targetPosition.z)
+        if !start.isClear(isFullyValid) {
+            let origin = DesignBodySweep(body: start, walls: walls, isRoughlyValid: isRoughlyValid, isFullyValid: isFullyValid)
+            start = escapeOverlapping(
+                body: start,
                 toward: flatTarget,
                 walls: walls,
                 otherItems: otherItems,
-                isFullyValid: full
+                isClear: origin.isFullyValid
             )
-            if !full(DesignPlacementVolume(item: escaped)) {
-                return DesignDragStepResult(
-                    basePosition: escaped.basePosition,
-                    planeNormal: supportNormal,
-                    wasBlocked: true
-                )
+            if !origin.isFullyValid(start) {
+                return DesignDragStepResult(basePosition: start.basePosition, planeNormal: targetNormal, wasBlocked: true)
             }
-            startItem = escaped
         }
 
-        let sweepOrigin = DesignPlacementVolume(item: startItem)
-        let sweepCheap = wrapped(isRoughlyValid, origin: sweepOrigin, walls: walls)
-        let sweepFull = wrapped(isFullyValid, origin: sweepOrigin, walls: walls)
-        let sweep = sweepFurthestValid(
-            from: startItem.basePosition,
-            to: SIMD3<Float>(flatTarget.x, startItem.basePosition.y, flatTarget.z),
-            orientation: startItem.orientation,
-            shape: startItem.shape,
-            isRoughlyValid: sweepCheap,
-            isFullyValid: sweepFull
-        )
-        if !sweep.wasBlocked {
+        let sweep = DesignBodySweep(body: start, walls: walls, isRoughlyValid: isRoughlyValid, isFullyValid: isFullyValid)
+        let direct = sweep.furthestValid(from: .zero, by: flatTarget - start.basePosition)
+        guard let blockedPart = direct.blockedPart else {
             return DesignDragStepResult(
-                basePosition: sweep.position,
-                planeNormal: supportNormal,
+                basePosition: start.basePosition + direct.offset,
+                planeNormal: targetNormal,
                 wasBlocked: false
             )
         }
 
-        let contactPos = sweep.position
-        let remaining = flatTarget - contactPos
-        let remainingDistSq = remaining.x * remaining.x + remaining.z * remaining.z
-        guard remainingDistSq > 1e-8 else {
-            return DesignDragStepResult(
-                basePosition: contactPos,
-                planeNormal: supportNormal,
-                wasBlocked: true
+        let slid = slide(
+            sweep,
+            from: direct.offset,
+            to: flatTarget - start.basePosition,
+            tangents: candidateSlideTangents(
+                walls: walls,
+                otherItems: otherItems,
+                contactCenter: start.parts[blockedPart].centerPosition + direct.offset
             )
-        }
+        )
+        return DesignDragStepResult(basePosition: start.basePosition + slid, planeNormal: targetNormal, wasBlocked: true)
+    }
 
-        let contactCenter = DesignPlacementVolume(
-            basePosition: contactPos,
-            orientation: startItem.orientation,
-            shape: startItem.shape
-        ).center
-        let tangents = candidateSlideTangents(walls: walls, otherItems: otherItems, contactCenter: contactCenter)
-        var bestPos = contactPos
-        var bestDistSq = simd_distance_squared(contactPos, flatTarget)
+    /// Closest the body gets to `target` by sliding from `contact` along one of `tangents`.
+    /// Offsets are measured from the sweep's start pose.
+    private static func slide(
+        _ sweep: DesignBodySweep,
+        from contact: SIMD3<Float>,
+        to target: SIMD3<Float>,
+        tangents: [SIMD3<Float>]
+    ) -> SIMD3<Float> {
+        let remaining = target - contact
+        let remainingDistSq = simd_length_squared(remaining)
+        var best = contact
+        guard remainingDistSq > 1e-8 else { return best }
+        var bestDistSq = remainingDistSq
 
-        for tangent in tangents {
-            let proj = remaining.x * tangent.x + remaining.z * tangent.z
-            guard abs(proj) > 1e-4 else { continue }
-            let slideTarget = SIMD3<Float>(
-                contactPos.x + tangent.x * proj,
-                startItem.basePosition.y,
-                contactPos.z + tangent.z * proj
-            )
-            let slid = sweepFurthestValid(
-                from: contactPos,
-                to: slideTarget,
-                orientation: startItem.orientation,
-                shape: startItem.shape,
-                isRoughlyValid: sweepCheap,
-                isFullyValid: sweepFull
-            ).position
-            let dSq = simd_distance_squared(slid, flatTarget)
-            if dSq < bestDistSq {
-                bestDistSq = dSq
-                bestPos = slid
+        let slides = tangents
+            .map { (tangent: $0, travel: simd_dot(remaining, $0)) }
+            .filter { abs($0.travel) > 1e-4 }
+            .sorted { abs($0.travel) > abs($1.travel) }
+        for (tangent, travel) in slides {
+            // Even unobstructed, this slide (and every shorter one after it) ends no closer.
+            guard remainingDistSq - travel * travel < bestDistSq else { break }
+            let slid = sweep.furthestValid(from: contact, by: tangent * travel).offset
+            let distSq = simd_distance_squared(slid, target)
+            if distSq < bestDistSq {
+                bestDistSq = distSq
+                best = slid
             }
         }
-
-        return DesignDragStepResult(
-            basePosition: bestPos,
-            planeNormal: supportNormal,
-            wasBlocked: true
-        )
+        return best
     }
 
     /// Intersects a world-space ray with the horizontal plane `y = planeY` in front of `rayOrigin`.
@@ -202,7 +167,7 @@ nonisolated enum DesignManipulationSolver {
         var closest: DesignItemTopFaceHit?
 
         for item in items where item.id != excludingID {
-            for face in item.shape.supportFaces(at: item.pose) {
+            for (index, face) in item.shape.supportFaces(at: item.pose).enumerated() {
                 let t = (face.heightY - rayOrigin.y) / rayDirection.y
                 guard t > 0.01, t < 30.0, t.isFinite else { continue }
                 if let existing = closest, t >= existing.distance { continue }
@@ -210,7 +175,7 @@ nonisolated enum DesignManipulationSolver {
                 let hitPoint = rayOrigin + rayDirection * t
                 let hitXZ = SIMD2<Float>(hitPoint.x, hitPoint.z)
                 if DesignSurfaceSnapper.contains(face.outline, point: hitXZ) {
-                    closest = DesignItemTopFaceHit(itemID: item.id, point: hitPoint, distance: t)
+                    closest = DesignItemTopFaceHit(itemID: item.id, faceIndex: index, point: hitPoint, distance: t)
                 }
             }
         }
@@ -219,91 +184,6 @@ nonisolated enum DesignManipulationSolver {
     }
 
     // MARK: - Private helpers
-
-    /// Sweeps from `start` to `target` in substeps small enough that a shape cannot skip a
-    /// thin wall, applying the full test on each sample and binary-searching only the
-    /// first blocked substep interval.
-    private static func sweepFurthestValid(
-        from start: SIMD3<Float>,
-        to target: SIMD3<Float>,
-        orientation: simd_quatf,
-        shape: DesignShape,
-        isRoughlyValid: @escaping (DesignPlacementVolume) -> Bool,
-        isFullyValid: @escaping (DesignPlacementVolume) -> Bool
-    ) -> (position: SIMD3<Float>, wasBlocked: Bool) {
-        let totalDist = simd_distance(start, target)
-        guard totalDist > 1e-6 else {
-            let startVol = DesignPlacementVolume(basePosition: start, orientation: orientation, shape: shape)
-            return (start, !isFullyValid(startVol))
-        }
-
-        let maxSubstep = maxDragSubstep(for: shape, isUpright: DesignOrientation.isUpright(orientation))
-        let steps = max(1, Int(ceil(totalDist / max(maxSubstep, 1e-4))))
-
-        var lastValid = start
-        var blocked = false
-        for step in 1...steps {
-            let t = Float(step) / Float(steps)
-            let candidatePos = start + (target - start) * t
-            let vol = DesignPlacementVolume(basePosition: candidatePos, orientation: orientation, shape: shape)
-            let roughlyValid = isRoughlyValid(vol)
-            if roughlyValid, isFullyValid(vol) {
-                lastValid = candidatePos
-                continue
-            }
-
-            let cheapContact = roughlyValid
-                ? candidatePos
-                : binarySearchFurthestValid(
-                    from: lastValid,
-                    to: candidatePos,
-                    orientation: orientation,
-                    shape: shape,
-                    isValidVolume: isRoughlyValid
-                )
-            let cheapVol = DesignPlacementVolume(basePosition: cheapContact, orientation: orientation, shape: shape)
-            if isFullyValid(cheapVol) {
-                lastValid = cheapContact
-            } else {
-                lastValid = binarySearchFurthestValid(
-                    from: lastValid,
-                    to: cheapContact,
-                    orientation: orientation,
-                    shape: shape,
-                    isValidVolume: isFullyValid
-                )
-            }
-            blocked = true
-            break
-        }
-
-        let endVol = DesignPlacementVolume(basePosition: lastValid, orientation: orientation, shape: shape)
-        return (lastValid, blocked || !isFullyValid(endVol))
-    }
-
-    private static func binarySearchFurthestValid(
-        from start: SIMD3<Float>,
-        to target: SIMD3<Float>,
-        orientation: simd_quatf,
-        shape: DesignShape,
-        isValidVolume: @escaping (DesignPlacementVolume) -> Bool
-    ) -> SIMD3<Float> {
-        var lo: Float = 0
-        var hi: Float = 1
-        var best = start
-        for _ in 0..<binarySearchSteps {
-            let mid = (lo + hi) * 0.5
-            let pos = start + (target - start) * mid
-            let vol = DesignPlacementVolume(basePosition: pos, orientation: orientation, shape: shape)
-            if isValidVolume(vol) {
-                lo = mid
-                best = pos
-            } else {
-                hi = mid
-            }
-        }
-        return best
-    }
 
     /// Slide directions to try after contact: wall tangents, each flat obstacle's X/Z axes, the
     /// contact tangent around each upright round obstacle (its axes are arbitrary), and world X/Z.

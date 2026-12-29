@@ -50,10 +50,6 @@ nonisolated struct DesignXZPolygon: Equatable, Sendable {
         DesignXZPolygon(vertices: vertices.map { $0 + delta })
     }
 
-    func movedToCenter(_ newCenter: SIMD2<Float>) -> DesignXZPolygon {
-        movedBy(newCenter - centroid)
-    }
-
     /// Axis-aligned or yawed rectangle, matching a box base / top.
     static func rectangle(
         centerX: Float,

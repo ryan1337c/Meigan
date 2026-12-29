@@ -18,13 +18,42 @@ struct DesignMergedInspector: View {
         let parameter = state.activeParameterDescriptor
 
         VStack(spacing: 4) {
-            if state.inspectorTab == .rotation {
-                DesignCompactRotationControls(state: $state, hapticsEnabled: hapticsEnabled, isCompact: true) { leading }
+            if state.shownAssembly != nil {
+                Text(state.panelTitle)
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                HStack(spacing: 8) {
+                    if state.previewedAssembly != nil {
+                        leading
+                    }
+                    if state.selectedAssembly != nil {
+                        DesignCompactFieldSelector(state: $state)
+                    } else {
+                        DesignAssemblyReadout(state: state)
+                    }
+                    DesignCompactUnitMenu(state: $state)
+                    copyButton
+                }
+                if state.selectedAssembly != nil {
+                    DesignAssemblySizeControl(
+                        state: $state,
+                        showsSlider: true,
+                        valueFontSize: 30,
+                        hapticsEnabled: hapticsEnabled,
+                        isCompact: true
+                    )
+                }
+            } else if state.inspectorTab == .rotation {
+                DesignCompactRotationControls(state: $state, hapticsEnabled: hapticsEnabled, isCompact: true) {
+                    leading
+                    copyButton
+                }
             } else {
                 HStack(spacing: 8) {
                     leading
                     DesignCompactFieldSelector(state: $state)
                     DesignCompactUnitMenu(state: $state)
+                    copyButton
                 }
 
                 DesignAxisStepperControl(
@@ -41,12 +70,16 @@ struct DesignMergedInspector: View {
                 if case .invalid(let error) = state.draft.state(for: parameter.id) {
                     Text(error.message(unit: state.draft.unit))
                         .font(.caption2.weight(.medium))
-                        .foregroundStyle(Color(red: 1.0, green: 0.55, blue: 0.55))
+                        .foregroundStyle(DesignInspectorStyle.warning)
                 }
             }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 2)
+    }
+
+    private var copyButton: some View {
+        DesignCopyButton(state: $state, hapticsEnabled: hapticsEnabled)
     }
 
     @ViewBuilder
@@ -55,7 +88,8 @@ struct DesignMergedInspector: View {
             DesignInspectorModeToggle(state: $state)
         } else {
             DesignCompactShapeMenu(
-                selectedKind: state.selectedShapeKind,
+                selectedKind: state.previewedShapeKind,
+                isCopying: state.isCopying,
                 onSelect: { state.selectShapeKind($0) }
             )
         }

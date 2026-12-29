@@ -70,6 +70,14 @@ nonisolated struct DesignTriangularPrismShape: DesignShapeDefinition, Equatable,
         return updated.map { .triangularPrism($0) }
     }
 
+    func parameterStretching(_ axis: DesignLocalAxis) -> DesignShapeParameterID? {
+        switch axis {
+        case .x: return .width
+        case .y: return .height
+        case .z: return .depth
+        }
+    }
+
     func compactSummary(unit: DesignInputUnit, locale: Locale) -> String {
         let w = unit.formatForInput(meters: dimensions.widthMeters, locale: locale)
         let h = unit.formatForInput(meters: dimensions.heightMeters, locale: locale)
