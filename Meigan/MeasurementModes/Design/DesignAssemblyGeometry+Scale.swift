@@ -9,58 +9,80 @@
 import Foundation
 import simd
 
-/// An item scaled to `factor` times the size it had when the scaling began.
-nonisolated struct DesignScaledItem: Equatable, Sendable {
+/// A selection scaled to `factor` times the size it had when the scaling began.
+nonisolated struct DesignScaledBody: Equatable, Sendable {
     let factor: Double
-    let item: DesignItem
+    let body: DesignDragBody
 }
 
 nonisolated extension DesignAssemblyGeometry {
-    /// Scales `start` towards `requested` times its size, as far as it fits.
+    /// Scales every part of `start`, and the spacing between them, towards `requested` times their
+    /// size, as far as all of them fit. The parts are never obstacles for each other: `fit` must
+    /// leave them out.
     ///
     /// The result is always worked out from `start`, so repeated calls during one gesture don't
     /// build up rounding.
-    /// - Parameter reached: Factor the item is at now; the change is checked from there on.
+    /// - Parameter reached: Factor the body is at now; the change is checked from there on.
     static func scale(
-        _ start: DesignItem,
+        _ start: DesignDragBody,
         from reached: Double = 1,
         to requested: Double,
         fit: DesignAssemblyFit
-    ) -> DesignScaledItem {
-        let base = SIMD3<Float>(start.basePosition.x, start.lowestY, start.basePosition.z)
-        func scaled(_ factor: Double) -> DesignItem? { start.evenlyScaled(by: factor, about: base) }
+    ) -> DesignScaledBody {
+        let center = start.baseCenter
+        func scaled(_ factor: Double) -> DesignDragBody? { start.evenlyScaled(by: factor, about: center) }
 
-        guard let current = scaled(reached) else { return DesignScaledItem(factor: 1, item: start) }
-        guard requested.isFinite else { return DesignScaledItem(factor: reached, item: current) }
-        let limits = start.shape.evenScaleLimits
+        guard let current = scaled(reached) else { return DesignScaledBody(factor: 1, body: start) }
+        guard requested.isFinite else { return DesignScaledBody(factor: reached, body: current) }
+        let limits = start.evenScaleLimits
         let target = min(limits.upperBound, max(limits.lowerBound, requested))
-        guard target != reached else { return DesignScaledItem(factor: reached, item: current) }
+        guard target != reached else { return DesignScaledBody(factor: reached, body: current) }
 
         // Exactly `target` at the end, so an unblocked request is stored unrounded.
         func factor(at fraction: Double) -> Double {
             fraction == 1 ? target : reached + (target - reached) * fraction
         }
-        // No point of the item is further from `base` than its diagonal, so none moves further than this.
-        let diagonal = Double(simd_length(start.shape.localBounds.extents))
+        // One upright item only grows outwards from its base, but the parts of an assembly also
+        // travel, and could otherwise jump over an obstacle.
+        let onlyGrowsInPlace = start.parts.count == 1
+            && start.lead.isUpright && start.lead.shape.containsItsSmallerSizes
         let fraction = furthestFraction(
-            changing: current,
-            lengthMeters: diagonal * abs(target - reached),
+            changing: current.parts,
+            lengthMeters: start.reach(from: center) * abs(target - reached),
             isShrinking: target < reached,
-            checksAlongTheWay: !(start.isUpright && start.shape.containsItsSmallerSizes),
+            checksAlongTheWay: !onlyGrowsInPlace,
             fit: fit,
-            candidate: { scaled(factor(at: $0)) }
+            candidate: { scaled(factor(at: $0))?.parts }
         )
         let final = factor(at: fraction)
-        return scaled(final).map { DesignScaledItem(factor: final, item: $0) }
-            ?? DesignScaledItem(factor: reached, item: current)
+        return scaled(final).map { DesignScaledBody(factor: final, body: $0) }
+            ?? DesignScaledBody(factor: reached, body: current)
     }
 }
 
-private nonisolated extension DesignItem {
-    /// Multiplies the item's size and its offset from `fixedPoint` by `factor`.
-    func evenlyScaled(by factor: Double, about fixedPoint: SIMD3<Float>) -> DesignItem? {
-        shape.evenlyScaled(by: factor).map {
-            with(shape: $0, basePosition: fixedPoint + (basePosition - fixedPoint) * Float(factor))
+private nonisolated extension DesignDragBody {
+    /// Factors every part can be scaled by: the tightest of their own limits. Always includes 1.
+    var evenScaleLimits: ClosedRange<Double> {
+        parts.map(\.shape.evenScaleLimits).reduce(0...Double.infinity) { $0.clamped(to: $1) }
+    }
+
+    /// No point of any part is further from `point` than this.
+    func reach(from point: SIMD3<Float>) -> Double {
+        parts.reduce(0) { furthest, part in
+            let halfDiagonal = simd_length(part.shape.localBounds.halfExtents)
+            return max(furthest, Double(simd_distance(part.centerPosition, point) + halfDiagonal))
+        }
+    }
+
+    /// Multiplies every part's size and its offset from `fixedPoint` by `factor`, or returns `nil`
+    /// if that is outside any part's limits.
+    func evenlyScaled(by factor: Double, about fixedPoint: SIMD3<Float>) -> DesignDragBody? {
+        // Taking offsets and adding them back would round the positions.
+        guard factor != 1 else { return self }
+        return replacingParts { part in
+            part.shape.evenlyScaled(by: factor).map {
+                part.with(shape: $0, basePosition: fixedPoint + (part.basePosition - fixedPoint) * Float(factor))
+            }
         }
     }
 }

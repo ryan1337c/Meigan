@@ -2,8 +2,8 @@
 //  DesignPinchController.swift
 //  Meigan
 //
-//  Scales the selected Design Item evenly while two fingers pinch, stopping at contact or at a
-//  size limit. Every step is measured from the item as it was when the pinch began.
+//  Scales the selected Design Item or Design Assembly evenly while two fingers pinch, stopping at
+//  contact or at a size limit. Every step is measured from how it was when the pinch began.
 //
 
 import Foundation
@@ -11,8 +11,9 @@ import Foundation
 @MainActor
 final class DesignPinchController {
     private struct Session {
-        let start: DesignItem
-        /// Factor the item is shown at, which stays behind the fingers once something is in the way.
+        let selection: DesignSelection
+        let start: DesignDragBody
+        /// Factor the selection is shown at, which stays behind the fingers once something is in the way.
         var factor = 1.0
     }
 
@@ -25,12 +26,12 @@ final class DesignPinchController {
 
     var isPinching: Bool { session != nil }
 
-    /// False unless exactly one item is selected and nothing else is moving it.
+    /// False unless something is selected and nothing else is moving it.
     var canBegin: Bool {
         guard !isPinching, let state = coordinator?.designCoordinatorState else { return false }
         return state.manipulationHandler?.isDragging != true
             && state.joystickController?.isTouched != true
-            && state.selectionController.selectedItemID != nil
+            && state.selectedDragBody() != nil
     }
 
     /// Holding and dragging wait while a pinch runs, or while a second finger may be about to start one.
@@ -38,17 +39,17 @@ final class DesignPinchController {
         !isPinching && fingersDown < 2
     }
 
-    /// Starts scaling the selected item, if `canBegin`.
+    /// Starts scaling the selection, if `canBegin`.
     @discardableResult
     func begin() -> Bool {
         guard canBegin,
               let state = coordinator?.designCoordinatorState,
-              let selectedID = state.selectionController.selectedItemID
+              let selection = state.selectionController.selection
         else { return false }
         // A rotation still being typed may be showing a blocked pose; go back to one that fits.
         state.rotationController?.cancel()
-        guard let item = state.session.item(withID: selectedID) else { return false }
-        session = Session(start: item)
+        guard let body = state.selectedDragBody() else { return false }
+        session = Session(selection: selection, start: body)
         if state.isKeypadOpen { state.dismissKeypadToken += 1 }
         state.editDimensionsBlocked = false
         state.handledResize = nil
@@ -60,9 +61,8 @@ final class DesignPinchController {
     func update(scale: Double) {
         guard var current = session, let coordinator else { return }
         let state = coordinator.designCoordinatorState
-        let itemID = current.start.id
-        guard state.selectionController.selectedItemID == itemID,
-              let shown = state.session.item(withID: itemID)
+        guard state.selectionController.selection == current.selection,
+              let shown = state.selectedDragBody()
         else {
             end()
             return
@@ -71,16 +71,15 @@ final class DesignPinchController {
             current.start,
             from: current.factor,
             to: scale,
-            fit: coordinator.currentDesignFit(excluding: [itemID])
+            fit: coordinator.currentDesignFit(excluding: current.selection.itemIDs)
         )
         current.factor = scaled.factor
         session = current
-        guard scaled.item != shown, let updated = state.session.update(scaled.item) else { return }
-        state.renderer?.updatePlacedItem(updated)
+        guard scaled.body != shown, state.applyChanges(to: scaled.body.parts) else { return }
         publishSize()
     }
 
-    /// Ends the pinch. The item keeps the size it reached, which always fits.
+    /// Ends the pinch. The selection keeps the size it reached, which always fits.
     func end() {
         guard isPinching else { return }
         session = nil
@@ -88,7 +87,7 @@ final class DesignPinchController {
         publishSize()
     }
 
-    /// Makes the panel show the item's real size, and ignores the panel's size until it does.
+    /// Makes the panel show the selection's real size, and ignores the panel's size until it does.
     private func publishSize() {
         guard let coordinator else { return }
         coordinator.designCoordinatorState.sceneResizeSerial += 1
