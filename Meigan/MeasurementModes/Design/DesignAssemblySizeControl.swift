@@ -37,7 +37,7 @@ struct DesignAssemblySizeControl: View {
             } else if case .invalid(let error) = state.activeDraft.state(for: parameter.id) {
                 Text(error.message(unit: state.draft.unit))
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(Color(red: 1.0, green: 0.55, blue: 0.55))
+                    .foregroundStyle(DesignInspectorStyle.warning)
             }
         }
     }

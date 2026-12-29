@@ -22,11 +22,16 @@ nonisolated extension DesignAssemblyGeometry {
         fit: DesignAssemblyFit
     ) -> [DesignItem] {
         let contactGuard = DesignAssemblyContactGuard(parts: parts, contacts: contacts)
-        guard meters.isFinite,
-              let plan = try? DesignAssemblyResizePlan.make(
+        guard meters.isFinite else { return parts }
+        let plan: DesignAssemblyResizePlan
+        do throws(DesignAssemblyResizeBlock) {
+            plan = try DesignAssemblyResizePlan.make(
                 dimension, parts: parts, contacts: contacts, layout: layout, contactGuard: contactGuard
-              )
-        else { return parts }
+            )
+        } catch {
+            // The panel already shows the reason, from `resizeBlocks`.
+            return parts
+        }
         let amount = plan.clamped(meters - plan.overallMeters)
         guard amount != 0 else { return parts }
 
@@ -71,13 +76,13 @@ nonisolated extension DesignAssemblyGeometry {
         let contactGuard = DesignAssemblyContactGuard(parts: parts, contacts: contacts)
         var blocks: [DesignAssemblyDimension: DesignAssemblyResizeBlock] = [:]
         for dimension in DesignAssemblyDimension.allCases {
-            do {
+            do throws(DesignAssemblyResizeBlock) {
                 let plan = try DesignAssemblyResizePlan.make(
                     dimension, parts: parts, contacts: contacts, layout: layout, contactGuard: contactGuard
                 )
                 if !plan.isPossible { blocks[dimension] = .partsWouldSeparate }
             } catch {
-                blocks[dimension] = error as? DesignAssemblyResizeBlock
+                blocks[dimension] = error
             }
         }
         return blocks

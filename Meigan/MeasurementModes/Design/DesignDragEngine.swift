@@ -95,27 +95,6 @@ struct DesignDragEngine {
         return body.lowestY
     }
 
-    /// Fixed-XZ step for one item (same target at every height); used by tests and simple callers.
-    mutating func step(
-        item: DesignItem,
-        targetXZ: SIMD2<Float>,
-        worldSupports: [DesignSupportSurface],
-        walls: [DesignWallPlane],
-        otherItems: [DesignItem],
-        isRoughlyValid: @escaping (DesignPlacementVolume, [DesignItem]) -> Bool,
-        isFullyValid: @escaping (DesignPlacementVolume, [DesignItem]) -> Bool
-    ) -> DesignDragStepResult {
-        step(
-            body: DesignDragBody(item),
-            target: DesignDragTarget(fixedXZ: targetXZ),
-            worldSupports: worldSupports,
-            walls: walls,
-            otherItems: otherItems,
-            isRoughlyValid: isRoughlyValid,
-            isFullyValid: isFullyValid
-        )
-    }
-
     /// One drag update. The support is decided once, from footprints placed under the finger
     /// at each candidate's anchor, then the body is resolved on that support.
     mutating func step(

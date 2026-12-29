@@ -86,13 +86,13 @@ struct DesignAssemblyCopyTests {
 
     @Test func copyDeselectsTheAssemblyAndShowsItsSizeReadOnly() async throws {
         let (harness, table) = try await harnessHoldingTable()
-        #expect(harness.state.canCopySelection)
+        #expect(harness.state.hasSelection)
         #expect(!harness.state.isCopying)
 
         await copySelection(harness)
         #expect(harness.state.isCopying)
         #expect(!harness.state.hasSelection)
-        #expect(!harness.state.canCopySelection)
+        #expect(!harness.state.hasSelection)
         #expect(session(harness).items == table)
         #expect(harness.state.shownAssembly?.partCount == 5)
         #expect(harness.state.panelTitle == "Copying assembly")

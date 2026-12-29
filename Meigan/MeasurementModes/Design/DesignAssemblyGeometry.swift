@@ -21,9 +21,9 @@ nonisolated struct DesignAssemblyFit {
 nonisolated enum DesignAssemblyGeometry {
     /// Contact is located to within this distance, well inside the 0.5 mm overlap tolerance.
     static let contactResolutionMeters: Double = 0.00001
-    /// Longest stretch of a change left unchecked. Half the thinnest possible part (1 cm),
-    /// so a change cannot step over an obstacle.
-    static let maxUncheckedChangeMeters: Double = 0.005
+    /// Longest stretch of a change left unchecked. Short enough that a change
+    /// cannot step over an obstacle.
+    static let maxUncheckedChangeMeters = DesignDimensions.halfMinMeters
 
     /// Furthest fraction (0...1) of a change that can be reached without passing a blocked point.
     /// Fraction 0 is assumed to be allowed.

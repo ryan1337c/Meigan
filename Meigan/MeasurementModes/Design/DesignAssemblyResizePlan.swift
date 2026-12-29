@@ -43,7 +43,7 @@ nonisolated struct DesignAssemblyResizePlan {
         contacts: DesignAssemblyContacts,
         layout: DesignAssemblyLayout,
         contactGuard: DesignAssemblyContactGuard
-    ) throws -> DesignAssemblyResizePlan {
+    ) throws(DesignAssemblyResizeBlock) -> DesignAssemblyResizePlan {
         switch dimension {
         case .height:
             return try height(parts: parts, contacts: contacts, contactGuard: contactGuard)

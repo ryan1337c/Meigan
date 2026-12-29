@@ -183,7 +183,7 @@ struct DesignSupportResolverTests {
             direction: SIMD2<Float>(1, 0),
             clearance: 0
         )
-        let flushed = moving.movedToCenter(flush)
+        let flushed = moving.movedBy(flush - moving.centroid)
         #expect(DesignPolygonGeometry.coverage(moving: flushed, over: support, supportOutset: 0) < 1e-3)
 
         let clamp = DesignSupportResolver.clampedToExitOverlap(
@@ -191,7 +191,7 @@ struct DesignSupportResolverTests {
             support: support,
             direction: SIMD2<Float>(1, 0)
         )
-        let clamped = moving.movedToCenter(clamp)
+        let clamped = moving.movedBy(clamp - moving.centroid)
         let fraction = DesignSupportResolver.coverage(moving: clamped, over: support)
         #expect(fraction <= 0.06)
         #expect(fraction >= DesignSupportResolver.stackExitOverlap - 0.005)

@@ -184,7 +184,7 @@ struct DesignAssemblyPlacementTests {
         let three = Array(try table(at: [5, 0, 0]).prefix(3))
         #expect(session.place(three))
         #expect(Array(session.items.suffix(3)) == three)
-        #expect(session.isAtLimit)
+        #expect(session.slotsLeft == 0)
     }
 
     @Test func aShortageSaysHowManySlotsAreNeededAndLeft() {

@@ -25,7 +25,7 @@ struct DesignMergedContainerTests {
                 isFlattenScanActive: false,
                 canPlaceDesignItem: true,
                 isDesignPlacementBlocked: false,
-                isDesignItemSelected: selected,
+                hasDesignSelection: selected,
                 flattenSegmentCount: 0,
                 flattenRelocationActive: false,
                 flattenScanCornersReady: false,

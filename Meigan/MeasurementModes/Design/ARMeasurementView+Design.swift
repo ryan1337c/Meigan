@@ -46,8 +46,8 @@ extension ARMeasurementView {
     }
 
     /// True for one item or a whole assembly, so both get Delete.
-    var isDesignItemSelected: Bool {
-        designState.canDeleteSelection
+    var hasDesignSelection: Bool {
+        designState.hasSelection
     }
 
     /// Target flag for the HUD; false in Design view mode or while editing a selected item.

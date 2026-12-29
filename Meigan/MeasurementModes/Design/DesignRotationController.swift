@@ -107,10 +107,9 @@ final class DesignRotationController {
         let fits = fits(candidate)
         if fits { current.lastValid = candidate }
         current.isBlocked = !fits
+        current.shown = candidate
         session = current
         show(candidate, isBlockedTint: !fits)
-        // Storing can round the parts slightly, which mustn't count as a change made elsewhere.
-        if let stored = rotatingBody?.parts { session?.shown = stored }
     }
 
     /// Ends the rotation; a colliding pose reverts to the last one that fit, with a short coral flash.

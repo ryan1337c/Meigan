@@ -16,7 +16,7 @@ struct DesignCopyButton: View {
     static let symbolName = "doc.on.doc"
 
     var body: some View {
-        if state.canCopySelection {
+        if state.hasSelection {
             Button {
                 state.copySelection()
                 if hapticsEnabled {

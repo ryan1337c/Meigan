@@ -42,7 +42,46 @@ extension DesignDragEngine {
     }
 }
 
+extension DesignDragEngine {
+    /// The same target at every height.
+    mutating func step(
+        item: DesignItem,
+        targetXZ: SIMD2<Float>,
+        worldSupports: [DesignSupportSurface],
+        walls: [DesignWallPlane],
+        otherItems: [DesignItem],
+        isRoughlyValid: @escaping (DesignPlacementVolume, [DesignItem]) -> Bool,
+        isFullyValid: @escaping (DesignPlacementVolume, [DesignItem]) -> Bool
+    ) -> DesignDragStepResult {
+        step(
+            body: DesignDragBody(item), target: DesignDragTarget(fixedXZ: targetXZ), worldSupports: worldSupports,
+            walls: walls, otherItems: otherItems, isRoughlyValid: isRoughlyValid, isFullyValid: isFullyValid
+        )
+    }
+}
+
+extension DesignItem {
+    /// Same pose with the lowest point moved onto `surfaceY` at the given XZ.
+    func resting(atX x: Float, z: Float, onSurfaceY surfaceY: Float, normal: SIMD3<Float>) -> DesignItem {
+        DesignDragBody(self).resting(at: SIMD2(x, z), onSurfaceY: surfaceY, normal: normal).lead
+    }
+}
+
 extension DesignManipulationSolver {
+    static func resolveDragStep(
+        item: DesignItem,
+        targetPosition: SIMD3<Float>,
+        targetNormal: SIMD3<Float>,
+        walls: [DesignWallPlane],
+        otherItems: [DesignItem],
+        isValidVolume: @escaping (DesignPlacementVolume) -> Bool
+    ) -> DesignDragStepResult {
+        resolveDragStep(
+            body: DesignDragBody(item), targetPosition: targetPosition, targetNormal: targetNormal, walls: walls,
+            otherItems: otherItems, isRoughlyValid: isValidVolume, isFullyValid: isValidVolume
+        )
+    }
+
     static func acceptedCommit(
         proposed: DesignDragStepResult,
         current: DesignItem,

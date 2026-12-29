@@ -24,8 +24,6 @@ nonisolated struct DesignCopyMode: Equatable, Sendable {
 }
 
 nonisolated extension DesignModeState {
-    var canCopySelection: Bool { hasSelection }
-
     var isCopying: Bool { copyMode != nil }
 
     /// The assembly being previewed; `nil` while something is selected or one item is copied.
@@ -50,7 +48,7 @@ nonisolated extension DesignModeState {
 
     /// Asks the coordinator to copy what is selected, which also deselects it.
     mutating func copySelection() {
-        guard canCopySelection else { return }
+        guard hasSelection else { return }
         copySelectedToken += 1
     }
 

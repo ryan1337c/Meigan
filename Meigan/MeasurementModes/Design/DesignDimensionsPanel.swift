@@ -157,7 +157,7 @@ struct DesignDimensionsPanel: View {
     private var blockedLabel: some View {
         Text("Doesn't fit here")
             .font(.caption.weight(.semibold))
-            .foregroundStyle(Color(red: 1.0, green: 0.55, blue: 0.55))
+            .foregroundStyle(DesignInspectorStyle.warning)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityLabel("Doesn't fit here")
     }

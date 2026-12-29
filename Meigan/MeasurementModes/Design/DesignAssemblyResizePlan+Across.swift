@@ -19,9 +19,9 @@ nonisolated extension DesignAssemblyResizePlan {
         parts: [DesignItem],
         layout: DesignAssemblyLayout,
         contactGuard: DesignAssemblyContactGuard
-    ) throws -> DesignAssemblyResizePlan {
+    ) throws(DesignAssemblyResizeBlock) -> DesignAssemblyResizePlan {
         guard let bounds = DesignAssemblyBounds(items: parts, touchedItemID: layout.touchedItemID) else {
-            throw DesignAssemblyResizeBlock.partsWouldSeparate
+            throw .partsWouldSeparate
         }
         let axis = bounds.axis(of: dimension)
         let edges = bounds.interval(along: dimension)
@@ -32,7 +32,9 @@ nonisolated extension DesignAssemblyResizePlan {
         var upper = Double.infinity
         var coverTheirSmallerSizes = true
         for (part, place) in zip(parts, places) {
-            guard let extent = DesignAssemblyBounds(items: [part], yaw: bounds.yaw)?.interval(along: dimension) else { continue }
+            guard let extent = DesignAssemblyBounds(items: [part], yaw: bounds.yaw)?.interval(along: dimension) else {
+                throw .partsWouldSeparate
+            }
             // Shrinking further than this would push a part that isn't at an edge out past it.
             let roomBelow = min(0, Double(edges.lowerBound - extent.lowerBound))
             let roomAbove = min(0, Double(extent.upperBound - edges.upperBound))
@@ -41,7 +43,7 @@ nonisolated extension DesignAssemblyResizePlan {
             case .spanning:
                 let (parameter, localAxis) = try stretching(part, along: axis, dimension: dimension)
                 guard let length = part.shape.parameterValue(for: parameter.id) else {
-                    throw DesignAssemblyResizeBlock.cannotStretch(part.shape.kind, dimension)
+                    throw .cannotStretch(part.shape.kind, dimension)
                 }
                 let limits = parameter.changeLimits(from: length)
                 lower = max(lower, limits.lowerBound)
@@ -78,7 +80,7 @@ nonisolated extension DesignAssemblyResizePlan {
         _ part: DesignItem,
         along axis: SIMD3<Float>,
         dimension: DesignAssemblyDimension
-    ) throws -> (DesignShapeParameterDescriptor, DesignLocalAxis) {
+    ) throws(DesignAssemblyResizeBlock) -> (DesignShapeParameterDescriptor, DesignLocalAxis) {
         let shape = part.shape
         let cannotStretch = DesignAssemblyResizeBlock.cannotStretch(shape.kind, dimension)
         // Turning a part with no such parameter wouldn't help, so its angle isn't the reason.
@@ -88,7 +90,7 @@ nonisolated extension DesignAssemblyResizePlan {
         let alignedCosine = cosf(DesignOrientation.uprightToleranceRadians)
         guard let localAxis = DesignLocalAxis.allCases.first(where: {
             abs(simd_dot(simd_act(part.orientation, $0.direction), axis)) >= alignedCosine
-        }) else { throw DesignAssemblyResizeBlock.turnedPart }
+        }) else { throw .turnedPart }
 
         guard let id = shape.parameterStretching(localAxis),
               let parameter = shape.parameterSchema.first(where: { $0.id == id })

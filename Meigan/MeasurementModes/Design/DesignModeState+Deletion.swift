@@ -20,9 +20,6 @@ nonisolated struct DesignDeleteRequest: Equatable, Sendable {
 }
 
 nonisolated extension DesignModeState {
-    /// True while something is selected, whether one item or an assembly.
-    var canDeleteSelection: Bool { hasSelection }
-
     /// Question to put to the user, or `nil` while nothing is waiting for an answer.
     var deletionPrompt: String? {
         assemblyAwaitingDeletion.map { "Delete \($0.count) items?" }

@@ -11,9 +11,9 @@ import Foundation
 import simd
 
 nonisolated struct DesignDragBody: Equatable, Sendable {
-    /// Parts this close to the lowest point count as resting on the support. Half the thinnest
-    /// possible part (1 cm), so a part stacked on another never does.
-    private static let restingToleranceMeters: Float = 0.005
+    /// Parts this close to the lowest point count as resting on the support. A part stacked on
+    /// another never does.
+    static let restingToleranceMeters = Float(DesignDimensions.halfMinMeters)
 
     /// Never empty. The first part is the lead: its base position stands for the whole body.
     let parts: [DesignItem]

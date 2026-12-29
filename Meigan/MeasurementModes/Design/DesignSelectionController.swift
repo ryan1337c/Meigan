@@ -139,11 +139,4 @@ final class DesignSelectionController {
         selection = nil
         return true
     }
-
-    @discardableResult
-    func clearIfSelected(_ id: UUID) -> Bool {
-        guard selectedItemIDs.contains(id) else { return false }
-        selection = nil
-        return true
-    }
 }

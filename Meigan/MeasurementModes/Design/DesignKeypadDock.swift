@@ -111,7 +111,7 @@ struct DesignKeypadDock: View {
             if case .invalid(let error) = axisState {
                 Text(error.message(unit: unit))
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(Color(red: 1.0, green: 0.55, blue: 0.55))
+                    .foregroundStyle(DesignInspectorStyle.warning)
             }
         }
         .padding(.horizontal, 4)

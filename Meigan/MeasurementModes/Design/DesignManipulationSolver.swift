@@ -52,25 +52,6 @@ nonisolated enum DesignManipulationSolver {
     /// with a short backup if that sample fails, so an overlap is never committed
     /// from a clear start. An already-overlapping start is depenetrated first.
     static func resolveDragStep(
-        item: DesignItem,
-        targetPosition: SIMD3<Float>,
-        targetNormal: SIMD3<Float>,
-        walls: [DesignWallPlane],
-        otherItems: [DesignItem],
-        isValidVolume: @escaping (DesignPlacementVolume) -> Bool
-    ) -> DesignDragStepResult {
-        resolveDragStep(
-            body: DesignDragBody(item),
-            targetPosition: targetPosition,
-            targetNormal: targetNormal,
-            walls: walls,
-            otherItems: otherItems,
-            isRoughlyValid: isValidVolume,
-            isFullyValid: isValidVolume
-        )
-    }
-
-    static func resolveDragStep(
         body: DesignDragBody,
         targetPosition: SIMD3<Float>,
         targetNormal: SIMD3<Float>,

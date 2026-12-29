@@ -51,7 +51,7 @@ struct DesignDimensionCard: View {
             if case .invalid(let error) = axisState {
                 Text(error.message(unit: draft.unit))
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(Color(red: 1.0, green: 0.55, blue: 0.55))
+                    .foregroundStyle(DesignInspectorStyle.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

@@ -57,17 +57,17 @@ struct DesignCopyTests {
 
     @Test func copyIsOfferedOnlyWhileSomethingIsSelected() async throws {
         let (harness, _) = try await harness(selecting: try unroundedBox())
-        #expect(harness.state.canCopySelection)
+        #expect(harness.state.hasSelection)
 
         harness.coordinator.handleDesignSceneTap(hitItemID: nil)
         await harness.settle()
-        #expect(!harness.state.canCopySelection)
+        #expect(!harness.state.hasSelection)
 
         var assembly = DesignModeState(initialUnit: .centimeters, isSeeded: true)
         let table = DesignAssemblySummary(partCount: 5, widthMeters: 1.2, depthMeters: 0.6, heightMeters: 0.74)
         assembly.sceneStatus = DesignSceneStatus(placedItemCount: 5, selectedAssembly: table)
         assembly.syncFromSceneStatus(assembly.sceneStatus, locale: posix)
-        #expect(assembly.canCopySelection)
+        #expect(assembly.hasSelection)
     }
 
     @Test(arguments: DesignInputUnit.allCases)
@@ -79,7 +79,7 @@ struct DesignCopyTests {
 
         #expect(!harness.state.hasSelection)
         #expect(harness.state.isCopying)
-        #expect(!harness.state.canCopySelection)
+        #expect(!harness.state.hasSelection)
         let design = harness.coordinator.designCoordinatorState
         #expect(!design.selectionController.isSelected)
         #expect(design.placementTemplate?.parts.map(\.shape) == [shape])
@@ -132,7 +132,7 @@ struct DesignCopyTests {
             #expect(angle(copy.orientation, original.orientation) < 1e-2)
             #expect(harness.state.isCopying)
         }
-        #expect(session.isAtLimit)
+        #expect(session.slotsLeft == 0)
         #expect(harness.tapPlus(at: SIMD3<Float>(50, 0, 0)) == nil)
         #expect(session.items.first == original)
     }

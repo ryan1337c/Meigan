@@ -26,8 +26,8 @@ struct DesignCompactInspectorHeader: View {
                 .foregroundStyle(.white.opacity(0.95))
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-                .padding(.leading, hasLeadingControl && state.canCopySelection ? Self.titleClearance : 0)
-                .padding(.trailing, state.canCopySelection ? Self.titleClearance : 0)
+                .padding(.leading, hasLeadingControl && state.hasSelection ? Self.titleClearance : 0)
+                .padding(.trailing, state.hasSelection ? Self.titleClearance : 0)
                 .frame(maxWidth: .infinity, alignment: hasLeadingControl ? .center : .leading)
                 .accessibilityAddTraits(.isHeader)
 

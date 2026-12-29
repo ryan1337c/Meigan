@@ -24,8 +24,6 @@ final class DesignSession {
 
     var count: Int { items.count }
     var isEmpty: Bool { items.isEmpty }
-    var isAtLimit: Bool { items.count >= maxCount }
-    var canPlace: Bool { hasRoom(for: 1) }
 
     var slotsLeft: Int { max(0, maxCount - items.count) }
 
@@ -37,25 +35,6 @@ final class DesignSession {
         items.first { $0.id == id }
     }
 
-    /// Commits a new Design Item at the given pose if below `maxCount`.
-    @discardableResult
-    func place(
-        shape: DesignShape,
-        basePosition: SIMD3<Float>,
-        yaw: Float,
-        planeNormal: SIMD3<Float>
-    ) -> DesignItem? {
-        place(DesignItem(shape: shape, basePosition: basePosition, yaw: yaw, planeNormal: planeNormal))
-    }
-
-    /// Commits `item` as it is if below `maxCount`.
-    @discardableResult
-    func place(_ item: DesignItem) -> DesignItem? {
-        guard canPlace else { return nil }
-        items.append(item)
-        return item
-    }
-
     /// Commits every one of `newItems` as they are, or none if they don't all fit under `maxCount`.
     @discardableResult
     func place(_ newItems: [DesignItem]) -> Bool {
@@ -64,72 +43,12 @@ final class DesignSession {
         return true
     }
 
-    /// Convenience overload committing a box Design Item from validated dimensions.
-    @discardableResult
-    func place(
-        dimensions: DesignDimensions,
-        basePosition: SIMD3<Float>,
-        yaw: Float,
-        planeNormal: SIMD3<Float>
-    ) -> DesignItem? {
-        place(
-            shape: .box(dimensions),
-            basePosition: basePosition,
-            yaw: yaw,
-            planeNormal: planeNormal
-        )
-    }
-
-    /// Updates an existing Design Item in place, preserving its `id`.
-    @discardableResult
-    func update(
-        id: UUID,
-        shape: DesignShape,
-        basePosition: SIMD3<Float>,
-        orientation: simd_quatf,
-        planeNormal: SIMD3<Float>
-    ) -> DesignItem? {
-        guard let index = items.firstIndex(where: { $0.id == id }) else { return nil }
-        let existing = items[index]
-        let updated = DesignItem(
-            id: existing.id,
-            shape: shape,
-            basePosition: basePosition,
-            orientation: orientation,
-            planeNormal: planeNormal
-        )
-        items[index] = updated
-        return updated
-    }
-
-    /// Convenience overload updating an existing Design Item as a box from validated dimensions.
-    @discardableResult
-    func update(
-        id: UUID,
-        dimensions: DesignDimensions,
-        basePosition: SIMD3<Float>,
-        orientation: simd_quatf,
-        planeNormal: SIMD3<Float>
-    ) -> DesignItem? {
-        update(
-            id: id,
-            shape: .box(dimensions),
-            basePosition: basePosition,
-            orientation: orientation,
-            planeNormal: planeNormal
-        )
-    }
-
     /// Replaces a stored item with `item` (matched by `id`), keeping its slot.
     @discardableResult
     func update(_ item: DesignItem) -> DesignItem? {
-        update(
-            id: item.id,
-            shape: item.shape,
-            basePosition: item.basePosition,
-            orientation: item.orientation,
-            planeNormal: item.planeNormal
-        )
+        guard let index = items.firstIndex(where: { $0.id == item.id }) else { return nil }
+        items[index] = item
+        return item
     }
 
     /// Replaces every stored item in `changed` (matched by `id`), or none of them if any is missing.

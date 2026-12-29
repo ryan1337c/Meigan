@@ -63,7 +63,7 @@ struct DesignDeletionTests {
             ARModeActionBarInputs(
                 feature: .design, hasValidTarget: true, trackingGuideActive: false,
                 isFlattenScanActive: false, canPlaceDesignItem: false, isDesignPlacementBlocked: false,
-                isDesignItemSelected: state.canDeleteSelection, flattenSegmentCount: 0,
+                hasDesignSelection: state.hasSelection, flattenSegmentCount: 0,
                 flattenRelocationActive: false, flattenScanCornersReady: false,
                 showsDesignRowActions: rowActions
             )
@@ -134,16 +134,16 @@ struct DesignDeletionTests {
         }
         room.harness.coordinator.handleDesignSceneHold(hitItemID: room.top.id)
         await room.harness.settle()
-        #expect(room.harness.state.sceneStatus.isAtLimit)
+        #expect(room.harness.state.sceneStatus.slotsLeft == 0)
 
         room.harness.state.requestDeletion()
         room.harness.state.confirmAssemblyDeletion()
         await room.harness.settle()
-        #expect(!room.harness.state.sceneStatus.isAtLimit)
+        #expect(room.harness.state.sceneStatus.slotsLeft > 0)
         for index in 0..<3 {
             try room.harness.place(pebble, at: [Float(index) - 9, 0, -1])
         }
-        #expect(room.harness.coordinator.designCoordinatorState.session.isAtLimit)
+        #expect(room.harness.coordinator.designCoordinatorState.session.slotsLeft == 0)
     }
 
     // MARK: - Selection changes while the prompt is open

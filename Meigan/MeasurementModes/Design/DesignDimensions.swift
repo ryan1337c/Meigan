@@ -71,6 +71,9 @@ nonisolated enum DesignAxisState: Equatable, Sendable {
 nonisolated struct DesignDimensions: Equatable, Hashable, Sendable {
     static let minMeters: Double = 0.01
     static let maxMeters: Double = 10.0
+    /// Half the thinnest possible part. Nothing can be stepped over in strides this long, and a part
+    /// stacked on another starts higher than this.
+    static let halfMinMeters: Double = minMeters / 2
     static let defaultWidthMeters: Double = 0.25
     static let defaultDepthMeters: Double = 0.25
     static let defaultHeightMeters: Double = 0.25

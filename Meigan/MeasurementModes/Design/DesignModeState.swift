@@ -45,10 +45,6 @@ nonisolated struct DesignSceneStatus: Equatable, Sendable {
     /// Bumped when a scene tap should collapse the dimensions panel.
     var collapsePanelToken: Int = 0
 
-    var isAtLimit: Bool {
-        slotsLeft == 0
-    }
-
     var slotsLeft: Int {
         max(0, DesignSession.defaultMaxCount - placedItemCount)
     }
