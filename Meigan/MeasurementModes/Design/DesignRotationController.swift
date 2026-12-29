@@ -27,6 +27,9 @@ final class DesignRotationController {
         var shown: [DesignItem]
         var lastValid: [DesignItem]
         var isBlocked = false
+        /// Whether any step leaned the selection over, rather than only turning it.
+        private(set) var hasTilted = false
+        private var untiltedLeadOrientation: simd_quatf
 
         init(_ body: DesignDragBody) {
             start = body
@@ -34,6 +37,19 @@ final class DesignRotationController {
             contactY = body.lowestY
             shown = body.parts
             lastValid = body.parts
+            untiltedLeadOrientation = body.lead.orientation
+        }
+
+        /// Counts only tilting from here on, when new input takes over a rotation in progress.
+        mutating func restartTiltTracking() {
+            hasTilted = false
+            if let lead = shown.first { untiltedLeadOrientation = lead.orientation }
+        }
+
+        mutating func noteTilt(to leadOrientation: simd_quatf) {
+            let rotation = leadOrientation * untiltedLeadOrientation.inverse
+            let up = simd_act(rotation, SIMD3<Float>(0, 1, 0))
+            if simd_length(SIMD2(up.x, up.z)) > DesignRotationController.tiltTolerance { hasTilted = true }
         }
 
         var partIDs: [UUID] { start.parts.map(\.id) }
@@ -49,6 +65,8 @@ final class DesignRotationController {
         }
     }
 
+    /// Sine of the lean (about 0.05°) put down to rounding, which builds up over a long turn.
+    private static let tiltTolerance: Float = 0.001
     private static let revertFlashDuration: TimeInterval = 0.3
 
     private weak var coordinator: ARSceneView.Coordinator?
@@ -66,7 +84,10 @@ final class DesignRotationController {
 
     @discardableResult
     func begin(_ body: DesignDragBody) -> Bool {
-        if session?.partIDs == body.parts.map(\.id) { return true }
+        if session?.partIDs == body.parts.map(\.id) {
+            session?.restartTiltTracking()
+            return true
+        }
         cancel()
         flashWorkItem?.cancel()
         session = Session(body)
@@ -81,6 +102,7 @@ final class DesignRotationController {
     func update(to orientation: simd_quatf) {
         guard var current = session, let body = rotatingBody else { return }
         if body.parts != current.shown { current.restart(from: body) }
+        current.noteTilt(to: orientation)
         let candidate = current.parts(turnedTo: orientation)
         let fits = fits(candidate)
         if fits { current.lastValid = candidate }
@@ -92,7 +114,8 @@ final class DesignRotationController {
     }
 
     /// Ends the rotation; a colliding pose reverts to the last one that fit, with a short coral flash.
-    /// - Parameter settlingTilt: also pulls the tilt onto a nearby 15° step, if that pose fits.
+    /// - Parameter settlingTilt: also pulls the tilt onto a nearby 15° step, if the selection was
+    ///   tilted and that pose fits.
     func finish(settlingTilt: Bool = false) {
         guard let ended = session else { return }
         session = nil
@@ -137,9 +160,18 @@ final class DesignRotationController {
         return DesignDragBody(parts: parts, leadID: session.start.lead.id)
     }
 
-    /// The whole selection turned so the lead's tilt is on nearby 15° steps, if that fits.
+    /// The selection with its own tilt on nearby 15° steps. `nil` if it was only turned, so an
+    /// exact angle survives, or if the settled pose doesn't fit.
     private func settledParts(from ended: Session) -> [DesignItem]? {
-        let settled = ended.parts(turnedTo: DesignOrientation.settledTilt(ended.lastValid[0].orientation))
+        guard ended.hasTilted else { return nil }
+        let levelPartID = coordinator?.designCoordinatorState.selectionController.assemblyLevelPartID
+        let lead = ended.lastValid[0]
+        let level = ended.lastValid.first { $0.id == levelPartID } ?? lead
+        let settledLevel = DesignOrientation.settledTilt(level.orientation)
+        let settledLead = level.id == lead.id
+            ? settledLevel
+            : simd_normalize(settledLevel * level.orientation.inverse * lead.orientation)
+        let settled = ended.parts(turnedTo: settledLead)
         return fits(settled) ? settled : nil
     }
 

@@ -157,6 +157,18 @@ struct DesignJoystickTests {
         #expect(abs(settled.lowestY) < 1e-4)
     }
 
+    @Test func anExactAngleSurvivesATurnOnlyPush() throws {
+        let scene = Scene()
+        let id = try scene.place(try dims(0.2, 0.2, 0.2), at: .zero, orientation: tilted(43))
+        scene.state.selectionController.select(id)
+
+        scene.push(SIMD2(1, 0))
+        scene.hold(seconds: 0.2)
+        scene.push(nil)
+        #expect(degrees(try scene.item(id)).pitch == 43)
+        #expect(degrees(try scene.item(id)).yaw > 20)
+    }
+
     @Test func tiltStaysPutWhenTheSettledPoseWouldNotFit() throws {
         let scene = Scene()
         let post = try dims(0.2, 0.2, 1.0)

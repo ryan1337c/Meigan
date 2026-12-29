@@ -281,6 +281,62 @@ struct DesignAssemblyRotationTests {
         #expect(abs(pitchDegrees(try scene.item(post)) - 13.5) < 0.2)
     }
 
+    /// A board leaning at `pitch` on an upright slab.
+    private func leaningBoardOnSlab(_ pitch: Float, in scene: Scene) throws -> (slab: UUID, board: UUID) {
+        let slab = try scene.place(0.6, 0.6, 0.1, at: [0, 0, 0])
+        let board = try scene.place(0.3, 0.05, 0.5, at: [0, 0.1, 0])
+        let lean = DesignOrientation.quaternion(from: DesignEulerAngles(degrees: pitch, 0, 0))
+        scene.state.session.update(try scene.item(board).reoriented(to: lean, contactY: 0.1))
+        return (slab, board)
+    }
+
+    @Test func turningByALeaningPartLeavesTheAssemblyLevel() throws {
+        let scene = Scene()
+        let (slab, board) = try leaningBoardOnSlab(43, in: scene)
+        scene.holdAssembly(touching: board, expecting: [slab, board])
+
+        scene.push([1, 0])
+        scene.hold(seconds: 0.2)
+        scene.push(nil)
+
+        #expect(try scene.item(slab).yaw > 0.1)
+        #expect(simd_act(try scene.item(slab).orientation, up).y > 1 - 1e-6)
+        #expect(abs(pitchDegrees(try scene.item(board)) - 43) < 0.05)
+    }
+
+    @Test func tiltingByALeaningPartSettlesTheAssemblyAndNotThePart() throws {
+        let scene = Scene()
+        let (slab, board) = try leaningBoardOnSlab(35, in: scene)
+        let before = try scene.items([slab, board])
+        scene.holdAssembly(touching: board, expecting: [slab, board])
+
+        scene.push([0, -1])
+        scene.hold(seconds: 0.15) // 13.5 degrees: the board is at 48.5, not near a step
+        scene.push(nil)
+
+        let settled = try scene.items([slab, board])
+        #expect(abs(pitchDegrees(settled[0]) - 15) < 0.1)
+        #expect(abs(pitchDegrees(settled[1]) - 50) < 0.1)
+        expectSameArrangement(settled, as: before)
+    }
+
+    @Test func anAssemblyHeldWhileTiltedStillFindsUpright() throws {
+        let scene = Scene()
+        let base = try scene.place(0.2, 0.2, 0.2, at: [0, 0, 0])
+        let post = try scene.place(0.2, 0.2, 0.8, at: [0, 0.2, 0])
+        scene.holdAssembly(touching: base, expecting: [base, post])
+        scene.push([0, -1])
+        scene.hold(seconds: 0.1) // 9 degrees, which doesn't settle
+        scene.push(nil)
+        #expect(abs(pitchDegrees(try scene.item(base)) - 9) < 0.1)
+
+        scene.holdAssembly(touching: base, expecting: [base, post])
+        scene.push([0, 1])
+        scene.hold(seconds: 0.08) // back to 1.8 degrees
+        scene.push(nil)
+        #expect(abs(pitchDegrees(try scene.item(base))) < 0.05)
+    }
+
     // MARK: - Other changes during a push
 
     @Test func aSizeChangedDuringAPushIsKept() throws {
