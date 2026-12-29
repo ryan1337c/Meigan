@@ -46,7 +46,8 @@ nonisolated struct DesignAssemblyContactGuard {
                     gapLimit: contacts.areTouching(parts[first].id, parts[second].id)
                         ? Self.gapLimitsMeters.first { a.isWithin($0, of: b) }
                         : nil,
-                    overlapLimit: Self.overlapNoiseMeters + max(Self.normalOverlapMeters, a.overlapDepth(with: b))
+                    // Nothing is added to an overlap that is already there, or repeated changes would deepen it.
+                    overlapLimit: max(Self.normalOverlapMeters + Self.overlapNoiseMeters, a.overlapDepth(with: b))
                 )
             }
         }
