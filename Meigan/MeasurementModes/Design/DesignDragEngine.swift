@@ -2,8 +2,8 @@
 //  DesignDragEngine.swift
 //  Meigan
 //
-//  One-finger drag support + collision stepping: overlap hysteresis chooses the
-//  support (real plane, mesh band, or item face), then the solver slides on that plane.
+//  One-finger drag support + collision stepping: overlap hysteresis chooses real supports
+//  (plane or mesh band), pointing chooses item tops to climb, then the solver slides on that plane.
 //
 
 import Foundation
@@ -138,13 +138,23 @@ struct DesignDragEngine {
         let activePlaneY = grabPlaneY ?? currentY
         let currentOffsetXZ = grabOffsetXZ
         let currentID = supportID
+        let pointedTop = pointedTop(
+            item: item,
+            target: target,
+            currentSurface: currentSurface,
+            activePlaneY: activePlaneY,
+            walls: walls,
+            otherItems: otherItems,
+            isRoughlyValid: isRoughlyValid,
+            isFullyValid: isFullyValid
+        )
 
         let anchorFor: (DesignSupportSurface) -> CandidateAnchor = { surface in
             Self.candidateAnchor(
                 for: surface,
                 footprint: footprint,
                 currentID: currentID,
-                currentY: currentY,
+                pointedTop: pointedTop,
                 activePlaneY: activePlaneY,
                 grabOffsetXZ: currentOffsetXZ,
                 target: target
@@ -156,7 +166,9 @@ struct DesignDragEngine {
         guard let preferred = DesignSupportResolver.preferredSupport(
             footprintOn: footprintOn,
             current: supportID,
-            supports: worldSupports
+            supports: worldSupports,
+            restingY: item.lowestY,
+            pointedTop: pointedTop
         ) else {
             return DesignDragStepResult(
                 basePosition: item.basePosition,
@@ -175,6 +187,7 @@ struct DesignDragEngine {
             target: target,
             anchorFor: anchorFor,
             footprintOn: footprintOn,
+            pointedTop: pointedTop,
             worldSupports: worldSupports,
             walls: walls,
             otherItems: otherItems,
@@ -196,17 +209,55 @@ struct DesignDragEngine {
 
     // MARK: - Private
 
+    /// The other item's top the finger is on, or nil when it is on the dragged item or on nothing.
+    /// The dragged item is judged where it would sit if it stayed on its current support, so a fast
+    /// swipe that outruns its last pose is not mistaken for pointing past it.
+    private func pointedTop(
+        item: DesignItem,
+        target: DesignDragTarget,
+        currentSurface: DesignSupportSurface?,
+        activePlaneY: Float,
+        walls: [DesignWallPlane],
+        otherItems: [DesignItem],
+        isRoughlyValid: @escaping (DesignPlacementVolume, [DesignItem]) -> Bool,
+        isFullyValid: @escaping (DesignPlacementVolume, [DesignItem]) -> Bool
+    ) -> DesignSupportID? {
+        guard let hit = DesignPointedTop.hit(target: target, draggedID: item.id, otherItems: otherItems),
+              hit.supportID != supportID
+        else { return nil }
+
+        var staying = item
+        if let currentSurface {
+            let stayed = resolveOnSupport(
+                item: item,
+                support: currentSurface,
+                targetXZ: target.xz(atY: activePlaneY),
+                walls: walls,
+                otherItems: items(otherItems, excludingSupport: currentSurface.id),
+                isRoughlyValid: isRoughlyValid,
+                isFullyValid: isFullyValid
+            )
+            staying = item.with(basePosition: stayed.basePosition, planeNormal: stayed.planeNormal)
+        }
+        let isOnDraggedItem = DesignPointedTop.isFingerOnDraggedItem(
+            staying,
+            ratherThan: hit,
+            target: target,
+            grabPlaneY: activePlaneY
+        )
+        return isOnDraggedItem ? nil : hit.supportID
+    }
+
     /// Computes the candidate XZ and drag-plane anchor for a support surface.
     /// - Current support: evaluated at `activePlaneY` so dragging tracks the 3D grab point with zero jump.
-    /// - Higher placed-item support: evaluates the surface's own top height, the current drag plane
-    ///   (so pushing object A horizontally into object B climbs onto B), and a direct top-face ray hit
-    ///   (so pointing straight at B's top climbs even if A was grabbed near its front edge).
+    /// - Item top under the finger: keeps the grab offset, or centres the item on the finger when
+    ///   that rests more of it on the top (so an item grabbed near its edge still lands on it).
     /// - All other surfaces: evaluated at `surface.heightY` with the zero-parallax `grabOffsetXZ`.
     private static func candidateAnchor(
         for surface: DesignSupportSurface,
         footprint: DesignXZPolygon,
         currentID: DesignSupportID?,
-        currentY: Float,
+        pointedTop: DesignSupportID?,
         activePlaneY: Float,
         grabOffsetXZ: SIMD2<Float>,
         target: DesignDragTarget
@@ -225,41 +276,13 @@ struct DesignDragEngine {
             offsetXZ: grabOffsetXZ
         )
 
-        guard case .item = surface.id,
-              surface.heightY > currentY + DesignSupportResolver.heightMatchToleranceMeters
-        else {
+        guard surface.id == pointedTop, let rawXZ = target.rawXZ(atY: surface.heightY) else {
             return surfaceAnchor
         }
-
-        var best = surfaceAnchor
-        var bestCoverage = surface.coverage(of: footprint.movedToCenter(surfaceAnchor.xz))
-
-        let currentPlaneAnchor = CandidateAnchor(
-            xz: target.xz(atY: activePlaneY),
-            planeY: activePlaneY,
-            offsetXZ: grabOffsetXZ
-        )
-        let currentCoverage = surface.coverage(of: footprint.movedToCenter(currentPlaneAnchor.xz))
-        if currentCoverage > bestCoverage + 1e-4 {
-            best = currentPlaneAnchor
-            bestCoverage = currentCoverage
-        }
-
-        if let rawXZ = target.rawXZ(atY: surface.heightY),
-           let outline = surface.footprint,
-           DesignSurfaceSnapper.contains(outline, point: rawXZ) {
-            let directAnchor = CandidateAnchor(
-                xz: rawXZ,
-                planeY: surface.heightY,
-                offsetXZ: .zero
-            )
-            let directCoverage = surface.coverage(of: footprint.movedToCenter(directAnchor.xz))
-            if directCoverage > bestCoverage + 1e-4 {
-                best = directAnchor
-            }
-        }
-
-        return best
+        let directAnchor = CandidateAnchor(xz: rawXZ, planeY: surface.heightY, offsetXZ: .zero)
+        let offsetCoverage = surface.coverage(of: footprint.movedToCenter(surfaceAnchor.xz))
+        let directCoverage = surface.coverage(of: footprint.movedToCenter(directAnchor.xz))
+        return directCoverage > offsetCoverage + 1e-4 ? directAnchor : surfaceAnchor
     }
 
     /// A switch straight back to the support just left is held off by `changeLock`.
@@ -282,6 +305,7 @@ struct DesignDragEngine {
         target: DesignDragTarget,
         anchorFor: (DesignSupportSurface) -> CandidateAnchor,
         footprintOn: (DesignSupportSurface) -> DesignXZPolygon,
+        pointedTop: DesignSupportID?,
         worldSupports: [DesignSupportSurface],
         walls: [DesignWallPlane],
         otherItems: [DesignItem],
@@ -309,6 +333,7 @@ struct DesignDragEngine {
                     support: support,
                     anchorFor: anchorFor,
                     footprintOn: footprintOn,
+                    pointedTop: pointedTop,
                     worldSupports: worldSupports,
                     walls: walls,
                     otherItems: otherItems,
@@ -365,6 +390,7 @@ struct DesignDragEngine {
         support: DesignSupportSurface,
         anchorFor: (DesignSupportSurface) -> CandidateAnchor,
         footprintOn: (DesignSupportSurface) -> DesignXZPolygon,
+        pointedTop: DesignSupportID?,
         worldSupports: [DesignSupportSurface],
         walls: [DesignWallPlane],
         otherItems: [DesignItem],
@@ -378,7 +404,12 @@ struct DesignDragEngine {
             .filter { candidate in
                 candidate.id != support.id
                     && candidate.heightY > support.heightY + DesignSupportResolver.heightMatchToleranceMeters
-                    && candidate.coverage(of: footprintOn(candidate)) >= DesignSupportResolver.stackEnterOverlap
+                    && DesignSupportResolver.enterStrength(
+                        of: footprintOn(candidate),
+                        on: candidate,
+                        climbingFrom: item.lowestY,
+                        pointedTop: pointedTop
+                    ) != nil
             }
             .sorted { $0.heightY > $1.heightY }
         candidates.append(contentsOf: higherFallbacks)
