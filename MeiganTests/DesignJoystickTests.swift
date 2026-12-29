@@ -165,6 +165,61 @@ struct DesignJoystickTests {
         #expect(degrees(try scene.item(id)).yaw > 20)
     }
 
+    /// A thumb is never quite level: the push drifts a little up or down.
+    @Test(arguments: [Float(0), 0.025, -0.025, 0.035], [0.1, 0.4, 1])
+    func anExactAngleSurvivesASidewaysPush(drift: Float, seconds: Double) throws {
+        let scene = Scene()
+        let id = try scene.place(try dims(0.2, 0.2, 0.2), at: .zero, orientation: tilted(43))
+        scene.state.selectionController.select(id)
+
+        scene.push(SIMD2(1, drift))
+        scene.hold(seconds: seconds)
+        scene.push(nil)
+        let item = try scene.item(id)
+        #expect(degrees(item).pitch == 43)
+        #expect(degrees(item).roll == 0)
+        #expect(abs(degrees(item).yaw - 120 * seconds) < 3)
+        #expect(abs(item.lowestY) < 1e-4)
+    }
+
+    @Test func anExactAngleSurvivesTurningOneWayAndBack() throws {
+        let scene = Scene()
+        let id = try scene.place(try dims(0.2, 0.2, 0.2), at: .zero, orientation: tilted(43))
+        scene.state.selectionController.select(id)
+
+        scene.push(SIMD2(1, 0.03))
+        scene.hold(seconds: 0.3)
+        scene.push(SIMD2(-1, 0.03))
+        scene.hold(seconds: 0.3)
+        scene.push(nil)
+        #expect(degrees(try scene.item(id)).pitch == 43)
+    }
+
+    @Test func anExactAngleSurvivesASidewaysPushIntoSomething() throws {
+        let scene = Scene()
+        let id = try scene.place(try dims(0.5, 0.5, 0.5), at: .zero, orientation: tilted(43))
+        _ = try scene.place(try dims(0.5, 0.5, 1), at: SIMD3(0.52, 0, 0), orientation: identity)
+        scene.state.selectionController.select(id)
+
+        scene.push(SIMD2(1, -0.05))
+        scene.hold(seconds: 0.4)
+        #expect(scene.state.rotationController?.isShowingBlocked == true)
+        scene.push(nil)
+        #expect(degrees(try scene.item(id)).pitch == 43)
+    }
+
+    @Test(arguments: [Float(0), 0.05])
+    func aSmallTiltMadeOnPurposeIsKept(drift: Float) throws {
+        let scene = Scene()
+        let id = try scene.place(try dims(0.2, 0.2, 0.2), at: .zero, orientation: tilted(10))
+        scene.state.selectionController.select(id)
+
+        scene.push(SIMD2(drift, -1))
+        scene.hold(seconds: 0.02) // 1.8 degrees, still short of the step at 15
+        scene.push(nil)
+        #expect(abs(degrees(try scene.item(id)).pitch - 11.8) < 0.15)
+    }
+
     @Test func anAngleStillBeingTypedSurvivesATurnOnlyPush() throws {
         let scene = Scene()
         let id = try scene.place(try dims(0.2, 0.2, 0.2), at: .zero, orientation: identity)

@@ -24,6 +24,7 @@ final class DesignCoordinatorState {
     var joystickController: DesignJoystickController?
     var pinchController: DesignPinchController?
     var lastProcessedRotationEditToken = 0
+    var ignoredRotationEditToken = 0
     /// What the preview shows and + places; `nil` while the panel's size is incomplete.
     var placementTemplate: DesignPlacementTemplate?
     var isKeypadOpen = false
@@ -130,8 +131,10 @@ extension ARSceneView.Coordinator {
 
         if let edit = input.rotationEdit, edit.token != state.lastProcessedRotationEditToken {
             state.lastProcessedRotationEditToken = edit.token
-            if edit.itemID == state.selectionController.selectedItemID,
-               state.pinchController?.isPinching != true {
+            if state.manipulationHandler?.isDragging == true || state.pinchController?.isPinching == true {
+                state.ignoredRotationEditToken = edit.token
+                publishDesignSceneStatus(hasValidSurface: hasHorizontalDesignSurface, isValidPlacement: true)
+            } else if edit.itemID == state.selectionController.selectedItemID {
                 state.rotationController?.apply(edit)
             }
         }
@@ -381,6 +384,7 @@ extension ARSceneView.Coordinator {
             handledAssemblyResizeToken: state.lastProcessedAssemblyResizeToken,
             copiedSelection: state.copiedSelection,
             sceneResizeSerial: state.sceneResizeSerial,
+            ignoredRotationEditToken: state.ignoredRotationEditToken,
             rotationBlocked: state.rotationController?.isShowingBlocked ?? false,
             dismissKeypadToken: state.dismissKeypadToken,
             collapsePanelToken: state.collapsePanelToken

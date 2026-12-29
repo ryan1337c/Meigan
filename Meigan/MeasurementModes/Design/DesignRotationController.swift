@@ -27,9 +27,7 @@ final class DesignRotationController {
         var shown: [DesignItem]
         var lastValid: [DesignItem]
         var isBlocked = false
-        /// Whether any step leaned the selection over, rather than only turning it.
-        private(set) var hasTilted = false
-        private var untiltedLeadOrientation: simd_quatf
+        private(set) var push: DesignRotationPush
 
         init(_ body: DesignRigidBody) {
             start = body
@@ -37,19 +35,16 @@ final class DesignRotationController {
             contactY = body.lowestY
             shown = body.parts
             lastValid = body.parts
-            untiltedLeadOrientation = body.lead.orientation
+            push = DesignRotationPush(from: body.lead.orientation)
         }
 
-        /// Counts only tilting from here on, when new input takes over a rotation in progress.
-        mutating func restartTiltTracking() {
-            hasTilted = false
-            if let lead = shown.first { untiltedLeadOrientation = lead.orientation }
+        /// Measures the push from here on, when new input takes over a rotation in progress.
+        mutating func restartPush() {
+            if let lead = shown.first { push = DesignRotationPush(from: lead.orientation) }
         }
 
-        mutating func noteTilt(to leadOrientation: simd_quatf) {
-            let rotation = leadOrientation * untiltedLeadOrientation.inverse
-            let up = simd_act(rotation, SIMD3<Float>(0, 1, 0))
-            if simd_length(SIMD2(up.x, up.z)) > DesignRotationController.tiltTolerance { hasTilted = true }
+        mutating func addToPush(_ leadOrientation: simd_quatf) {
+            push.add(leadOrientation)
         }
 
         var partIDs: [UUID] { start.parts.map(\.id) }
@@ -65,8 +60,6 @@ final class DesignRotationController {
         }
     }
 
-    /// Sine of the lean (about 0.05°) put down to rounding, which builds up over a long turn.
-    private static let tiltTolerance: Float = 0.001
     private static let revertFlashDuration: TimeInterval = 0.3
 
     private weak var coordinator: ARSceneView.Coordinator?
@@ -85,7 +78,7 @@ final class DesignRotationController {
     @discardableResult
     func begin(_ body: DesignRigidBody) -> Bool {
         if session?.partIDs == body.parts.map(\.id) {
-            session?.restartTiltTracking()
+            session?.restartPush()
             return true
         }
         cancel()
@@ -102,7 +95,7 @@ final class DesignRotationController {
     func update(to orientation: simd_quatf) {
         adoptChangesMadeElsewhere()
         guard var current = session, rotatingBody != nil else { return }
-        current.noteTilt(to: orientation)
+        current.addToPush(orientation)
         let candidate = current.parts(turnedTo: orientation)
         let fits = fits(candidate)
         if fits { current.lastValid = candidate }
@@ -113,17 +106,17 @@ final class DesignRotationController {
     }
 
     /// Ends the rotation; a colliding pose reverts to the last one that fit, with a short coral flash.
-    /// - Parameter settlingTilt: also pulls the tilt onto a nearby 15° step, if the selection was
-    ///   tilted and that pose fits.
+    /// - Parameter settlingTilt: also undoes a tilt too small to be meant, or pulls the tilt onto a
+    ///   nearby 15° step, if that pose fits.
     func finish(settlingTilt: Bool = false) {
         adoptChangesMadeElsewhere()
         guard let ended = session else { return }
         session = nil
         guard ended.isBlocked else {
-            show(settlingTilt ? settledParts(from: ended) : nil, isBlockedTint: false)
+            show(settlingTilt ? partsWithoutDrift(from: ended) ?? settledParts(from: ended) : nil, isBlockedTint: false)
             return
         }
-        show(ended.lastValid, isBlockedTint: true)
+        show((settlingTilt ? partsWithoutDrift(from: ended) : nil) ?? ended.lastValid, isBlockedTint: true)
         if coordinator?.hapticFeedbackEnabled == true {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         }
@@ -180,17 +173,25 @@ final class DesignRotationController {
         session = current
     }
 
-    /// The selection with its own tilt on nearby 15° steps. `nil` if it was only turned, so an
-    /// exact angle survives, or if the settled pose doesn't fit.
+    /// The selection turned as far as it fitted, with the tilt it had before a sideways push. `nil`
+    /// if it was tilted on purpose, or if that pose doesn't fit.
+    private func partsWithoutDrift(from ended: Session) -> [DesignItem]? {
+        guard let undrifted = ended.push.withoutDrift(ended.lastValid[0].orientation) else { return nil }
+        let parts = ended.parts(turnedTo: undrifted)
+        return fits(parts) ? parts : nil
+    }
+
+    /// The selection with its own tilt on nearby 15° steps, or `nil` if that doesn't fit.
     private func settledParts(from ended: Session) -> [DesignItem]? {
-        guard ended.hasTilted else { return nil }
-        let levelPartID = coordinator?.designCoordinatorState.selectionController.assemblyLevelPartID
         let lead = ended.lastValid[0]
-        let level = ended.lastValid.first { $0.id == levelPartID } ?? lead
-        let settledLevel = DesignOrientation.settledTilt(level.orientation)
-        let settledLead = level.id == lead.id
-            ? settledLevel
-            : simd_normalize(settledLevel * level.orientation.inverse * lead.orientation)
+        let settledLead: simd_quatf
+        if let level = coordinator?.designCoordinatorState.selectionController.assemblyLevel,
+           let part = ended.lastValid.first(where: { $0.id == level.partID }) {
+            let correction = level.settledTilt(part.orientation) * part.orientation.inverse
+            settledLead = simd_normalize(correction * lead.orientation)
+        } else {
+            settledLead = DesignOrientation.settledTilt(lead.orientation)
+        }
         let settled = ended.parts(turnedTo: settledLead)
         return fits(settled) ? settled : nil
     }

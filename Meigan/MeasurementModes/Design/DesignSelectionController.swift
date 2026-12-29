@@ -45,7 +45,7 @@ final class DesignSelectionController {
         didSet {
             assemblyContacts = nil
             assemblyLayout = nil
-            assemblyLevelPartID = nil
+            assemblyLevel = nil
         }
     }
 
@@ -57,9 +57,8 @@ final class DesignSelectionController {
     /// hold or since it was last tilted.
     private(set) var assemblyLayout: DesignAssemblyLayout?
 
-    /// The part whose tilt counts as the held assembly's own: the most upright one at the hold.
-    /// The touched part may be one that leans on purpose, such as a chair's back.
-    private(set) var assemblyLevelPartID: UUID?
+    /// What the held assembly's own tilt is read from, chosen at the hold.
+    private(set) var assemblyLevel: DesignAssemblyLevel?
 
     /// Every selected item; empty when nothing is selected.
     var selectedItemIDs: Set<UUID> {
@@ -93,7 +92,7 @@ final class DesignSelectionController {
             let parts = items.filter { selected.itemIDs.contains($0.id) }
             assemblyContacts = DesignAssemblyContacts(parts: parts)
             assemblyLayout = DesignAssemblyLayout(parts: parts, touchedItemID: id)
-            assemblyLevelPartID = parts.max { $0.uprightness < $1.uprightness }?.id
+            assemblyLevel = DesignAssemblyLevel(parts: parts)
         }
         return selected
     }

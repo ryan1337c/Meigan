@@ -337,6 +337,57 @@ struct DesignAssemblyRotationTests {
         #expect(abs(pitchDegrees(try scene.item(base))) < 0.05)
     }
 
+    @Test(arguments: [Float(0), 0.025, -0.05])
+    func aSidewaysPushKeepsATiltedAssemblysAngle(drift: Float) throws {
+        let scene = Scene()
+        let base = try scene.place(0.2, 0.2, 0.2, at: [0, 0, 0])
+        let post = try scene.place(0.2, 0.2, 0.8, at: [0, 0.2, 0])
+        scene.holdAssembly(touching: post, expecting: [base, post])
+        scene.push([0, -1])
+        scene.hold(seconds: 0.1) // 9 degrees, which doesn't settle
+        scene.push(nil)
+        let before = try scene.items([base, post])
+
+        scene.push([1, drift])
+        scene.hold(seconds: 0.5)
+        scene.push(nil)
+        let after = try scene.items([base, post])
+        #expect(abs(pitchDegrees(after[0]) - pitchDegrees(before[0])) < 0.02)
+        #expect(after[0].yaw > 0.9)
+        expectSameArrangement(after, as: before)
+    }
+
+    /// Slabs with the same shape in the room, whichever way their own axes point.
+    @Test(arguments: [
+        (size: SIMD3<Double>(0.6, 0.6, 0.1), pitch: Float(0), roll: Float(180)),
+        (size: SIMD3<Double>(0.1, 0.6, 0.6), pitch: Float(0), roll: Float(90)),
+        (size: SIMD3<Double>(0.1, 0.6, 0.6), pitch: Float(0), roll: Float(-90)),
+        (size: SIMD3<Double>(0.6, 0.1, 0.6), pitch: Float(90), roll: Float(0)),
+        (size: SIMD3<Double>(0.6, 0.1, 0.6), pitch: Float(-90), roll: Float(0))
+    ])
+    func aSlabOnItsSideOrUpsideDownKeepsTheAssemblyLevel(slab pose: (size: SIMD3<Double>, pitch: Float, roll: Float)) throws {
+        let scene = Scene()
+        let slab = try scene.place(pose.size.x, pose.size.y, pose.size.z, at: .zero)
+        let board = try scene.place(0.3, 0.05, 0.5, at: [0, 0.1, 0])
+        // Off the 15 degree steps, so a heading pulled onto one would show.
+        let lying = DesignOrientation.quaternion(from: DesignEulerAngles(degrees: pose.pitch, 28, pose.roll))
+        let lean = DesignOrientation.quaternion(from: DesignEulerAngles(degrees: 43, 0, 0))
+        scene.state.session.update(try scene.item(slab).reoriented(to: lying, contactY: 0))
+        scene.state.session.update(try scene.item(board).reoriented(to: lean, contactY: 0.1))
+        let before = try scene.items([slab, board])
+        scene.holdAssembly(touching: board, expecting: [slab, board])
+
+        scene.push([0, -1])
+        scene.hold(seconds: 0.02) // 1.8 degrees, so level is the nearest step
+        scene.push(nil)
+
+        let after = try scene.items([slab, board])
+        for (now, was) in zip(after, before) {
+            #expect(abs(simd_dot(now.orientation.vector, was.orientation.vector)) > 1 - 1e-6)
+        }
+        expectSameArrangement(after, as: before)
+    }
+
     // MARK: - Other changes during a push
 
     @Test func aSizeChangedDuringAPushIsKept() throws {
